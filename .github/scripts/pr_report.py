@@ -35,13 +35,19 @@ def crate_lines(cov_json):
 
 
 def tests(junit_xml):
-    """Every test as `binary test::path`."""
+    """Every test as `binary test::path`, mapped to whether it failed."""
     root = ET.parse(junit_xml).getroot()
     return {
-        f"{suite.get('name')} {case.get('name')}"
+        f"{suite.get('name')} {case.get('name')}": any(
+            case.find(tag) is not None for tag in ("failure", "error")
+        )
         for suite in root.iter("testsuite")
         for case in suite.iter("testcase")
     }
+
+
+def bullets(names):
+    return "\n".join(f"- `{name}`" for name in names)
 
 
 def percent(covered, count):
@@ -89,24 +95,28 @@ def coverage_section(base_dir, head_dir, diff_cover):
         ]
         if uncovered:
             diff += "\n\nUncovered changed lines:\n" + "\n".join(uncovered)
-    partial = [
-        f"> [!WARNING]\n> Tests failed on {side}."
-        for side, d in (("main", base_dir), ("this PR", head_dir))
-        if (d / "failed").exists()
-    ]
-    return "\n\n".join(["### Coverage (lines)", *partial, "\n".join(rows), diff])
+    return "\n\n".join(["### Coverage (lines)", "\n".join(rows), diff])
 
 
 def tests_section(base_dir, head_dir):
     base = tests(base_dir / "junit.xml")
     head = tests(head_dir / "junit.xml")
-    added, removed = sorted(head - base), sorted(base - head)
-    text = f"### Tests\n\n{len(base)} → {len(head)} (+{len(added)}, −{len(removed)})"
-    for title, names in (("Added", added), ("Removed", removed)):
+    added, removed = sorted(head.keys() - base), sorted(base.keys() - head)
+    parts = ["### Tests", f"{len(base)} → {len(head)} (+{len(added)}, −{len(removed)})"]
+    failing = sorted(name for name, failed in head.items() if failed)
+    if failing:
+        # Shown, not folded: a failure matters more than the counts.
+        new = [name for name in failing if not base.get(name)]
+        old = [name for name in failing if base.get(name)]
+        lines = [f"> [!CAUTION]\n> {len(failing)} failing on this PR"]
+        lines += [f"> - `{name}`" for name in new]
+        lines += [f"> - `{name}` (also fails on main)" for name in old]
+        parts.append("\n".join(lines))
+    fixed = sorted(name for name, failed in base.items() if failed and head.get(name) is False)
+    for title, names in (("Added", added), ("Removed", removed), ("Fixed: failing on main, passing here", fixed)):
         if names:
-            items = "\n".join(f"- `{name}`" for name in names)
-            text += f"\n\n<details><summary>{title} ({len(names)})</summary>\n\n{items}\n\n</details>"
-    return text
+            parts.append(f"<details><summary>{title} ({len(names)})</summary>\n\n{bullets(names)}\n\n</details>")
+    return "\n\n".join(parts)
 
 
 def annotate(diff_cover):

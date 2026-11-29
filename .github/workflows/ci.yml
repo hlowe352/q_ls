@@ -109,7 +109,7 @@ jobs:
 
       # Main first, so the tree ends at the PR (GitHub's merge of it into
       # main) for diff-cover. The nextest config is the PR's, since main may
-      # not have it yet. The comment says if either side's tests failed.
+      # not have it yet. Failing tests are listed from each side's JUnit.
       - name: coverage of main and of the PR
         run: |
           cp .config/nextest.toml "$RUNNER_TEMP/nextest.toml"
@@ -118,8 +118,7 @@ jobs:
             cargo llvm-cov clean --profraw-only
             rm -f target/nextest/ci/junit.xml
             cargo llvm-cov nextest --workspace --all-targets --profile ci \
-              --config-file "$RUNNER_TEMP/nextest.toml" --no-report \
-              || touch "$RUNNER_TEMP/$1/failed"
+              --config-file "$RUNNER_TEMP/nextest.toml" --no-report || true
             cargo llvm-cov report --json --summary-only --output-path "$RUNNER_TEMP/$1/cov.json"
             cp target/nextest/ci/junit.xml "$RUNNER_TEMP/$1/"
           }
