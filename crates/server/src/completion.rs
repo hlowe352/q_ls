@@ -5,14 +5,19 @@ use std::collections::HashSet;
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
 
-/// Builtins, then this document's identifiers, then workspace globals —
-/// each label once, filtered by the identifier prefix before the cursor.
-/// The word being typed is only offered if it names something.
-pub fn complete(doc: &Document, pos: Position, workspace: &WorkspaceIndex) -> Vec<CompletionItem> {
-    let offset = doc.offset_of(pos);
+/// The identifier being typed before byte `offset`. Completion depends on
+/// the cursor only through it.
+pub fn prefix(doc: &Document, offset: usize) -> &str {
     let before = &doc.text()[..offset];
     let word = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
-    let prefix = &before[before.trim_end_matches(word).len()..];
+    &before[before.trim_end_matches(word).len()..]
+}
+
+/// Builtins, then this document's identifiers, then workspace globals —
+/// each label once, filtered by the [`prefix`] before the cursor. The word
+/// being typed is only offered if it names something.
+pub fn complete(doc: &Document, pos: Position, workspace: &WorkspaceIndex) -> Vec<CompletionItem> {
+    let prefix = prefix(doc, doc.offset_of(pos));
 
     let builtins = BUILTINS
         .iter()
