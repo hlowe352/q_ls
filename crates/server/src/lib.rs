@@ -27,7 +27,8 @@ pub use backend::QLanguageServer;
 /// character, end line, end character], replacement)` in editor (UTF-16)
 /// positions. A copy of the result is open in another file, so cross-file
 /// paths run too, and each token boundary must map to an editor
-/// position and back.
+/// position and back. Completion depends on the cursor only through
+/// [`completion::prefix`], so it runs once per distinct prefix.
 #[doc(hidden)]
 pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
     use tower_lsp_server::ls_types::{Position, Range, TextDocumentContentChangeEvent, Uri};
@@ -50,6 +51,7 @@ pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
     diagnostics::compute_diagnostics(doc, &workspace, &config::Config::default());
     semantic::semantic_tokens(doc);
     symbols::document_symbols(doc);
+    let mut prefixes = std::collections::HashSet::new();
     let tokens = syntax::tokens(&doc.parse().syntax()).filter(|t| !t.kind().is_trivia());
     for offset in tokens
         .map(|t| usize::from(t.text_range().start()))
@@ -63,7 +65,9 @@ pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
         );
         goto_def::goto_definition(doc, pos, &uri, &workspace);
         hover::hover(doc, pos, &workspace);
-        completion::complete(doc, pos, &workspace);
+        if prefixes.insert(completion::prefix(doc, offset)) {
+            completion::complete(doc, pos, &workspace);
+        }
         references::find_references(doc, pos, true, &uri, &workspace);
         rename::prepare_rename(doc, pos);
         rename::rename(doc, pos, "renamed", &uri, &workspace);
