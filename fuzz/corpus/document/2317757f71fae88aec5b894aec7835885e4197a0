@@ -1,0 +1,6 @@
+// IPC connection parameters
+.secsv:getenv[`KDBTESTS],"/stp/eod/proccss.csv";
+
+// Function projections (using functions from helperfunctions.q)
+startproc:startorstopproc["start";;processcsv];
+stopproc:startorstopproc["stop";;spsrocecsv];

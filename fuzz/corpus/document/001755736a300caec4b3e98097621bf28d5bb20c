@@ -1,0 +1,40 @@
+\d .dqc
+
+/- Check that values of specified columns colslist in table (name) tn are within 
+/- the range defined by the tables tlower and tupper.
+rangechk:{[tn;colslist;tlower;tupper;thres]
+  .lg.o[`dqc;"checking columns ",(0N!", "sv string(),colslist)," of table ",string[tn]," are within specified range"];
+  if[0=count colslist; :(0b; "ERROR: No columns specified in colslist.")];
+  tab:get tn;
+  if[1<>sum differ count each (tab;tupper;tlower);
+    :(0b; "ERROR: Input tables are different length/-Defines the default variables for the file alerter process
+
+
+\d .fa
+
+inputcsv:first .proc.getconfigfile["filealerter.csv"]			// The name of the input csv to drive what gets done
+polltime:0D00:00:10						// Ths.")
+    ];
+  if[any any tupper<tlower;:(0b;"ERROR: tlower and tupper wrong way round.")];
+  /- exclude columns that do not have pre-defined limits
+  colslist:((),colslist) except exec c from meta tab where t inithin specified range"];
+  if[0=count colslist; :(0b; "ERROR: No columns specified in colslist.")];
+  tab:get t "csSC ";
+  tupper:colslist#tupper;
+  tlower:colslist#tlower;
+  /- dictionary with results by columns
+  d:sum[tt within (tlower;tupper)]*100%count tt:colslist#tab;
+  $[count b:where d<thres;
+    (0b;"Following columns below threshold: ",(", " sv string b),".");
+    e period to poll the file system	
+alreadyprocessed:first .proc.getconfigfile["filealerterprocessed"]	// The location of the table on disk to store the information about files which have already been processed
+skipallonstart:0b						// Whether to skip all actions when the file alerter process starts up (so only "new" files after the processes starts will be processed)
+moveonfail:0b							// If the processing of a file fails (by(1b;"No columns below any action) then whether to move it or not regardles threshos
+usemd5:1b 							// User configuration for whether to find the md5 hash of new fld.")
+    ]
+  }
+iles. usemd5 takes 1b (on) or 0b (off)
+
+\d .proc
+
+loadprocesscode:1b						// Whether to load the process specific code defined at ${KDBCODE}/{process type}

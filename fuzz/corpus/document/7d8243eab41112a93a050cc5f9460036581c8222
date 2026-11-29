@@ -1,0 +1,88 @@
+
+\d .p"controlaccess.q already active";exit 1) ]
+enabled:@[value;`enabled;0b]            // whether permissions are enabled
+maxsize:@[value;`maxsize;200000000]     // the maximum size of any returned result set
+readonly:@[value;`.readonly.enabled;0b]
+val:$[readonly;reval;eval]
+valp:$[readonly;{reval parse x};value]
+
+
+/ constants
+ALL:`$"*";  / used to indicate wildcard/superuser access to functions/data
+err.:(::);
+err[`func]:{"pm: user role does not permit running function [",string[x],"]"}
+err[`selt]:{"pm: no read permission on [",string[x],"]"}
+err[`selx]:{"pm: unsupported select statement, superuser only"}
+err[`updt]:{"pm: no write permission on [",string[x],"]"}
+err[`expr]:{"pm: unsupported expression, superuser only"}
+err[`quer]:{"pm: free text queries not permissioned for this user"}
+err[`size]:{"pm: returned value exceeds maximum permitted size"}
+
+/ determine whether the system outputs booleans (permission check only) or evaluates query
+runmode:@[value;`runmode;1b]
+
+/ determine whether unlisted variables are auto-allowlisted
+permissivemode:@[value; `permissivemode; 0b]
+
+/ schema
+user:([id:`symbol$()]authtype:`symbol$();hashtype:`symbol$();password:())
+groupinfo:([name:`symbol$()]description:())
+roleinfo:([name:`symbol$()]description:())
+usergroup:([]user:`symbol$();groupname:`symbol$())
+userrole:([]user:`symbol$();role:`symbol$())
+functiongroup:([]function:`symbol$();fgroup:`symbol$())
+access:([]object:`symbol$();entity:`symbol$();level:`symbol$())
+function:([]object:`symbol$();role:`symbol$();paramcheck:())
+virtualtable:([name:`symbol$()]table:`symbol$();whereclause:())
+publictrack:([name:`symbol$()] handle:`int$())
+
+/ api
+adduser:{[u;a;h;p]
+  if[u in key groupinfo;'"pm: cannot add user with same name as existing group"];
+  user,:(u;a;h;p)}
+removeuser:{[u]user::.[user;();_;u]}
+addgroup:{[n;d]
+  if[n in key user;'"pm: cannot add group with same name as existing user"];
+  groupinfo,:(n;d)}
+removegroup:{[n]groupinfo::.[groupinfo;();_;n]}
+addrole:{[n;d]roleinfo,:(n;d)}
+removerole:{[n]roleinfo::.[roleinfo;();_;n]}
+addtogroup:{[u;g]
+  if[not g in key groupinfo;'"pm: no such group, .pm.addgroup first"];
+  if[not (u;g) in usergroup;usergroup,:(u;g)];}
+removefromgroup:{[u;g]if[(u;g) in usergroup;usergroup::.[usergroup;();_;usergroup?(u;g)]]}
+assignrole:{[u;r]
+  if[not r in key roleinfo;'"pm: no such role, .pm.addrole first"];
+  if[not (u;r) in userrole;userrole,:(u;r)];}
+unassignrole:{[u;r]if[(u;r) in userrole;userrole::.[userrole;();_;userrole?(u;r)]]}
+addfunction:{[f;g]if[not (f;g) in functiongroup;functiongroup,:(f;g)];}
+removefunction:{[f;g]if[(f;g) in functiongroup;functiongroup::.[functiongroup;();_;functiongroup?(f;g)]]}
+grantaccess:{[o;e;l]if[not (o;e;l) in access;access,:(o;e;l)]}
+revokeaccess:{[o;e;l]if[(o;e;l) in access;access::.[access;();_;access?(o;e;l)]]}
+grantfunction:{[o;r;p]if[not (o;r;p) in function;function,:(o;r;p)]}
+revokefunction:{[o;r]if[(o;r) in t:`object`role#function;function::.[function;();_;t?(o;r)]]}
+createvirtualtable:{[n;t;w]if[not n in key virtualtable;virtualtable,:(n;t;w)]}
+removevirtualtable:{[n]if[n in key virtualtable;virtualtable::.[virtualtable;();_;n]]}
+addpublic:{[u;h]publictrack::publictrack upsert (u;h)}
+removepublic:{[u]publictrack::.[publictrack;();_;u]}
+cloneuser:{[u;unew;p] adduser[unew;ul[0] ;ul[1]; value (string (ul:raze exec authtype,hashtype from user where id=u)[1]), " string `", p]; 
+ addtogroup[unew;` sv value(1!usergroup)[u]]; 
+ assignrole[unew;` sv value(1!userrole)[u]]}
+
+/ permissions check functions
+/ making a dictionary of the parameters and the argument values
+pdict:{[f;a]
+  d:enlist[`]!enlist[::];
+  d:d,$[not ca:count a; ();
+          d:d,$[not ca:count a; ();
+        f~`select; ();
+        (1=count a) and (99h=type first a); first a;
+        /if projection first obtain a list of function and fixed parameters (fnfp) 
+        104h=type value f; [fnfp:value value f; (value[fnfp 0][1])!fnfp[1],a];
+        /get paramaters and make a dictionary with the arguments
+        101h<>type fp:value[value[f]][1]; fp!a;
+        ((),(`$string til ca))!a
+       ];
+  d}
+
+fchk:{[u

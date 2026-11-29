@@ -1,0 +1,97 @@
+44                                                                list(
+ "Dyad------------D-Amend---------Monad-----------M-amend------";
+ "v:y             .[`v;();:;y]";
+ "v+:y            .[`v;();+;y]    v-:             .[`v;();-:]";
+ "v[i]+:y         .[`v;,i;+;y]    v[i]-:          .[`v;,i;-:]";
+ "v[i;j]+:y       .[`v;(i;j);+;y] v[i;j]-:        .[`v;(i;j);-:]";
+ "";
+ "@[v;i;d;y] is .[v;,i;d;y]       @[v;i;m] is .[v;,i;m]";
+ "";
+ "{[a;b;c] ...}   function definition";
+ " x y z          default parameters";
+ " d:...          local variable";
+ " d::..          global variable ";
+ "";
+ "control(debug: ctrl-c stop)";
+ " $[c;t;f]       conditional";
+ " ?[c;t;f]       boolean conditional";
+ " if[c; ... ]";
+ " do[n; ... ]";
+ " while[c; ...]";
+ " / ...          comment";
+ " : ...          return(resume)";
+ " ' ...          signal";
+ "";
+ "trap signals with .[f;(x;y;z);v] and @[f;x;v]";
+ "or                .[f;(x;y;z);g] and @[f;x;g] ";
+ "where v is the value to be returned on error ";
+ "or g is a monadic function called with error text"
+ )
+DIR,:(enlist`define)!enlist`$"assign, define, control and debug"
+TXT,:(enlist`dotz)!enlist(
+ ".z.a       ip-address ";
+ ".z.b       dependencies (more information than \\b)";
+ ".z.d       utc date";
+ ".z.D       local date";
+ ".z.exit    callback on exit ";
+ ".z.f       startup file";
+ ".z.h       hostname";
+ ".z.i       pid";
+ ".z.k       kdb+ releasedate ";
+ ".z.K       kdb+ major version";
+ ".z.l       license information (;expirydate;updatedate;;;)";
+ ".z.n       utc timespan ";
+ ".z.N       local timespan";
+ ".z.o       OS ";
+ ".z.p       utc timetamp";
+ ".z.P       local timetamp ";
+ ".z.pc[h]   close, h handle (already closed)";
+ ".z.pg[x]   get";
+ ".z.ph[x]   http get";
+ ".z.pi[x]   input (qcon)";
+ ".z.po[h]   open, h handle ";
+ ".z.pp[x]   http post";
+ ".z.ps[x]   set";
+ ".z.pw[u;p] validate user and password";
+ ".z.q       in quiet mode (no console)";
+ ".z.s       self, current function definition";
+ ".z.t       utc time";
+ ".z.T       local time";
+ ".z.ts[x]   timer expression (called every \\t)";
+ ".z.u       userid ";
+ ".z.vs[v;i] value set";
+ ".z.w       handle (0 for console, handle to remote for KIPC)";
+ ".z.W       openHandles!vectorOfMessageSizes (oldest first)";
+ ".z.x       command line parameters (argc..)";
+ ".z.z       utc timestamp";
+ ".z.Z       local timestamp"
+ )
+DIR,:(enlist`dotz)!enlist`$".z locale contents "
+TXT,:(enlist`errors)!enlist(
+ "runtime errors";
+ "error--------example-----explanation";
+ "access                   attempt to read files above directory, run system commands or failed usr/pwd";
+ "accp                     tried to accept an incoming tcp/ip connection but failed to do so";
+ "arch                     attempt to load file of wrong endian format";
+ "assign       cos:12      attempt to reuse a reserved word";
+ "badtail                  incomplete transaction at end of logfile, get good (count;length) with -11!(-2;`:file)";
+ "cast         `sym$`xxx   attempt to enumerate invalid value (`xxx not in sym in example) ";
+ "conn                     too many incoming connections (1022 max)";
+ "d8                       the log had a partial transaction at the end but q couldn't truncate the file.";
+ "domain       !-1         out of domain";
+ "elim                     more than 57 distinct enumerations ";
+ "from         select a b  badly formed select statement";
+ "glim                     `g# limit, kdb+ currently limited to 99 concurrent `g#'s ";
+ "hwr                      handle write error, can't write inside a peach";
+ "insert                   attempt to insert a record with a key that already exists ";
+ "length       ()+!1       incompatible lengths";
+ "limit        0W#2        tried to generate a list longer than 2,000,000,000           ";
+ "loop         a::a        dependency or transitive closure loop";
+ "mismatch                 columns that can't be aligned for R,R or K,K ";
+ "Mlim                     more than 999 nested columns in splayed tables";
+ "nyi                      not yet implemented";
+ "noamend                  can't change global state inside an amend";
+ "noupdate                 update not allowed when using negative port number";
+ "os                       operating system error";
+ "parse                    invalid syntax";
+ "part                     something wrong with E45E66

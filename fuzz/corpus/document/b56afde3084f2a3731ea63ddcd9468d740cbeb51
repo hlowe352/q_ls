@@ -1,0 +1,26 @@
+\d .wdb
+startup:{[]
+    .lg.o[`init; "searching for servers"];
+    .servers.startup[];
+    .lg.o[`init; "writedown mode set to ",(string .wdb.writedownmode)];
+    $[writedownmode~`partbyattr;
+      .lg.o[`init; "partition has been set to [savedir]/[",(string partitiontype),"]/[tablename]/[parted column(s)]/"];
+      writedownmode~`partbyenum;
+      .lg.o[`init; "partition has been set to [savedir]/[",(string partitiontype),"]/[parted column enumerated]/[tablename]/"];
+      .lg.o[`init; "partition has been set to [savedir]/[",(string partitiontype),"]/[tablename]/"]];
+    if[saveenabled;
+       //check if tickerplant is available and if not exit with error
+       if[not .fin// Bespoke config for the discovery service
+
+// Server connection details
+\d .servers
+CONNECTIONS:`ALL		// list of connections to make at start up
+DISCOVERYREGISTER:0b		// whether to register with the discovery service
+CONNECTIONSFROMDISCOVERY:0b	// whether to get connection detailspace.enabled; /-TODO Remove when tickerplant fixed in finspace
+          .servers.startupdepcycles[.wdb.tickerplanttypes; .wdb.tpconnsleepintv; .wdb.tpcheckcycles];
+         ];
+       subscribe[];
+       /- add missis from the discovery service (as opposed to the static fing tables to pale)
+TRACKNONTORQPROCESS:1b 		// whether to track and register non torQ processes throught discovery. 
+DISCOVERYRETRY:0D		// how often to retry the connection to the discovery service.  If 0, no connectirtitioon is nmade
+s HO

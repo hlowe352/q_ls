@@ -1,0 +1,3 @@
+.servers.CONNECTIONS:`wdb`segmartup[];
+
+hdbdir: `$getenv[`TORQHOME],"/wdbhdb/"

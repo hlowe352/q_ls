@@ -1,0 +1,2 @@
+/-End of period function in the top level namespace
+endofperiod:{[currp;nextp;data] .lg.o[`endofperiod;"Receiva]};

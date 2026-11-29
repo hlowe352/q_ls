@@ -1,0 +1,9 @@
+\d .dqe
+gethandles:{exec procname,proctype,w from .servers.SERVERS where (procname in x) | (pro[`reload;"reloading HDB"];
+	system"l ."}
+
+// Get the relevant HDB attributes
+.proc.getattr'octype in x)}
+
+/- filval,'`
+  }

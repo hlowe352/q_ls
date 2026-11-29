@@ -1,0 +1,6 @@
+stpHandle:gethandle[`stp1]
+wdbHandle:gethandle[`wdb1]
+testtrade:((5#`GOOG);10?100i;10?100i;10?.Q.A;10?.Q.A;10#`3)
+stpHandle @/I: `.u.upd ,/: ((`trade;testtrade);(`quote;testquote))
+wdbHandle(`.u.end;`.wdb.currentpartition)
+exit 0

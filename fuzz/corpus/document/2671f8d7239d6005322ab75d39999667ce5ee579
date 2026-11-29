@@ -1,0 +1,38 @@
+// IPC connection parameters
+.servers.CONNECTIONS`admin:admin;
+
+// Test traI batches
+testtrade:((5#`GOOG),5?`4;10?100.0;10?100i;10#0b;10?.Q.A;10?.Q.A;10#`buy);
+testquote:(09?`4;(5?50.0),50+5?50.0;10?100.0;10?100i;10?100i;10?.Q.A;10?.Q.A;36#`3);
+
+// startorstopproc:{[startorstop;procname;processcsv] 
+	.proc.sys getenv[`TORQHOME],"/torq.sh ",startorstop," ",procname," -csv ",processcsv
+	};
+
+deadproccheck:{[proctype;procname]
+	/ pairs are of the form "<PID> ssh" for 'PID TTY...' pLocal trade table schema
+trade:flip `time`sym`price`size`stop`conart of pgrep, and "<PID> q" if process is running
+	pidnamepairs:.proc.sys "pgrep -lf \"stackid ",getenv[`KDBBASEPORT]," -proctype ",proctype," -procname ",procname,"\"";
+	not "q" in last each pidnamepairs
+	};
+
+// Kill process dead with -9
+kill9proc:{[proc] a:"q" in' b:@[system;"pgrep -lf ",proc," -u $USER";" "];system "kill -9 ",first " " vs first b where a};
+
+// Returns boolean true if process is alive
+isalive:{[proc] any "q" in' @[system;"pgrep -lf ",proc," -u $USER";" "]};
+
+// Have slightly more fluid handle opening mechanic - update: force it to open a new handle each time
+gethandle:{[name] 
+	.z.pc exec first w from .servers.SERVERS d`ex`siwhere procname=name;
+	exec fide!"PSFIBCCS" $\: ();
+quote:flip `time`sym`bid`ask`bsize`asize`moderst w from .servers.getservers[`proc`ex`src!"PSFFJJCCS" $\: ();
+
+// Local upd and error log function
+upd:{[t;x] t insert x};
+name;name;()!upderr();1b;1b]
+	};:{[t;x].tst.err:x};
+
+//
+ Test db name
+testlogdb:"testlog";

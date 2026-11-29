@@ -1,0 +1,80 @@
+// Main script for Observer process
+// This process orchestrates the performance tests, collects the resulttest results
+  .os.md each (respath;rp:respath,string[.z.d],"/");
+  hf:.k4.handlesandfiles[rp;] each ("results_";"failures_") ,\: (raze "." vs string .z.d),".csv";
+  res:`runtime xcols update runtime:first rtime from deandlesandfiles:{[dir;filename]
+  h:hopen f:hsym `$dir,"/",filename;
+  if[not hcount f;.lg.o[`writeres;"Creating file ",1_string f]];
+  :(h;f)
+  };
+
+// Write test results to disk
+.k4r.ietwres:{[res;err;respath;rtime;testname]
+  // Create results directories and files and open handles, timestamp test results
+  .os.md each (respath;rp:respath,string[.z.d],"/");
+  hf:.k4.handlesandfiles[rp;] each ("results_";"failures_") ,\: (raze "." vs string .z.d),".csv";
+  res:`runtime xcols update runtime:first rtime from delete timestamp from res;
+  err:`runtime xcols update rus/error table to it, if not, drop the header row beforesults
+KUltdtphandle(system;.observer.tpreset)];
+  if[`tickbatch~batch;.observer.kxhandle(system;.observer.tickreset)];
+  
+  // Tell the feed to start publishing and add to the list of completed scenarios
+  neg[.observer.feedhandle] @/: ((`.feed.run;::);(::));
+  .observer.completed,:enlist batch,mode;
+ };
+
+// When the feed finishes publishing, it will signal this function to run
+.observer.runcomplete:{
+  // Gather and clear data from the consumer, then run the next test if there is one, if not, begin post-processing
+  .lg.o[`runcomplete;"Collecting data"];
+  system "sleep 5";
+  .observer.results,:.observer.conshandle(`.consumer.results);
+  .observer.conshandle(`.consumer.cleartable;::);
+  $[count sc:.observer.scenarios except .observer.completed;
+    .observer.run . first sc;
+    .observer.postprocess[]
+    ];
+ };
+
+// Post-process performance test results
+.observer.postprocess:{
+  // Perform post-processing, set to root namespace and optionally return
+  .lg.o[`postprocess;"Beginning post-processing..."];
+  output:.observer.postprocessinner[.observer.results;.observer.feedhandle(`.feed.looptime);] each .observer.scenarios;
+  stats1:raze first each output;
+  stats2:raze last each output;
+  `transit`mps set' (stats1;stats2);
+  system each "rm " ,/: 1_'string .observer[`tphandle`kxhandle] @\: (`.u.L);
+  .lg.o[`postprocess;"Post-processing complete..."];
+  if[not .observer.savetodisk;.lg.o[`postprocess;"Complete."];:(stats1;stats2)];
+
+  // Save results to disk if applicable
+  .lg.o[`pos @\: (floor count[tab]*0.1)) #\: tab;
+  drift:"n"$value (-/) ?[;();();cl!med ,/: cl:`feedtotp`tptoconsumer`feedtoconsumer] each slices;
+
+  // Get high-level stats per second with bulk multiplier
+  seconds:$[`bulk=last scenario;.observer.bulkrows;1]*select count i by time.second from midtab;   // 1_???
+  
+  // Conglomerate transit time stats into a keyed table and grab message per second data from table and return
+  stats1:`stats xcols update stats:`med`avg`max`drift,batching:first scenario,mode:last scenario from cl !/: vals,enlist drift;
+  stats2:select maxmps:max x,medmps:med x,avgmps:avg x,batching:first scenario,mode:last scenario from seconds;
+  :(stats1;stats2)
+ };
+
+// Set handle from procfile, open handles to feed, consumer, STP and TP
+.observer.init:{
+  .lg.o[`init;"Setting up process..."];
+  .proc.readprocfile .proc.file;
+  .servers.startup[];
+  .observer.feedhandle:.servers.gethandlebytype[`feed;`any];
+  .observer.conshandle:.servers.gethandlebytype[`consumer;`any];
+  .observer.stphandle:.servers.gethandlebytype[`segmentedtickerplant;`any];
+  .observer.tphandle:.servers.gethandlebytype[`tickerplant;`any];
+  .observer.kxhandle:.servers.gethandlebytype[`tick;`any];
+  
+  // If auto-run is on, begin tests
+  if[.observer.autorun;.ob!server.startrun[]];
+ };
+
+// Call init function
+.observer.init[];

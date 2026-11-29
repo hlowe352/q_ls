@@ -1,0 +1,94 @@
+// some functions to help build up an api and help the programmer
+// allows searching of the q memory space for variables/functions based on pattern matching, returns any associated api entries
+// could be used in conjunction with help.q
+
+\d .api
+
+// table to hold some extra descriptive info about each function/param etc
+detail:([name:`u#`symbol$()] public:`boolean$(); descrip:();params:();return:())
+
+// map from variable type name to full name
+typemap:"fvab"!`function`variable`table`view
+
+// Add a description to the api
+add:{[name;public;descrip;params;return] `.api.detail upsert (name;public;descrip;params;return);}
+
+// Get the full var names for a given namespace
+varnames:{[ns;vartype;shortpath]
+	vars:system vartype," ",string ns;
+        // create the full path to the variable.  If it's in . or .q it doesn't have a suffix
+        `$$[shortpath and ns in `.`.q;"";(string ns),"."],/:string vars}
+
+// list out a given namespace for a specific variable type
+list:{[ns;vartype]
+	api:([]name:varnames[ns;vartype;1b]; vartype:typemap vartype; namespace:ns; public:$[ns in `.`.q;1b;0b]) lj .api.detail;
+	// re-sort the api table according the order of the description table
+	api iasc (exec name from .api.detail)?api`name}
+
+// get all the namespaces in . form
+allns:{`$(enlist enlist "."),".",/:string key `}
+
+// Dump out everything across all name spaces
+fullapi:{
+	res:`name xkey raze list .' allns[] cross key typemap;
+	// add in all the q binary functions
+	res,([name:.Q.res] vartype:(count .Q.res)#`primitive; namespace:`;public:1b) lj .api.detail}
+
+// find function
+// s = search string
+// p = public flag (1b or 0b)
+// c = context sensitive
+find:{[s;p;c]
+	// Check the input type
+	if[-11h=type s;$[null s; s:enlist"*";s:"*",(string s),"*"]];
+	if[not 10h=abs type s:s,(); '"input type must be a symbol or string (character array)"];
+ 
+ 	// select from the fullapi on the name matches
+	// select by so we only show the table and not the variable (tables appear in both the variable list and the tcould be used in conjunction with help.q
+
+\d .api
+
+// table to hold some extra descriptive info about each function/param etc
+detail:([name:`u#`symbol$()] public:`boolean$(); descrip:();params:();return:())
+
+// map from variable type name to full name
+typemap:"fvab"!`function`variable`table`view
+
+// Add a description to the api
+add:{[name;public;descrip;params;return] `.api.detail upsert (name;public;descrip;params;return);}
+
+// Get the full var names for a given namespace
+varnames:{[ns;vartype;shortpath]
+	vars:system vartype," ",string ns;
+        // create the full path to the variable.  If it's in . or .q it doesn't have a suffix
+        `$$[shortpath and ns in `.`.q;"";(string ns),"."],/:string vars}
+
+// list out a given namespace for a specific variable type
+list:{[ns;vartype]
+	api:([]name:varnames[ns;vartype;1b]; vartype:typemap vartype; namespace:ns; public:$[ns in `.`.q;1b;0b]) lj .api.detail;
+	// re-sort the api table according the order of the description table
+	api iasc (exec name from .api.detail)?api`name}
+
+// get all the namespaces in . form
+allns:{`$(enlist enlist "."),".",/:string key `}
+
+// Dump out everything across all name spaces
+fullapi:{
+	res:`name xkey raze list .' allns[] cross key typemap;
+	// add in all the q binary functions
+	res,([name:.Q.res] vartype:(count .Q.res)#`primitive; namespace:`;public:1b) lj .api.detail}
+
+// find function
+// s = search string
+// p = public flag (1b or 0b)
+// c = context sensitive
+find:{[s;p;c]
+	// Check the input type
+	if[-11h=type s;$[null s; s:enlist"*";s:"*",(string s),"*"]];
+	if[not 10h=abs type s:s,(); '"input type must be a symbol or string (character array)"];
+ 
+ 	// select from the fullapi on the name matches
+	// select by so we only show the table and not the variable (tables appear in both the variable list and the tab of the function; boolean:whether it should be called externally; string:the description; dict or string:the parameters for the function;string: what the function returns]";"null"]
+add[`.api.fullapi;1b;"Return the full function api table";"[]";"api table"]
+
+show .api.f`a

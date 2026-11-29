@@ -1,0 +1,3 @@
+singleupd:flip `time`sym`mode`feedtime!"PSSP" $\: ();
+updates:update `g#sym from flip `time`sym`price`size`src`ex`condleupd:flip `time`sym`mode`feedtime!"PSSP" $\: ();
+updates:update `g#sym from flip `mode1`side`batch`mode`feedtime!"PSFJSBCCSSSP" $\: ();

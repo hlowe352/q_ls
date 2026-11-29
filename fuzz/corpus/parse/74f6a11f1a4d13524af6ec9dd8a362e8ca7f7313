@@ -1,0 +1,145 @@
+5
+/
+    @file
+        dbmaint.q
+
+    @description
+        Database Maintenance.
+\
+
+
+// @brief Check if a table exists in all partitions of a database.
+// @param db string|symbol|file symbol Path to database root.
+// @param tname symbol Table name.
+che buildTablePaths[db;old];
+        checkTablePathsNotExist buildTablePaths[db;new])
+ };
+
+// @brief Copy a table.
+// @param db string|symbol|file symbol Path to database root.
+// @param src symbol Current table name.
+// @param dst symbol New table name.
+copyTab:{[db:getFSym;src:`s;dst:getName]
+    if[src ~ dst; '"Target table name must be different from source table name"];
+    if[src in key db;
+        if[dst in key db;
+            '"kdb+ object ", string[dst], " found at: ", 1_ string db];
+        copy[.Q.dd[db;src]; .Q.dd[db;dst]];
+        :()];
+    (copy .) each flip (
+        checkTablePathsExist buildTablePaths[db;src];
+        checkTablePathsNotExist buildTablePaths[db;dst])
+ };
+
+// @brief Reorder the columns across all partitions of a table.
+// @param db string|symbol|file symbol Path to database root.
+// @param tname symbol Table name.
+// @param order symbols New ordering of the columns (some or all).
+reorderCols:{[db:getFSym;tname:`s;order]
+    order,:();
+    t: getTableType[db;tname];
+    if[t ~ `flat;
+        verifyReorderCols[order;cols get db, tname];
+        (.Q.dd[db;tname], getCompParam[.Q.dd[db;tname]]) set order xcols get db, tname;
+        :()];
+    paths: $[`splayed ~ t; enlist .Q.dd[db;tname]; checkTablePathsExist buildTablePaths[db;tname]];
+    order verifyReorderCols/: get each paths,\: `.d;
+    reorder1Cols[;order] peach paths
+  };
+
+
+
+// @brief Add a column to a database table.
+// @param db string|symbol|file symbol Path to database root.
+// @param tname symbol Table name.
+// @param cname symbol Column name.
+// @param default any Default value of the column.
+// @param opt dict optional parameters as a dictionary with keys:
+//      - domain symbol Sym file (domain) name. Default: `sym. Only used if table has symbol columns. Otherwise ignored.
+//      - compparam int[3] Default: 0 0 0. Compression parameter passed to `set`.
+addCol:('[{[p]
+    if[not count[p] in 4 5; '"four or five parameters must be passed to addCol"];
+    (db:getFSym;tname:getName;cname:`s;default):4#p;
+    opt: ([domain:`sym; compparam: 0 0 0i]);
+    if[5=count p; opt,:p 4;];
+    t: getTableType[db;tname];
+    if[t ~ `flat;
+        tab: get db, tname;
+        if[cname in cols tab;
+            '"Column ", (string cname), " already exists in ", string tname];
+        (.Q.dd[db;tname], opt`compparam) set @[tab; cname; :; (count tab)#enlist default];
+        :()];
+    if[11h=abs type default;
+        default:.Q.dd[db;opt `domain]?default];
+    add1Col[;cname;default;"i"$opt`compparam] peach checkColPathNotExist[cname] $[`splayed ~ t;
+        enlist .Q.dd[db;tname]; checkTablePathsExist buildTablePaths[db;tname]];
+ };enlist]);
+
+// @brief Delete a column from a database table.
+// @param db string|symbol|file symbol Path to database root.
+// @param tname symbol Table name.
+// @param cname symbol Column name.
+delCol:{[db:getFSym;tname:`s;cname:`s]
+    t:getTableType[db;tname];
+    if[t ~ `flat;
+        if[not cname in cols get db, tname;
+            '"Column ", (string cname)," does not exist in ", string tname];
+        .Q.dd[db;tname] set (enlist cname) _  get db, tname;
+        :()];
+    del1Col[;cname] peach checkColPathExist[cname] $[`splayed ~ t; enlist .Q.dd[db;tname];
+      checkTablePathsExist buildTablePaths[db;tname]]
+  };
+
+// @brief Rename a column across all partitions of a table.
+// @param db string|symbol|file symbol Path to database root.
+// @param tname symbol Table name.
+// @param old symbol Current column name.
+// @param new symbol New column name.
+renameCol: {[db:getFSym;tname:`s;old:`s;new:getName]
+    if[old ~ new; '"New column name must be different from old column name"];
+    t: getTableType[db;tname];
+    if[t ~ `flat;
+        if[not old in cols get db, tname;
+            '"Column ", (string old)," does not exist in ", string tname];
+        if[new in cols get db, tname;
+            '"Column ", (string new)," exists in ", string tname];
+        (.Q.dd[db;tname], getCompParam[.Q.dd[db;tname]]) s/ @param dates date|date[] Optional: date or list of dates to restrict to.
+setAttr:('[{[p]
+    if[not count[p] in 4 5; '"four or five parameters must be passed to setAttr"];
+    fnCol . (3#p),(p[3]#),$[5=count p;last p;()]
+    };enlist]);
+
+// @brief Remove an attribute from a column.
+// @param db string|symbol|file symbol Path to database root.
+// @param tname symbol Table name.
+// @param cname symbol Column name.
+// @param dates date|date[] Optional: date or list of dates to restrict to.
+rmAttr:('[{[p]
+    if[not count[p] in 3 4; '"three or four parameters must be passed to rmAttr"];
+    setAttr . (3#p),`,$[4=count p;last p;()]
+    };enlist]);
+
+// @brief Add missing columns across all partitions of a table.
+// @param db string|symbol|file symbol Path to database root.
+// @param tname symbol Table name.
+// @param goodTdir string|symbol|file symbol Path of a table directory which has no missing columns.
+addMissingCols:{[db:getFSym;tname:`s;goodTdir:getFSym]
+    if[not `partOrMissing ~ getTableType[db;tname];
+        '"addMissingCols is only aVpplicable to partitioned er is the same as current order"];
+    if[not all exists:new in current;
+        '"Unknown column(s): ","," sv string new where not exists];
+ };
+
+
+// @brief Add missing columns to a single database table
+// @param tdir fileSymbol Table directory.
+// @param goodTdir fileSymbol Path of a table directory which has no missing columns.
+add1MissingCols:{[tdir:`s;goodTdir:`s]
+    goodCols:getColNames goodTdir;
+    if[count missing:goodCols except getColNames tdir;
+        {[d;g;c]
+            add1Col[d;c;1#0#get g,c;getCompParam[.Q.dd[g;c]]]
+        }[tdir;goodTdir;] each missing;
+        reorder1Cols[tdir;goodCols]
+    ]
+ };

@@ -1,0 +1,94 @@
+// Heartbeating
+// All processes can publish heartbeats.  This allows downstream processes to check they are available and not blocked
+// If if the connection is still valid the procerances
+// to have different warnings or errors for different process types, modify these functions
+warningperiod:{[processtype] `timespan$warningtolerance*publishinterval}
+errorperiod:{[processtype] `timespan$errortolerance*publishinterval}
+
+// heartbeat counter
+hbcountate warning:0b,error:0b from select by sym,procname from hb};
+
+// check if any of the heartbeats are in error or warning
+checkheartbeat:{
+ now:.proc.cp[];
+ // calculate which processes haven't heartbeated recently enough
+ stats:update status+`short$2*now>time+.hb.errorperiod[sym];
+ }
+
+hbsubscriptions:{[]
+  getheartbeats .hb.CONNECTIONS
+ }
+
+getheartbeats:{[proctype]
+  if[`ALL in proctype; proctype:`];
+  // only get handles that have not been subscribed to
+  handles:(.servers.getservers[`proctype;proctype;()!();0b;0b]`w) except subscribedhandles;
+  if[count handles;
+    .lg.o[`hbsub;"subscribing to new handle(s) ",", " sv string handles];
+    subscribe each handles]
+ }
+
+\d .
+
+// set the heartbeat table to the top level namespace, to allow it to be initialised in the pub/sub routine
+heartbeat:.hb.heartbeat;
+if[(not @[value;`.proc.lowpowermode;0b]) & @[value;`.hb.enabled;1b];
+ // add the checkheartbeat function to the timer
+ $[@[value;`.timer.enabled;0b] and `publish in key `.ps;
+  [.lg.o[`init;"adding heartbeat functions to the timer"];
+   .timer.repeat[.proc.cp[];0Wp;.hb.publishinterval;(`.hb.publishheartbeat;`);"publish heartbeats"];
+   .timer.repeat[.proc.cp[];0Wp;.hb.checkinterval;(`.hb.checkheartbeat;`);"check the heartbeats have been received in a timely manner"]];
+  .lg.e[`init;"heartbeating is enabled, but the timer and/or pubsub code is not enabled"]]];
+
+if[.hb.subenabled;
+  upd:{[f;t;x] if[t=`heartbeat; .hb.storeheartbeat[x]]; f . (t;x)}@[value;`upd;{{[t;x]}}];
+
+  .dotz.set[`.z.pc;" and has status ERROR"]} each 0!x];
+ update error:1b from `.hb.hb where ([]sym;procname) in key x;
+ // key x is .hb.hb table with an extra status column
+ // It is empty most of the time but will contain a row if the process has not heartbeat
+ processerror[x]}
+
+// override these functions to implement bespoke functionality on heartbeat errors and warnings
+processwarning:{[processtab]
+  if[1<=count processtab;
+     .html.pub[`heartbeat;0!select from .hb.hb where procname in exec procname from processtab]]}
+
+processerror:{[processtab]
+  if[1<=count processtab;
+     .html.pub[`heartbeat;0!select from .hb.hb where procname in exec procname from processtab]]}
+
+// subscribe to heartbeats and log messages on a handle
+subscribe:{[handle]
+ @[{x(`.ps.subscribe;`heartbeat;`); subscribedhandles,::x};handle;{.lg.e[`hbsub;"failed to subscribe to heartbeat on handle ",(string x),": ",y]}[handle]];
+ }
+
+hbsubscriptions:{[]
+  getheartbeats .hb.CONNECTIONS
+ }
+
+getheartbeats:{[proctype]
+  if[`ALL in proctype; proctype:`];
+  // only get handles that have not been subscribed to
+  handles:(.servers.getservers[`proctype;proctype;()!();0b;0b]`w) except subscribedhandles;
+  if[count handles;
+    .lg.o[`hbsub;"subscribing to new handle(s) ",", " sv string handles];
+    subscribe each handles]
+ }
+
+\d .
+
+// set the heartbeat table to the top level namespace, to allow it to be initialised in the pub/sub routine
+heartbeat:.hb.heartbeat;
+if[(not @[value;`.proc.lowpowermode;0b]) & @[value;`.hb.enabled;1b];
+ // add the checkheartbeat function to the timer
+ $[@[value;`.timer.enabled;0b] and `publish in key `.ps;
+  [.lg.o[`init;"adding heartbeat functions to the timer"];
+   .timer.repeat[.proc.cp[];0Wp;.hb.publishinterval;(`.hb.publishheartbeat;`);"publish heartbeats"];
+   .timer.repeat[.proc.cp[];0Wp;.hb.checkinterval;(`.hb.checkheartbeat;`);"check the heartbeats have been received in a timely manner"]];
+  .lg.e[`init;"heartbeating is enabled, but the timer and/or pubsub code is not enabled"]]];
+
+if[.hb.subenabled;
+  upd:{[f;t;x] if[t=`heartbeat; .hb.storeheartbeat[x]]; f . (t;x)}@[value;`upd;{{[t;x]}}];
+
+  .dotz.set[`.z.pc;{if

@@ -1,0 +1,94 @@
+//File-alerter
+
+inpile-paths to a Windows-friendly format"]; 
+		update path:ssr'[path;"/";"\\"],movetodirectory:ssr'[movetodirectory;"/";"\\"] from `filealertercsv];
+	}
+
+//-function to load the alreadyprocessed table or initialise a processed table if skipallonstart is enabled
+loadprocessed:{[BIN] 
+	.lg.o[`alerter;"loading alreadyprocessed table from ",alreadyprocessed];
+	splaytables[BIN];
+	if[skipallonstart;.lg.o[`alerter;"variable skipallonstart set to true"];skipall[]]}
+
+//-searches for files on a given path matching the search string
+find:{[path;match]
+	findstring:$[os=`lin;"/usr/bin/find ", path," -maxdepth 1 -type f -name \"",match,"\"";"dir ",path,"\\",match, " /B 2>nul"];
+	.lg.o[`alerter;"searching for ",path,"/",match];
+	files:@[system;findstring;()];
+	if[os=`win;files:,/:[path,"\\"; files]]; files};
+
+//-decodes pcap file and sends to tickerplant
+processpcaps:{[path;file;pcaptab]
+	.lg.o[`alerter;"processing pcap file"];
+	.lg.o[`alerter;"decoding pcap file"];
+	table: .pcap.buildtable[hsym `$(path,"/",file)];
+	
+	.lg.o[`alerter;"checking connection to tickerplant"];
+	sendtotickerplant[tickerplanttype;pcaptab;table[cols table]]
+	}
+
+sendtotickerplant:{[tptype;t;x]
+	if[not count .servers.gethandlebytype[tptype;`any];
+		.lg.e[`alerter;"no connection to tickerplant, exiting sendtotickerplant"]; :()];
+ 	.lg.o[`alerter;"connection found, sending ",string[t]," to tickerplant"];
+	.servers.gethandlebytype[tptype;`any](`.u.upd;t;x)
+	}
+	
+/o[`alerter;"successfully loaded ",CSV]];
+	/-Removing any null rows from the table
+	nullrows:select from fullcsv where (0=count each path)|(0=count each match)|(null function);
+	if[0<count nullrows; .lg.o[`alerter;"null rows were found in the csv file: they will be ignored"]];
+	filealertercsv::fullcsv except nullrows;
+	if[os=`win;
+		.lg.o[`alerter;"modifying file-paths to a Windows-friendly format"]; 
+		update path:ssr'[path;"/";"\\"],movetodirectory:ssr'[movetodirectory;"/";"\\"] from `filealertercsv];
+	}
+
+//-function to load the alreadyprocessed table or initialise a processed table if skipallonstart is enabled
+loadprocessed:{[BIN] 
+	.lg.o[`alerter;"loading alreadyprocessed table from ",alreadyprocessed];
+	splaytables[BIN];
+	if[skipallonstart;.lg.o[`alerter;"variable skipallonstart set to true"];skipall[]]}
+
+//-searches for files on a given path matching the search string
+find:{[path;match]
+	findstring:$[os=`lin;"/usr/bin/find ", path," -maxdepth 1 -type f -name \"",match,"\"";"dir ",path,"\\",match, " /B 2>nul"];
+	.lg.o[`alerter;"searching for ",path,"/",match];
+	files:@[system;findstring;()];
+	if[os=`win;files:,/:[path,"\\"; files]]; files};
+
+//-decodes pcap file and sends to tickerplant
+processpcaps:{[path;file;pcaptab]
+	.lg.o[`alerter;"processing pcap file"];
+	.lg.o[`alerter;"decoding pcap file"];
+	table: .pcap.buildtable[hsym `$(path,"/",file)];
+	
+	.lg.o[`alerter;"checking connection to tickerplant"];
+	sendtotickerplant[tickerplanttype;pcaptab;table[cols table]]
+	}
+
+sendtotickerplant:{[tptype;t;x]
+	if[not count .servers.gethandlebytype[tptype;`any];
+		.lg.e[`alerter;"no connection to tickerplant, exiting sendtotickerplant"]; :()];
+ 	.lg.o[`alerter;"connection found, sending ",string[t]," to tickerplant"];
+	.servers.gethandlebytype[tptype;`any](`.u.upd;t;x)
+	}
+	
+//-finds all matches to files in the csv and adds them to the already processed table	
+skipall:{matches:raze find'[filealertercsv.path;filealertercsv.match];
+	.lg.o[`alerter;"found ",(string count matches)," files, but ignoring them"]; complete removeprocessed[matches]}
+
+
+
+//-runs the function on the file	
+action:{[function;file]	
+	$[`nothere~@[value;function;`nothere];
+		{.lg.e[`alerter;"function ", (string x)," has not been defined"]}'[function];
+		.[{.lg.o[`alerter;"running function ",(string x)," on ",y];((value x)[getpath[y];getfile[y]]);:1b};
+			(function;file);
+			{.lg.e[`alerter;"failed to execute ", (string x)," on ",y,": ", z]; ();:0b}[function;file]]]}
+					
+
+//-adds the processed file, along with md5 hash and file size to the already processed table and saves it to disk
+complete:{[TAB]
+  TAB:select filename, md5hash, 

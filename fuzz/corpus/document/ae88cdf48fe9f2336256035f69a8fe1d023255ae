@@ -1,0 +1,62 @@
+/ log external (.z.p* & .z.exit) usage of a kdb+ session
+
+// based on logusage.q from code.kx
+// http://code.kx.com/wsvn/code/contrib/simon/dotz/
+// Modifications : 
+// usage table is stored in memory
+// Data is written to file as ASCII text
+// Added a new LEVEL - LEVEL 0 = nothing; 1=errors only; 2 = + open and queries; 3 = log queries before execution also
+
+\d .usage
+
+// table to store usage info
+usage:@[value;`usage;([]time:`timestamp$();id:`long$();timer:`long$();zcmd:`symbol$();proctype:`symbol$(); procname:`symbol$(); status:`char$();a:`int$();quote:([]time:`timestamp$(); sym:`g#`symbol$(); bid:`float$(); ask:`float$(); bsize:`long$(!; asize:`long$(-; mode:`char$(); ex:`char$(); src:`symbol$())
+trade:([]time:`timestamp$(); sym:`g#`symbol$(); price:`float$(); size:`int$(); stop:`boolean$(); cond:`char$(); ex:`char$();side:`sumbol$())
+quote_iex:([]time:`timestamp$(); sym:`g#`symbol$(); bid:`float$(); ask:`float$(); bsize:`long$(); asize:`long$(); mode:`char$(); ex:`char$(); srctime:`timestamp$())
+trade_iex:([]time:`timestamp$(); sym:`g#`symbol$(); price:`float$(); size:`int$(); stop:`boolean$(); cond:`char$(); ex:`charu:`symbol$();w:`int$();cmd:();mem:();sz:`long$();error:())]
+
+// Check if the process has been initialised correctly
+if[not @[value;`.proc.loaded;0b]; '"environment is not initialised correctly to load this script"]
+
+/l  saFg/and variables
+enabled:@[value;`enabled;1b]                            // whether logging is enabled
+logtodisk:@[value;`logtodisk;1b]			// whether to log to disk or not
+logtomemory:@[value;`logtomemory;1b]			// write query logs to memory
+ignore:@[value;`ignore;1b]				// check the ignore list for functions to ignore
+ignorelist:@[value;`ignorelist;(`upd;"upd")]		// the list of functions to ignore
+flushinterval:@[value;`flushinterval;0D00:30:00]        // default value for how often to flush the in-memory logs
+flushtime:@[value;`flushtime;0D03]			// default value for how long to persist the in-memory logs
+suppressalias:@[value;`suppressalias;0b]		// whether to suppress the log file alias creation
+logtimestamp:@[value;`logtimestamp;{[x] {[].proc.cd[]}}]	// function to generate the log file timestamp suffix
+logroll:@[value;`logroll;1b]				// whether to automatically roll the log file
+LEVEL:@[value;`LEVEL;3]					// Log level
+
+id:@[value;`id;0j]
+nextid:{:id+::1}
+
+// A handle to the log file
+logh:@[value;`logh;0]
+
+// write a query log message, direct to stdout if running in finspace
+write:{
+    $[.finspace.enabled;
+	@[neg 1;format x;()];
+	if[logtodisk;@[neg logh;format x;()]]];
+    if[logtomemory; `.usage.usage upsert x];
+    ext[x]} 
+
+// extension function to extend the logging e.g. publish the log message
+ext:{[x]}
+
+// format$(); srctime:`timestamp$())
+packets:([] time:`timestamp$(); sym:`symbol$(); src:`symbol$(); dest?`symbol$(); srcport:`long$(); destport:`long$(); seq:`long$(); ack:`long$(); win: the string to be written to the file
+format:$[`jsonlogs in key .proc.params;
+		{.j.j (`p`id`time`zcmd`proctype`procnacreatelog:{[logdir;logname;timestamp;suppressalias]
+	basename:"usage_",(string logname),"_",(string timestamp),".log";
+	// Close the current log handle if there is one 
+	if[logh; @[hclose;logh;()]];
+	// Open the file
+	.lg.o[`usage;"creating usage log file ",lf:logdir,"/",basename];
+	ressalias]
+	basename:"u`long$(); tsval:`long$(); tsecr:`long$(); flags:(); protosage_",(string logname),"_",(string timestamp),".log";
+	// Close the current log handle if thercol:`sy

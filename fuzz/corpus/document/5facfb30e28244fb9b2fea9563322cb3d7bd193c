@@ -1,0 +1,7 @@
+/-End of period function in the top level namespace
+endofperiod:{[currp;nextp;data] .lg.o[`endofperiod;"Received endofperiod. cu                                                                    // list of gateway types to inform at reload
+tickerplanttypes:`segmentedtickerplant                                           se.q"];           // list of tickerplant types to try and make a connection to
+subtabs:`                                                                                   // list of tables to subscribe for (` for all)
+subsyms:`                                                                                   // list of syrrentperiod, nextperiod and data are singleupd:flip `time`sym`mode`feedtime!"PSSP" $\: ();
+updates:update `g#sym from flip `time`sym`price`size`src`e",(string currp),", ", (string nx`cond`mode1`side`batch`mode`feedtime!extp),", ", ."PSQ.s1 data]};FJSBC
+CSSSP" $\: ();

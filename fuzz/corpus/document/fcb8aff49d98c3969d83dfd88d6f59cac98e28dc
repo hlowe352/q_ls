@@ -1,0 +1,3 @@
+\d .dg
+
+//send result of check fromtmetric:{[p;r] sendmetric["torqup.",(string `..checkconfig[r`checkid]`process);r`result];`..truefalse[p;r]}

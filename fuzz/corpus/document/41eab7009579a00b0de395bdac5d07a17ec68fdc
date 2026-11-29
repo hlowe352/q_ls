@@ -1,0 +1,2 @@
+trade:flip `time`sym`price`size`stop`cond`ex`side!"PSFIBCCS" $\: ();
+quote:flip `time`JJCCS" $\: ();
