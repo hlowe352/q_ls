@@ -21,23 +21,61 @@ mod workspace_index;
 
 pub use backend::QLanguageServer;
 
-/// Index `sources` as one workspace and compute every document's
-/// diagnostics, for the benchmarks (`benches/features.rs`); returns how many.
-#[doc(hidden)]
-#[must_use]
-pub fn diagnose_workspace(sources: &[String]) -> usize {
+use tower_lsp_server::ls_types::Uri;
+
+/// One workspace of `sources`, built once for the benchmarks
+/// (`benches/features.rs`), with each document's URI.
+fn bench_workspace(sources: &[String]) -> (workspace_index::WorkspaceIndex, Vec<Uri>) {
     let mut workspace = workspace_index::WorkspaceIndex::default();
-    let uris: Vec<tower_lsp_server::ls_types::Uri> = (0..sources.len())
+    let uris: Vec<Uri> = (0..sources.len())
         .map(|i| format!("file:///{i}.q").parse().unwrap())
         .collect();
     for (uri, text) in uris.iter().zip(sources) {
         workspace.insert(uri.clone(), document::Document::new(text.clone(), 0));
     }
+    (workspace, uris)
+}
+
+/// Build a workspace of `sources`, then return the timed part: every
+/// document's diagnostics, counted.
+#[doc(hidden)]
+pub fn diagnose_workspace(sources: &[String]) -> impl Fn() -> usize {
+    let (workspace, uris) = bench_workspace(sources);
     let config = config::Config::default();
-    uris.iter()
-        .filter_map(|uri| workspace.get(uri))
-        .map(|doc| diagnostics::compute_diagnostics(doc, &workspace, &config).len())
-        .sum()
+    move || {
+        uris.iter()
+            .filter_map(|uri| workspace.get(uri))
+            .map(|doc| diagnostics::compute_diagnostics(doc, &workspace, &config).len())
+            .sum()
+    }
+}
+
+/// Build a workspace of `sources`, then return the timed part: references
+/// across it from every global name in the document with the most.
+#[doc(hidden)]
+pub fn reference_workspace(sources: &[String]) -> impl Fn() -> usize {
+    let (workspace, uris) = bench_workspace(sources);
+    let globals = |doc: &document::Document| -> Vec<usize> {
+        let names = doc.bindings().names().iter();
+        names
+            .filter(|n| matches!(n.symbol, binder::Symbol::Global(_)))
+            .map(|n| n.range.start().into())
+            .collect()
+    };
+    let uri = uris
+        .iter()
+        .max_by_key(|u| workspace.get(u).map_or(0, |d| globals(d).len()))
+        .unwrap()
+        .clone();
+    move || {
+        let doc = workspace.get(&uri).unwrap();
+        globals(doc)
+            .into_iter()
+            .map(|at| {
+                references::find_references(doc, doc.position_of(at), true, &uri, &workspace).len()
+            })
+            .sum()
+    }
 }
 
 /// Run every editor feature over `text` at every token, for the fuzzer
@@ -50,7 +88,7 @@ pub fn diagnose_workspace(sources: &[String]) -> usize {
 /// [`completion::prefix`], so it runs once per distinct prefix.
 #[doc(hidden)]
 pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
-    use tower_lsp_server::ls_types::{Position, Range, TextDocumentContentChangeEvent, Uri};
+    use tower_lsp_server::ls_types::{Position, Range, TextDocumentContentChangeEvent};
     let [uri, other]: [Uri; 2] = ["file:///fuzz.q", "file:///other.q"].map(|u| u.parse().unwrap());
     let mut doc = document::Document::new(text.to_string(), 0);
     let changes = edits
