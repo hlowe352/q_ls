@@ -102,12 +102,10 @@ mod tests {
         let pos = cache_doc.position_of(offset);
 
         let result = hover(&cache_doc, pos, &idx);
-        let text = result
-            .map(|h| match h.contents {
-                HoverContents::Markup(m) => m.value,
-                _ => String::new(),
-            })
-            .unwrap_or_default();
+        let text = result.map_or_default(|h| match h.contents {
+            HoverContents::Markup(m) => m.value,
+            _ => String::new(),
+        });
         assert!(
             text.contains(".proc.cp"),
             "expected .proc.cp in hover; got: {text}"
