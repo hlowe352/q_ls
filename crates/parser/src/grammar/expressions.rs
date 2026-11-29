@@ -16,7 +16,7 @@
 //!
 //! The only prefix forms are `'x` (signal) and `:x` (return).
 
-use crate::parser::{CompletedMarker, Parser};
+use crate::parser::{CompletedMarker, ParseError, Parser};
 // Glob import: grammar code names dozens of kinds; `SyntaxKind::` everywhere buries the logic.
 #[allow(clippy::enum_glob_use)]
 use crate::syntax_kind::SyntaxKind::{self, *};
@@ -427,4 +427,35 @@ fn is_adverb(kind: SyntaxKind) -> bool {
         kind,
         Slash | Backslash | Each | EachPrior | EachRight | EachLeft
     )
+}
+
+/// q refuses to assign a reserved name (`count:1`, `{sum:x}`, `count,:1`
+/// signal `'assign`), though it can be indexed into (`count[1]:2`) or be a
+/// parameter. Each such assignment under `root` gives an error covering
+/// its target.
+pub(crate) fn builtin_assignments(root: &crate::SyntaxNode) -> Vec<ParseError> {
+    root.descendants()
+        .filter(|n| n.kind() == BinExpr)
+        .filter_map(|bin| {
+            let elems: Vec<_> = bin
+                .children_with_tokens()
+                .filter(|e| !e.kind().is_trivia())
+                .collect();
+            let [target, op, _] = elems.as_slice() else {
+                return None;
+            };
+            let name = target
+                .as_node()
+                .filter(|t| t.kind() == IdentExpr)
+                .and_then(crate::first_token)?;
+            let assigns = matches!(op.kind(), Colon | ColonColon | CompoundAssign);
+            (assigns && name.kind() == Ident && super::keywords::is_reserved(name.text())).then(
+                || ParseError {
+                    message: format!("`{}` is a q builtin: it cannot be assigned", name.text()),
+                    offset: name.text_range().start().into(),
+                    len: name.text().len(),
+                },
+            )
+        })
+        .collect()
 }

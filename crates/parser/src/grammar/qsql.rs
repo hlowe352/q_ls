@@ -157,7 +157,7 @@ fn names(list: &SyntaxNode) -> Vec<String> {
 
 /// The name q's `parse` gives a column or group expression, checked in q
 /// 4.1. An explicit `a:x` is `a`; a column its name (`a.b` is `b`), but
-/// the virtual `i` is `x`; a table or dictionary is named by its last
+/// the virtual `i` and a builtin (`count`) are `x`; a table or dictionary is named by its last
 /// column's value. An application is named by the last element of q's parse
 /// list for it, or the one before when the head is the dyadic `+ - * % & |`
 /// (`and`, `or`): `avg price`, `f[a;price]`, `price+1` and `price f/` are
@@ -170,7 +170,11 @@ fn column_name(node: &SyntaxNode) -> String {
         K::IdentExpr | K::Namespace => {
             let text = first_token(node).map_or_else(String::new, |t| t.text().to_string());
             let name = text.rsplit('.').next().unwrap_or_default();
-            if name == "i" { "x".into() } else { name.into() }
+            // The virtual column, and builtins (`parse` replaces them by
+            // their values; the control words stay names).
+            let value = name == "i"
+                || (super::keywords::is_reserved(&text) && !matches!(name, "do" | "if" | "while"));
+            if value { "x".into() } else { name.into() }
         }
         K::BinExpr if is_assign(node) => {
             first_token(node).map_or_else(|| "x".into(), |t| t.text().into())

@@ -555,7 +555,6 @@ show q1b[];
     "do[5; x:x+1]",
     "while[x<100; x:x*2]",
     "{[x] if[x>0; :x; :neg x]}",
-    "if:42",
     "$[99h ~ type x;enlist;] val",
     "'[{[p] p};enlist]",
     "get tdir,`.d",
