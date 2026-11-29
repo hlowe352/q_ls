@@ -2,8 +2,20 @@ pub mod expressions;
 pub mod keywords;
 pub mod qsql;
 
-use crate::parser::Parser;
-use crate::syntax_kind::SyntaxKind;
+use crate::parser::{ParseError, Parser};
+use crate::syntax_kind::{SyntaxKind, SyntaxNode};
+
+/// Checks that need the built tree, in one walk: a select's column and
+/// group names, and assignments to reserved names.
+pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
+    for node in root.descendants() {
+        match node.kind() {
+            SyntaxKind::SelectExpr => qsql::name_clash(&node, errors),
+            SyntaxKind::BinExpr => errors.extend(expressions::reserved_assignment(&node)),
+            _ => {}
+        }
+    }
+}
 
 /// Parse the top-level file: a sequence of statements.
 pub fn root(p: &mut Parser) {
