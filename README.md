@@ -19,8 +19,17 @@ cargo build --release                   # target/release/q-ls
 cargo test --workspace --all-targets
 ```
 
-Some tests compare against a real q 4.1 (`$Q_BIN`, else `~/.kx/bin/q`) and are
-skipped without one. Contributor notes are in `CLAUDE.md`.
+`rustup` installs the pinned toolchain (`rust-toolchain.toml`) on first build.
+Optional tools:
+
+- a q 4.1 binary (`$Q_BIN`, else `~/.kx/bin/q`): two test suites compare the
+  parser and the name resolution against real q, and are skipped without it
+- a nightly toolchain and `cargo-fuzz`: the fuzz targets in `fuzz/`
+- `cargo-llvm-cov`: coverage
+
+`cargo run -p q-parser --example print_tree -- file.q` prints a file's syntax
+tree. `CLAUDE.md` describes the conventions, what each test suite covers, and
+where a change's tests go.
 
 ## Usage
 
