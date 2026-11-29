@@ -1,6 +1,7 @@
 use super::expressions::{expr, with_qsql_flags};
+use crate::first_token;
 use crate::parser::{CompletedMarker, ParseError, Parser};
-use crate::syntax_kind::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
+use crate::syntax_kind::{SyntaxElement, SyntaxKind, SyntaxNode};
 
 /// Is the current token a qSQL keyword (`select`/`exec`/`update`/`delete`)?
 #[must_use]
@@ -155,74 +156,113 @@ fn names(list: &SyntaxNode) -> Vec<String> {
 }
 
 /// The name q's `parse` gives a column or group expression, checked in q
-/// 4.1: an explicit `a:x` is `a`; a column its name (`a.b` is `b`), except
-/// the virtual `i`; a function applied is named by its last argument,
-/// except `+ - * % & |` (with `and`, `or`), named by their first: `avg
-/// price` and `f[a;price]` are `price`, `price+1` too. A table or
-/// dictionary is named by its last column's value. Anything else, an empty
-/// argument included, is `x`.
+/// 4.1. An explicit `a:x` is `a`; a column its name (`a.b` is `b`), but
+/// the virtual `i` is `x`; a table or dictionary is named by its last
+/// column's value. An application is named by the last element of q's parse
+/// list for it, or the one before when the head is the dyadic `+ - * % & |`
+/// (`and`, `or`): `avg price`, `f[a;price]`, `price+1` and `price f/` are
+/// `price`, while `+[a]` (`(+;a)`) and `a+` are `x`. Anything else, an
+/// empty argument included, is `x`.
 fn column_name(node: &SyntaxNode) -> String {
     use SyntaxKind as K;
-    let kids: Vec<SyntaxNode> = node.children().collect();
-    let by = |n: Option<&SyntaxNode>| n.map_or_else(|| "x".to_string(), column_name);
+    let by = |n: Option<SyntaxNode>| n.map_or_else(|| "x".to_string(), |n| column_name(&n));
     match node.kind() {
-        K::IdentExpr => {
-            let text = node.text().to_string();
-            let name = text.trim().rsplit('.').next().unwrap_or_default();
+        K::IdentExpr | K::Namespace => {
+            let text = first_token(node).map_or_else(String::new, |t| t.text().to_string());
+            let name = text.rsplit('.').next().unwrap_or_default();
             if name == "i" { "x".into() } else { name.into() }
         }
-        K::ExprStmt | K::ParenExpr => by(kids.first()),
-        K::BinExpr => match operator(node) {
-            Some(op) if names_by_first(&op) || op.kind() == K::Colon => by(kids.first()),
-            _ => by(kids.last()),
-        },
-        K::ApplyExpr => by(kids.last()),
-        K::IndexExpr => {
-            let args = kids.get(1).map_or_else(Vec::new, slots);
-            let callee = kids.first().map(unparen);
-            let first = callee.is_some_and(|c| {
-                c.kind() == K::VerbExpr
-                    && first_token(&c).is_some_and(|t| names_by_first(&t.into()))
-            });
-            by(if first { args.first() } else { args.last() }.and_then(Option::as_ref))
+        K::BinExpr if is_assign(node) => {
+            first_token(node).map_or_else(|| "x".into(), |t| t.text().into())
         }
-        K::ListExpr => by(slots(node).last().and_then(Option::as_ref)),
-        K::TableExpr => by(kids
-            .iter()
-            .rfind(|k| k.kind() != K::TableKeys)
-            .map(value)
-            .as_ref()),
-        K::DictExpr => by(kids
-            .first()
-            .map_or_else(Vec::new, slots)
+        K::ExprStmt | K::ParenExpr => by(node.first_child()),
+        K::TableExpr => by(node
+            .children()
+            .filter(|k| k.kind() != K::TableKeys)
             .last()
-            .and_then(Option::as_ref)
-            .map(value)
-            .as_ref()),
-        _ => "x".into(),
+            .map(|e| value(&e))),
+        K::DictExpr => by(node
+            .first_child()
+            .and_then(|a| slots(&a).pop().flatten())
+            .map(|e| value(&e))),
+        _ => application(node).map_or_else(
+            || "x".into(),
+            |(list, by_first)| {
+                // The head is a verb, named `x` however it is written
+                // (`and[a]` is `(&;a)`).
+                let at = list.len() - if by_first { 2 } else { 1 };
+                match list.get(at).filter(|_| at > 0) {
+                    Some(Some(SyntaxElement::Node(n))) => column_name(n),
+                    _ => "x".into(),
+                }
+            },
+        ),
     }
 }
 
-/// The operator of a `BinExpr`: its middle element, token or node.
-fn operator(bin: &SyntaxNode) -> Option<SyntaxElement> {
-    bin.children_with_tokens()
+/// q's parse list for an application `node`, head first (`None` for an
+/// empty argument), and whether the head is a dyadic verb that names its
+/// application by its first argument. A verb juxtaposed with an argument,
+/// `(+) b`, is monadic in q.
+fn application(node: &SyntaxNode) -> Option<(Vec<Option<SyntaxElement>>, bool)> {
+    use SyntaxKind as K;
+    let elems: Vec<SyntaxElement> = node
+        .children_with_tokens()
+        .filter(|e| !e.kind().is_trivia())
+        .collect();
+    let some = |e: &SyntaxElement| Some(e.clone());
+    Some(match (node.kind(), elems.as_slice()) {
+        (K::BinExpr, [l, op, r]) => (vec![some(op), some(l), some(r)], names_by_first(op)),
+        (K::InfixProjection, [l, op]) => (vec![some(op), some(l)], names_by_first(op)),
+        (K::ApplyExpr | K::Composition, [..]) => (elems.iter().map(some).collect(), false),
+        (K::AdverbExpr, [f, adverb @ ..]) => (vec![adverb.first().and_then(some), some(f)], false),
+        (K::SignalExpr | K::ReturnExpr, [op, rest @ ..]) => {
+            (vec![some(op), rest.last().and_then(some)], false)
+        }
+        (K::ListExpr, _) => {
+            let mut list = vec![None];
+            list.extend(slots(node).into_iter().map(|s| s.map(SyntaxElement::Node)));
+            (list, false)
+        }
+        (K::IndexExpr, [callee, ..]) => {
+            let callee = callee.as_node().map(unparen)?;
+            let first = names_by_first(&SyntaxElement::Node(callee.clone()));
+            let mut list = vec![Some(SyntaxElement::Node(callee))];
+            let args = node.children().find(|c| c.kind() == K::ArgList);
+            list.extend(
+                args.iter()
+                    .flat_map(slots)
+                    .map(|s| s.map(SyntaxElement::Node)),
+            );
+            (list, first)
+        }
+        _ => return None,
+    })
+}
+
+/// Is `node` an explicit name, `a:x`?
+fn is_assign(node: &SyntaxNode) -> bool {
+    node.children_with_tokens()
         .filter(|e| !e.kind().is_trivia())
         .nth(1)
+        .is_some_and(|op| op.kind() == SyntaxKind::Colon)
 }
 
-/// Is `op` one of the verbs whose applications q names by their first
-/// argument?
-fn names_by_first(op: &SyntaxElement) -> bool {
+/// Is `head` one of the dyadic verbs q names by their first argument: a
+/// `+ - * % & |` token or verb, or `and`/`or`?
+fn names_by_first(head: &SyntaxElement) -> bool {
     use SyntaxKind as K;
-    match op {
-        SyntaxElement::Token(t) => {
-            matches!(
-                t.kind(),
-                K::Plus | K::Minus | K::Star | K::Percent | K::Amp | K::Pipe
-            ) || (t.kind() == K::Ident && matches!(t.text(), "and" | "or"))
-        }
-        SyntaxElement::Node(_) => false,
-    }
+    let token = match head {
+        SyntaxElement::Token(t) => Some(t.clone()),
+        SyntaxElement::Node(n) if matches!(n.kind(), K::VerbExpr | K::IdentExpr) => first_token(n),
+        SyntaxElement::Node(_) => None,
+    };
+    token.is_some_and(|t| {
+        matches!(
+            t.kind(),
+            K::Plus | K::Minus | K::Star | K::Percent | K::Amp | K::Pipe
+        ) || (t.kind() == K::Ident && matches!(t.text(), "and" | "or"))
+    })
 }
 
 /// The entries of `[a;b]` or `(a;b)`, `None` where one is empty.
@@ -241,9 +281,7 @@ fn slots(node: &SyntaxNode) -> Vec<Option<SyntaxNode>> {
 /// A table or dictionary entry's value: `b` of `a:b`.
 fn value(entry: &SyntaxNode) -> SyntaxNode {
     let entry = unparen(entry);
-    let assign = entry.kind() == SyntaxKind::BinExpr
-        && operator(&entry).is_some_and(|op| op.kind() == SyntaxKind::Colon);
-    if assign {
+    if entry.kind() == SyntaxKind::BinExpr && is_assign(&entry) {
         entry.last_child().unwrap_or(entry)
     } else {
         entry
@@ -258,13 +296,6 @@ fn unparen(node: &SyntaxNode) -> SyntaxNode {
         n = inner;
     }
     n
-}
-
-/// `node`'s first non-trivia token (rowan attaches trivia to the next one).
-fn first_token(node: &SyntaxNode) -> Option<SyntaxToken> {
-    node.descendants_with_tokens()
-        .filter_map(SyntaxElement::into_token)
-        .find(|t| !t.kind().is_trivia())
 }
 
 /// Byte offset of `node`'s first non-trivia token.

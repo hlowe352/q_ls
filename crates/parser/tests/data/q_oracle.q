@@ -223,3 +223,28 @@ select avg price by price1 from t
 select a xor b by a from t
 select a mod b by a from t
 exec avg price by price from t
+select f/ by f from t
+select f/ by x from t
+select a= by a from t
+select a mod by a from t
+select a mod by x from t
+select a f/ by a from t
+select 'b by b from t
+select :a by a from t
+select .b by b from t
+select .b by x from t
+select a .b by b from t
+select +[a] by x from t
+select +[a] by a from t
+select +[a;b;c] by b from t
+select a+[b] by x from t
+select (+)[a;b] by a from t
+select a(+)b by b from t
+select a(+)b by x from t
+select i:a by x from t
+select i:a by i from t
+select neg a+b by a from t
+select ('[f;g]) a by a from t
+select and[a] by x from t
+select and[a] by and from t
+select and[a;b] by a from t

@@ -164,7 +164,6 @@ fn function(f: &SyntaxNode) -> Option<String> {
     }
 }
 
-/// Statements to check: top-level ones and every lambda-body statement.
 /// What to check of a statement: q's tree equals ours (`form` builds
 /// ours in q), q rejects it as we do, or (a form `to_q` doesn't model) q
 /// accepts it as we do.
@@ -174,6 +173,7 @@ enum Check {
     Accepted,
 }
 
+/// Statements to check: top-level ones and every lambda-body statement.
 fn statements(src: &str, out: &mut Vec<(String, Check)>) {
     let parse = q_parser::parse(src);
     for stmt in parse.syntax().descendants() {

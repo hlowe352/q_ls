@@ -196,6 +196,8 @@ fn diagnostics() {
         ("select a by a from t", "a"),
         ("select x:b by y,x:c from t", "x:c"),
         ("select sym, px:avg price by sym from trade", "sym"),
+        ("select avg price by price from t", "price"), // a derived name
+        ("select a by\n  / note\n  a from t", "a"),    // past a comment
     ] {
         let p = parse(src);
         let spans: Vec<_> = p

@@ -51,6 +51,15 @@ pub fn parse(source: &str) -> Parse {
     Parse { green, errors }
 }
 
+/// First non-trivia token under `node`. rowan attaches whitespace and
+/// comments to the next token, so `node.first_token()` may be trivia.
+#[must_use]
+pub fn first_token(node: &SyntaxNode) -> Option<SyntaxToken> {
+    node.descendants_with_tokens()
+        .filter_map(SyntaxElement::into_token)
+        .find(|t| !t.kind().is_trivia())
+}
+
 /// Result of parsing a q source file.
 ///
 /// The tree is always lossless: `parse.syntax().text() == original_source`.
