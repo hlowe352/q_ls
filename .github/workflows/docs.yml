@@ -3,6 +3,9 @@ name: Docs
 on:
   push:
     branches: [main]
+  # Re-run a failed deploy as a fresh run: re-running the same run uploads a
+  # second `github-pages` artifact, which deploy-pages refuses.
+  workflow_dispatch:
 
 permissions:
   contents: read
