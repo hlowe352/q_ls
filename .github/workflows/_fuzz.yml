@@ -35,11 +35,11 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@nightly
 
+      # One cache per target: their dependency sets differ.
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: |
-            .
-            fuzz
+          key: ${{ matrix.target }}
+          workspaces: fuzz
 
       - name: install cargo-fuzz
         # Use cargo install without --locked so rustix (a cargo-fuzz dep) can
@@ -70,8 +70,8 @@ jobs:
       - uses: actions/cache/save@v4
         if: always()
         with:
-          path: crates/parser/fuzz/corpus
-          key: fuzz-corpus-${{ github.run_id }}
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
 
       - name: upload crashes
         if: failure()

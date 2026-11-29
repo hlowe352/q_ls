@@ -45,15 +45,11 @@ impl LineIndex {
             .starts
             .get(line + 1)
             .map_or(self.len as usize, |&n| n as usize);
-        // Trim trailing newline (and CR) from the slice we walk.
-        let mut slice_end = line_end;
-        if slice_end > line_start && text.as_bytes()[slice_end - 1] == b'\n' {
-            slice_end -= 1;
+        // Trim the line terminator, `\n` or `\r\n`; a lone `\r` is text.
+        let mut line_text = &text[line_start..line_end];
+        if let Some(line) = line_text.strip_suffix('\n') {
+            line_text = line.strip_suffix('\r').unwrap_or(line);
         }
-        if slice_end > line_start && text.as_bytes()[slice_end - 1] == b'\r' {
-            slice_end -= 1;
-        }
-        let line_text = &text[line_start..slice_end];
 
         let target = pos.character as usize;
         let mut utf16 = 0usize;
@@ -89,12 +85,14 @@ mod tests {
 
     #[test]
     fn ascii_round_trip() {
-        let text = "abc\ndef\nghi";
-        let li = LineIndex::new(text);
-        for off in 0..=text.len() {
-            let pos = li.position(text, off);
-            let back = li.offset(text, pos);
-            assert_eq!(back, off, "offset {off} round-trip via {pos:?}");
+        // A lone `\r` is an ordinary character, also at end of file.
+        for text in ["abc\ndef\nghi", "a\r", "a\rb"] {
+            let li = LineIndex::new(text);
+            for off in 0..=text.len() {
+                let pos = li.position(text, off);
+                let back = li.offset(text, pos);
+                assert_eq!(back, off, "{text:?}: offset {off} round-trip via {pos:?}");
+            }
         }
     }
 
