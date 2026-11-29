@@ -11,9 +11,15 @@ use crate::document::Document;
 use crate::references::find_references;
 use crate::workspace_index::WorkspaceIndex;
 
-/// The range and text of the name under the cursor, if any.
-pub fn prepare_rename(doc: &Document, pos: Position) -> Option<PrepareRenameResponse> {
-    let range = doc.bindings().name_at(doc.offset_of(pos))?.range;
+/// The range and text of what the name under the cursor reads: `t` of
+/// `t.c`.
+pub fn prepare_rename(
+    doc: &Document,
+    pos: Position,
+    workspace: &WorkspaceIndex,
+) -> Option<PrepareRenameResponse> {
+    let name = doc.bindings().name_at(doc.offset_of(pos))?;
+    let (_, range) = workspace.target(doc, name);
     Some(PrepareRenameResponse::RangeWithPlaceholder {
         range: Range::new(
             doc.position_of(range.start().into()),
@@ -37,7 +43,10 @@ pub fn rename(
     if !is_valid_identifier(new_name) {
         return None;
     }
-    let old = doc.text()[name.range].rsplit('.').next()?.to_string();
+    let old = doc.text()[workspace.target(doc, name).1]
+        .rsplit('.')
+        .next()?
+        .to_string();
     let mut changes: HashMap<Uri, Vec<TextEdit>> = HashMap::new();
     for loc in find_references(doc, pos, true, uri, workspace) {
         let source = if &loc.uri == uri {
@@ -112,10 +121,33 @@ mod tests {
         }
     }
 
+    /// From a column read `.ns.t.a`, rename and its prepare cover only the
+    /// table: the `.ns.t`, renamed in its own shape at each site.
+    #[test]
+    fn column_read_renames_its_table() {
+        let src = "\\d .ns\nt:([]a:1)\n\\d .\n.ns.t.a";
+        let cursor = src.find(".ns.t.a").unwrap();
+        assert_eq!(new_texts(src, cursor, "v").unwrap(), ["v", ".ns.v"]);
+        let d = doc(src);
+        let resp = prepare_rename(&d, d.position_of(cursor), &WorkspaceIndex::default());
+        let Some(PrepareRenameResponse::RangeWithPlaceholder { range, placeholder }) = resp else {
+            panic!("expected RangeWithPlaceholder: {resp:?}");
+        };
+        assert_eq!(
+            (placeholder.as_str(), range),
+            (
+                ".ns.t",
+                Range::new(Position::new(3, 0), Position::new(3, 5))
+            )
+        );
+    }
+
     #[test]
     fn refuses_builtins_and_invalid_names() {
         let builtin = doc("count x");
-        assert!(prepare_rename(&builtin, Position::new(0, 0)).is_none());
+        assert!(
+            prepare_rename(&builtin, Position::new(0, 0), &WorkspaceIndex::default()).is_none()
+        );
         assert!(new_texts("count x", 0, "tally").is_none());
         for bad in ["1bad", "with space", ""] {
             assert!(new_texts("foo:1", 0, bad).is_none(), "{bad:?} accepted");
@@ -128,7 +160,8 @@ mod tests {
     #[test]
     fn prepare_returns_identifier_range() {
         let d = doc("foo:1; foo+1");
-        let resp = prepare_rename(&d, d.position_of(8)).expect("prepare ok");
+        let resp =
+            prepare_rename(&d, d.position_of(8), &WorkspaceIndex::default()).expect("prepare ok");
         let PrepareRenameResponse::RangeWithPlaceholder { range, placeholder } = resp else {
             panic!("expected RangeWithPlaceholder");
         };

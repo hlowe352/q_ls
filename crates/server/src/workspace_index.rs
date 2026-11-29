@@ -1,7 +1,9 @@
 //! Every known `.q` document (open or on disk) plus a cross-file index of
 //! their global definitions.
 
+use crate::binder::{Name, Symbol};
 use crate::document::Document;
+use q_parser::TextRange;
 use smol_str::SmolStr;
 use std::collections::HashMap;
 use tower_lsp_server::ls_types::Uri;
@@ -51,6 +53,20 @@ impl WorkspaceIndex {
 
     pub fn all_idents(&self) -> impl Iterator<Item = &str> {
         self.globals.keys().map(SmolStr::as_str)
+    }
+
+    /// Is the global `qualified` defined in `doc` or the workspace?
+    pub fn is_defined(&self, doc: &Document, qualified: &str) -> bool {
+        !doc.bindings()
+            .defs(&Symbol::Global(qualified.into()))
+            .is_empty()
+            || self.resolve_global(qualified).is_some()
+    }
+
+    /// What `name` in `doc` reads, with globals defined anywhere in the
+    /// workspace ([`Name::target`]).
+    pub fn target(&self, doc: &Document, name: &Name) -> (Symbol, TextRange) {
+        name.target(|q| self.is_defined(doc, q))
     }
 }
 

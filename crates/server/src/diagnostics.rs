@@ -80,11 +80,11 @@ fn unindented_close_warnings(doc: &Document) -> impl Iterator<Item = Diagnostic>
     })
 }
 
-/// Warn on uses of a global defined neither in this file nor in the
-/// workspace, unless the config's `suppress_unresolved` names it. A
-/// dotted name is defined when a defined global is a prefix of it at a dot
-/// (`t.c` reads a column of `t`) or it is a prefix of one (`.u` and `ab` are
-/// namespaces once `.u.x` or `ab.b` exist).
+/// Warn on uses of a global whose target ([`WorkspaceIndex::target`]: `t`
+/// of `t.c`) is defined neither in this file nor in the workspace, unless
+/// the config's `suppress_unresolved` names it. A name is also defined when
+/// it is a prefix of one at a dot (`.u` and `ab` are namespaces once `.u.x`
+/// or `ab.b` exist).
 fn unresolved_reference_warnings<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
@@ -96,10 +96,8 @@ fn unresolved_reference_warnings<'a>(
             return None;
         };
         let text = &doc.text()[name.range];
-        let defined = |q: &str| is_defined(q, doc, workspace);
         let resolved = name.is_def()
-            || defined(qualified)
-            || defined_prefix(qualified, defined).is_some()
+            || matches!(workspace.target(doc, name).0, Symbol::Global(t) if workspace.is_defined(doc, &t))
             || config.suppress_unresolved.contains(text)
             || {
                 let member = format!("{qualified}.");
@@ -130,22 +128,21 @@ fn dictionary_dot_warnings<'a>(
 ) -> impl Iterator<Item = Diagnostic> + 'a {
     let bindings = doc.bindings();
     bindings.names().iter().filter_map(move |name| {
-        let Symbol::Global(qualified) = &name.symbol else {
+        let (target, spelled) = workspace.target(doc, name);
+        let Symbol::Global(owner) = &target else {
             return None;
         };
-        let defined = |q: &str| is_defined(q, doc, workspace);
-        if name.is_def() || defined(qualified) {
+        if target == name.symbol {
             return None;
         }
-        let owner = defined_prefix(qualified, defined)?;
-        let here = bindings.defs(&Symbol::Global(owner.into()));
+        let here = bindings.defs(&target);
         let elsewhere = workspace.resolve_global(owner).into_iter().flatten();
         let dictionary = here.iter().all(|&off| bindings.holds_dictionary(off))
             && elsewhere
                 .into_iter()
                 .all(|(uri, off)| workspace.get(uri).is_some_and(|d| d.bindings().holds_dictionary(*off)));
         let text = &doc.text()[name.range];
-        let shown = text.get(..text.len().saturating_sub(qualified.len() - owner.len())).unwrap_or(text);
+        let shown = &doc.text()[spelled];
         dictionary.then(|| {
             let message = format!(
                 "`{shown}` is a dictionary or keyed table: dot notation reads only tables and namespaces"
@@ -153,24 +150,6 @@ fn dictionary_dot_warnings<'a>(
             diagnostic(doc, name.range.start().into(), text.len(), DiagnosticSeverity::WARNING, message)
         })
     })
-}
-
-/// Is the global `qualified` defined in this file or the workspace?
-fn is_defined(qualified: &str, doc: &Document, workspace: &WorkspaceIndex) -> bool {
-    !doc.bindings()
-        .defs(&Symbol::Global(qualified.into()))
-        .is_empty()
-        || workspace.resolve_global(qualified).is_some()
-}
-
-/// The longest prefix of `qualified` ending before a dot that names a
-/// defined global, which the rest reads into: `t` of `t.c`, `.ns.t` of
-/// `.ns.t.a`.
-fn defined_prefix(qualified: &str, defined: impl Fn(&str) -> bool) -> Option<&str> {
-    qualified
-        .rmatch_indices('.')
-        .map(|(i, _)| &qualified[..i])
-        .find(|prefix| !prefix.is_empty() && defined(prefix))
 }
 
 #[cfg(test)]

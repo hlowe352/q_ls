@@ -12,8 +12,10 @@ use crate::binder::Symbol;
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 
-/// Every occurrence of the symbol under the cursor: in this document, and
-/// for a global in every other workspace file.
+/// Every name reading what the name under the cursor reads
+/// ([`WorkspaceIndex::target`]), as the part that spells it (the `t` of
+/// `t.c`): in this document, and for a global in every other workspace
+/// file.
 pub fn find_references(
     doc: &Document,
     pos: Position,
@@ -24,17 +26,20 @@ pub fn find_references(
     let Some(name) = doc.bindings().name_at(doc.offset_of(pos)) else {
         return Vec::new();
     };
-    let symbol = &name.symbol;
+    let (symbol, _) = workspace.target(doc, name);
     let others = workspace
         .files()
         .filter(|(u, _)| *u != uri && matches!(symbol, Symbol::Global(_)));
     std::iter::once((uri, doc))
         .chain(others)
         .flat_map(|(u, d)| {
+            let symbol = &symbol;
             d.bindings()
-                .occurrences(symbol)
+                .names()
+                .iter()
                 .filter(|n| include_declaration || !n.is_def())
-                .map(move |n| location(d, u, n.range))
+                .filter_map(move |n| n.reads(symbol, |q| workspace.is_defined(d, q)))
+                .map(move |range| location(d, u, range))
         })
         .collect()
 }
@@ -103,6 +108,10 @@ mod tests {
         "«»id:0j\nr`id",
         "«»id:0j\nr:`id",
         "\\d .cache\n«»id:0j\ncache:([id:`u#`long$()] size:`long$())\nuse:»id",
+        // A column read `t.c` is a reference to `t`, from either name
+        "«»t:([]age:1 2); »t.age+»t.age; »t",
+        "»t:([]age:1 2); «»t.age; »t",
+        "\\d .ns\n»u:([]c:3 4)\n\\d .\n«».ns.u.c",
     ];
 
     #[test]

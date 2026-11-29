@@ -4,8 +4,9 @@ use crate::workspace_index::WorkspaceIndex;
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
 
-/// The name's nearest definition in this file, else its definitions
-/// elsewhere in the workspace.
+/// The nearest definition in this file of what the name reads
+/// ([`WorkspaceIndex::target`]), else its definitions elsewhere in the
+/// workspace.
 pub fn goto_definition(
     doc: &Document,
     pos: Position,
@@ -18,10 +19,11 @@ pub fn goto_definition(
         let p = d.position_of(off as usize);
         Location::new(uri.clone(), Range::new(p, p))
     };
-    if let Some(def) = bindings.definition(name) {
+    let (symbol, _) = workspace.target(doc, name);
+    if let Some(def) = bindings.definition(&symbol, name.range.start()) {
         return Some(GotoDefinitionResponse::Scalar(location(uri, doc, def)));
     }
-    let Symbol::Global(qualified) = &name.symbol else {
+    let Symbol::Global(qualified) = &symbol else {
         return None;
     };
     let locations: Vec<Location> = workspace
@@ -89,6 +91,15 @@ pub mod tests {
         "init:{»n+::1};\nuse:«n",                           // `+::` in lambda is global
         "init:{op::+};\nuse:«op",                           // `op::+` composes: no definition
         "t:([]f:enlist {»loc:1; «loc})",                    // a lambda in a table keeps its locals
+        // Dot notation reads a global's column
+        "»t:([]age:1 2);\n«t.age",
+        "\\d .ns\n»u:([]c:3 4)\nr:«u.c",
+        "».ns.t:([]a:1 2);\n«.ns.t.a",
+        "»a.b:([]c:1 2);\n«a.b.c",                          // the longest defined prefix
+        "»d.x:1;\n«d.x",                                    // a defined member is itself
+        "»t:([]a:1 2);\nf:{t:0; «t.a}",                     // only globals: not the local `t`
+        "f:{t:([]a:1 2); «t.a}",
+        "«missing.age",
     ];
 
     #[test]
@@ -131,6 +142,14 @@ pub mod tests {
         let d = doc(src);
         let pos = d.position_of(src.find("f 1").unwrap());
         let locs = locations(goto_definition(&d, pos, &uri("a.q"), &idx));
+        assert_eq!(
+            locs.iter().map(|l| &l.uri).collect::<Vec<_>>(),
+            [&uri("b.q")]
+        );
+        // `t.c` reads `t`, defined in b.q.
+        let idx = index(&[("b.q", "t:([]c:1 2)")]);
+        let d = doc("t.c");
+        let locs = locations(goto_definition(&d, Position::new(0, 0), &uri("a.q"), &idx));
         assert_eq!(
             locs.iter().map(|l| &l.uri).collect::<Vec<_>>(),
             [&uri("b.q")]

@@ -29,6 +29,14 @@ pub fn hover(doc: &Document, pos: Position, workspace: &WorkspaceIndex) -> Optio
         };
     };
     let text = &doc.text()[name.range];
+    let (symbol, spelled) = workspace.target(doc, name);
+    if symbol != name.symbol {
+        let Symbol::Global(owner) = &symbol else {
+            return None;
+        };
+        let column = text[spelled.len().into()..].trim_start_matches('.');
+        return markdown(format!("column `{column}` of **`{owner}`**"));
+    }
     match &name.symbol {
         Symbol::Local { .. } => markdown(format!("**`{text}`**")),
         Symbol::Global(q) if !doc.bindings().defs(&name.symbol).is_empty() => {
@@ -77,6 +85,8 @@ mod tests {
         ("\\d .cache\ncache:1\n\\d .\n`«.cache.cache upsert 2", Some("**`.cache.cache`**")),
         ("\\d .cache\nid:0j\ncache:([«id:`u#`long$()] size:`long$())\n\\d .", None), // a column, not a name
         ("\\d .cache\nid:0j\nadd:{[id] «id+1}\n\\d .", Some("**`id`**")), // param shadows .cache.id
+        ("t:([]age:1 2); «t.age", Some("column `age` of **`t`**")),
+        ("\\d .ns\nu:([]c:3 4)\n«u.c", Some("column `c` of **`.ns.u`**")),
     ];
 
     #[test]

@@ -15,6 +15,9 @@
 //!   is one, else the global.
 //! - A backtick symbol before `set`, `upsert` or `insert` (or first in
 //!   `` set[`a;1] ``) assigns that global; `` `..name `` is a root name.
+//! - Dot notation reads only globals: a dotted use that is not itself
+//!   defined reads into its longest defined prefix at a dot (`t.c` reads
+//!   column `c` of `t`; `.ns.t.a` reads `.ns.t`), see [`Name::target`].
 //!
 //! Builtins, qSQL column names and table-constructor column names are not
 //! names.
@@ -60,6 +63,46 @@ impl Name {
     pub fn is_def(&self) -> bool {
         self.role != Role::Use
     }
+
+    /// What this name reads, and the part of it that spells that: the name
+    /// itself, unless it is a dotted global use that is not `defined` but
+    /// has a defined prefix ending at a dot, the longest such (`t` of
+    /// `t.c`, `.ns.t` of `.ns.t.a`). Definitions may be in other files,
+    /// hence `defined`.
+    pub fn target(&self, defined: impl Fn(&str) -> bool) -> (Symbol, TextRange) {
+        if let Symbol::Global(q) = &self.symbol
+            && !self.is_def()
+            && q.rfind('.').is_some_and(|i| i > 0)
+            && !defined(q)
+            && let Some(i) = q
+                .rmatch_indices('.')
+                .map(|(i, _)| i)
+                .find(|&i| i > 0 && defined(&q[..i]))
+            && let Some(len) = self.range.len().checked_sub(TextSize::of(&q[i..]))
+        {
+            return (
+                Symbol::Global(q[..i].into()),
+                TextRange::at(self.range.start(), len),
+            );
+        }
+        (self.symbol.clone(), self.range)
+    }
+
+    /// The part of this name that reads `symbol` ([`Name::target`]), if it
+    /// does. Only `symbol` itself or a name extending it at a dot can.
+    pub fn reads(&self, symbol: &Symbol, defined: impl Fn(&str) -> bool) -> Option<TextRange> {
+        let extends = match (&self.symbol, symbol) {
+            (Symbol::Global(q), Symbol::Global(s)) => q
+                .strip_prefix(s.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.')),
+            (own, _) => own == symbol,
+        };
+        if !extends {
+            return None;
+        }
+        let (target, range) = self.target(defined);
+        (target == *symbol).then_some(range)
+    }
 }
 
 #[derive(Default)]
@@ -96,21 +139,16 @@ impl Bindings {
         self.defs.get(symbol).map_or(&[], Vec::as_slice)
     }
 
-    /// Where `name` was last defined before it, else its next definition
-    /// (q reads right to left: `(c:key d) like c`).
-    pub fn definition(&self, name: &Name) -> Option<u32> {
-        let defs = self.defs(&name.symbol);
-        let at: u32 = name.range.start().into();
+    /// Where `symbol` was last defined before `at`, else its next
+    /// definition (q reads right to left: `(c:key d) like c`).
+    pub fn definition(&self, symbol: &Symbol, at: TextSize) -> Option<u32> {
+        let defs = self.defs(symbol);
+        let at: u32 = at.into();
         defs.iter()
             .rev()
             .find(|&&d| d <= at)
             .or_else(|| defs.iter().find(|&&d| d > at))
             .copied()
-    }
-
-    /// Every occurrence of `symbol`.
-    pub fn occurrences<'a>(&'a self, symbol: &'a Symbol) -> impl Iterator<Item = &'a Name> {
-        self.names.iter().filter(move |n| n.symbol == *symbol)
     }
 
     /// Does the definition at `offset` assign a dictionary or keyed-table
