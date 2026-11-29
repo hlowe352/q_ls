@@ -37,7 +37,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@nightly
+      # The nightly pinned in fuzz/rust-toolchain.toml, the same as locally.
+      - name: install the fuzz toolchain
+        working-directory: fuzz
+        run: rustup toolchain install
 
       # One cache per target and sanitizer: their builds differ.
       - uses: Swatinem/rust-cache@v2
@@ -46,10 +49,13 @@ jobs:
           workspaces: fuzz
 
       - name: install cargo-fuzz
-        # Use cargo install without --locked so rustix (a cargo-fuzz dep) can
-        # be resolved to a version compatible with current nightly. The
-        # rust-cache step above caches ~/.cargo/bin between runs.
-        run: cargo +nightly install cargo-fuzz
+        # Pinned, with its own lockfile, and built with the repo's stable:
+        # on nightly, rustix's Linux backend uses `rustc_*` attributes and
+        # fails to build. Only the fuzz targets need nightly. The rust-cache
+        # step above caches ~/.cargo/bin between runs.
+        run: |
+          rustup toolchain install
+          cargo install cargo-fuzz --version 0.13.1 --locked
 
       # Keep the corpus between runs so each one builds on the last: restore
       # the newest, and save even when the run finds a crash or times out.
@@ -66,11 +72,11 @@ jobs:
           SANITIZER: ${{ inputs.sanitizer }}
         # New inputs go to the first corpus directory, so the real q fixtures
         # come second as read-only seeds; `-max_len` truncates the large ones
-        # to keep executions fast. `+nightly` overrides the repo's pinned
-        # stable (rust-toolchain.toml).
+        # to keep executions fast.
+        working-directory: fuzz
         run: |
-          mkdir -p fuzz/corpus/$TARGET
-          cargo +nightly fuzz run -s $SANITIZER $TARGET fuzz/corpus/$TARGET crates/parser/tests/data/real_q -- -max_total_time=$MAX_TIME -timeout=10 -max_len=4096
+          mkdir -p corpus/$TARGET
+          cargo fuzz run -s $SANITIZER $TARGET corpus/$TARGET ../crates/parser/tests/data/real_q -- -max_total_time=$MAX_TIME -timeout=10 -max_len=4096
 
       - uses: actions/cache/save@v4
         if: always()
