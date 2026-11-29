@@ -141,13 +141,12 @@ fn dictionary_dot_warnings<'a>(
             && elsewhere
                 .into_iter()
                 .all(|(uri, off)| workspace.get(uri).is_some_and(|d| d.bindings().holds_dictionary(*off)));
-        let text = &doc.text()[name.range];
         let shown = &doc.text()[spelled];
         dictionary.then(|| {
             let message = format!(
                 "`{shown}` is a dictionary or keyed table: dot notation reads only tables and namespaces"
             );
-            diagnostic(doc, name.range.start().into(), text.len(), DiagnosticSeverity::WARNING, message)
+            diagnostic(doc, name.range.start().into(), name.range.len().into(), DiagnosticSeverity::WARNING, message)
         })
     })
 }
@@ -190,6 +189,7 @@ mod tests {
         ("t:([]age:1 2); t.age", &[]),                      // a column of global `t`
         ("\\d .ns\nu:([]c:3 4)\nu.c", &[]),
         ("missing.age", &["missing.age"]),
+        (".ns:1\n\\d .ns\nr:u", &["u"]),                  // reads only a prefix it spells, not `.ns`
         ("([]zz+1)", &["zz"]),                              // a use inside a table
         ("x:1 2; ([]x+1)", &[]),
         (".ns.t:([]a:1 2); .ns.t.a", &[]),                   // fully qualified

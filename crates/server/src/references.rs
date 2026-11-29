@@ -136,6 +136,12 @@ mod tests {
     fn cross_file_global_refs_found() {
         let uris = cross_refs("foo:1", 0, &[("b.q", "foo+2")]);
         assert!(uris.contains(&uri("b.q")), "ref in b.q: {uris:?}");
+        // A column read in another file refers to `t`, as its `t`.
+        let idx = index(&[("a.q", "t:([]c:1)"), ("b.q", "t.c")]);
+        let d = idx.get(&uri("a.q")).unwrap();
+        let locs = find_references(d, Position::new(0, 0), false, &uri("a.q"), &idx);
+        let b = Range::new(Position::new(0, 0), Position::new(0, 1));
+        assert_eq!(locs, [Location::new(uri("b.q"), b)]);
     }
 
     #[test]
