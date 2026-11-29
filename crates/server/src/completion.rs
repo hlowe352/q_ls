@@ -11,9 +11,8 @@ use tower_lsp_server::ls_types::*;
 pub fn complete(doc: &Document, pos: Position, workspace: &WorkspaceIndex) -> Vec<CompletionItem> {
     let offset = doc.offset_of(pos);
     let before = &doc.text()[..offset];
-    let prefix = before
-        .rfind(|c: char| !c.is_alphanumeric() && c != '_' && c != '.')
-        .map_or(before, |i| &before[i + 1..]);
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+    let prefix = &before[before.trim_end_matches(word).len()..];
 
     let builtins = BUILTINS
         .iter()
@@ -71,5 +70,18 @@ mod tests {
         let d = doc(src);
         let items = complete(&d, d.position_of(src.len()), &WorkspaceIndex::default());
         assert!(items.iter().any(|i| i.label == "cou"), "{items:?}");
+    }
+
+    /// Regression (found by fuzzing): a multi-byte non-word character just
+    /// before the word used to panic slicing mid-character.
+    #[test]
+    fn prefix_after_multibyte_character() {
+        for src in ["\u{35e})", "counter:1\n€cou"] {
+            let d = doc(src);
+            let items = complete(&d, d.position_of(src.len()), &WorkspaceIndex::default());
+            if src.ends_with("cou") {
+                assert!(items.iter().any(|i| i.label == "counter"), "{items:?}");
+            }
+        }
     }
 }
