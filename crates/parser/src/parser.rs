@@ -208,6 +208,18 @@ fn ends_noun(kind: SyntaxKind) -> bool {
         )
 }
 
+/// Where juxtaposition stops in qSQL (see [`Parser::qsql_stop`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum QsqlStop {
+    /// Nowhere special.
+    No,
+    /// Before `from`, `by` and `where`: a from clause.
+    Keywords,
+    /// As [`Self::Keywords`], in a column list, where a query needs
+    /// parentheses: q ends the list at the query's own `from`.
+    Columns,
+}
+
 pub struct Parser {
     tokens: Vec<LexedToken>,
     pos: usize,
@@ -217,9 +229,8 @@ pub struct Parser {
     nt_cursor: usize,
     pub(crate) events: Vec<Event>,
     errors: Vec<ParseError>,
-    /// When `true`, juxtaposition stops before `from`, `by`, and `where` so
-    /// qSQL clause boundaries are respected.
-    pub(crate) qsql_stop: bool,
+    /// Where juxtaposition stops, so qSQL clause boundaries are respected.
+    pub(crate) qsql_stop: QsqlStop,
     /// When `true`, comma is a separator rather than the join dyad (qSQL
     /// column lists and where clauses).
     pub(crate) qsql_comma_stop: bool,
@@ -241,7 +252,7 @@ impl Parser {
             nt_cursor: 0,
             events: Vec::new(),
             errors: Vec::new(),
-            qsql_stop: false,
+            qsql_stop: QsqlStop::No,
             qsql_comma_stop: false,
         }
     }
