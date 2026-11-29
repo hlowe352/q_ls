@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-D warnings"
@@ -14,6 +17,9 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      checks: write # the test results check
     strategy:
       fail-fast: false
       matrix:
@@ -27,6 +33,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.152
+
       - name: cargo fmt
         run: |
           cargo fmt --check
@@ -38,13 +48,90 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings -W clippy::pedantic
 
-      - name: cargo test
-        run: cargo test --workspace --all-targets
+      # Like `cargo test --workspace --all-targets`, plus JUnit XML.
+      - name: cargo nextest
+        run: cargo nextest run --workspace --all-targets --profile ci
+
+      # A fork PR's token can't write checks.
+      - name: test results
+        if: ${{ !cancelled() && !github.event.pull_request.head.repo.fork && hashFiles('target/nextest/ci/junit.xml') != '' }}
+        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
+        with:
+          report_paths: target/nextest/ci/junit.xml
+          check_name: test results (${{ matrix.os }})
+          # They'd land on the suite name: nextest's JUnit names no file.
+          skip_annotations: true
+
+      - name: annotate failing tests
+        if: ${{ failure() && hashFiles('target/nextest/ci/junit.xml') != '' }}
+        run: python3 .github/scripts/ci_report.py failures target/nextest/ci/junit.xml
 
       - name: cargo doc
         run: cargo doc --workspace --no-deps
         env:
           RUSTDOCFLAGS: "-D warnings"
+
+  # Coverage and test changes against main, as one sticky PR comment. Not a
+  # gate. Benchmarks stay local: shared runners are too noisy to time.
+  pr-report:
+    name: coverage and test changes
+    # A fork PR's token can't comment.
+    if: github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    # A newer push's report replaces an older one still running.
+    concurrency:
+      group: pr-report-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: write # the comment
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: install toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustup component add llvm-tools
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-llvm-cov@0.9.2,cargo-nextest@0.9.152
+
+      # Main first, then the PR's merge commit, which diff-cover compares with
+      # main. The nextest config is the PR's: main may not have one.
+      - name: coverage of main and of the PR
+        run: |
+          cp .config/nextest.toml "$RUNNER_TEMP/nextest.toml"
+          measure() {
+            mkdir -p "$RUNNER_TEMP/$1"
+            cargo llvm-cov clean --profraw-only
+            rm -f target/nextest/ci/junit.xml
+            cargo llvm-cov nextest --workspace --all-targets --profile ci \
+              --config-file "$RUNNER_TEMP/nextest.toml" --no-report || true
+            cargo llvm-cov report --json --summary-only --output-path "$RUNNER_TEMP/$1/cov.json"
+            cp target/nextest/ci/junit.xml "$RUNNER_TEMP/$1/"
+          }
+          git checkout -q "$BASE"
+          measure base
+          git checkout -q -
+          measure head
+          cargo llvm-cov report --lcov --output-path "$RUNNER_TEMP/head/lcov.info"
+
+      - name: diff-cover and PR comment
+        run: |
+          pipx run --spec diff-cover==11.0.5 diff-cover "$RUNNER_TEMP/head/lcov.info" \
+            --compare-branch="$BASE" --format "json:$RUNNER_TEMP/diff-cover.json"
+          python3 .github/scripts/ci_report.py pr "$RUNNER_TEMP/base" "$RUNNER_TEMP/head" \
+            "$RUNNER_TEMP/diff-cover.json" "$RUNNER_TEMP/report.md"
+
+      - uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
+        with:
+          header: pr-report
+          path: ${{ runner.temp }}/report.md
 
   fuzz-smoke:
     name: fuzz smoke (60s)

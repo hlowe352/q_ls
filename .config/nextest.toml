@@ -1,0 +1,6 @@
+# CI profile: JUnit XML for the test results check and the PR comment.
+[profile.ci]
+fail-fast = false
+
+[profile.ci.junit]
+path = "junit.xml"

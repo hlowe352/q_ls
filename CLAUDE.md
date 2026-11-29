@@ -3,7 +3,7 @@
 - `main` is branch-protected: every change is a squash-merged PR. Stack dependent PRs with `gh stack link <pr>…` (bottom first).
 - Branch with `git checkout -b`, never `git worktree add`. Stage explicit paths, not `git add -A`.
 - The toolchain is pinned in `rust-toolchain.toml` (CI uses the same); bump it deliberately and fix new lints in that PR. Fuzzing uses the nightly pinned in `fuzz/rust-toolchain.toml`: bump it with the stable pin, to a nightly dated after that release.
-- These must pass before committing; CI runs them with `RUSTFLAGS=-D warnings`:
+- These must pass before committing; CI runs them (tests via `cargo nextest`) with `RUSTFLAGS=-D warnings`:
 
 ```sh
 cargo fmt --check && cargo fmt --check --manifest-path fuzz/Cargo.toml
@@ -49,4 +49,4 @@ Check behaviour against a real q 4.1 (`q script.q -q`) before changing it: intui
 - **Fuzz** (`cargo install cargo-fuzz --version 0.13.1 --locked` from the repo root, with stable; run from `fuzz/`, which picks its pinned nightly): `cargo fuzz run <parse|document> corpus/<target> ../crates/parser/tests/data/real_q -- -max_len=4096`. `parse` checks the parser never panics and is lossless; `document` runs every editor feature (`q_ls::exercise`). The fixtures go second because libFuzzer writes into the first directory.
 - **Benchmarks** (criterion, over `real_q`): `parse` in q-parser; `exercise` (every request at every token), and workspace `diagnostics` and `references`, in q-ls. To check a change's cost: `cargo bench -- --save-baseline main` on main, then `cargo bench -- --baseline main` on the branch. CI only builds and smoke-runs them (`--all-targets`); shared runners are too noisy to time.
 - **Coverage** (`cargo install cargo-llvm-cov`): `rm -rf target/llvm-cov-target && cargo llvm-cov --workspace --summary-only` (a stale build skews it).
-- **CI**: `ci.yml` runs fmt, clippy pedantic, build, test and rustdoc on Linux and macOS, plus a 60 s fuzz of each target on pushes to main (no sanitizer, for speed); `fuzz.yml` fuzzes 10 min nightly under AddressSanitizer; `docs.yml` publishes rustdoc.
+- **CI**: `ci.yml` runs fmt, clippy pedantic, build, nextest (with a test results check) and rustdoc on Linux and macOS; on PRs, a sticky coverage and test comment; plus a 60 s fuzz of each target on pushes to main (no sanitizer, for speed); `fuzz.yml` fuzzes 10 min nightly under AddressSanitizer; `docs.yml` publishes rustdoc.
