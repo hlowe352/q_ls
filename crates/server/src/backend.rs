@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, RwLockWriteGuard};
 use tower_lsp_server::jsonrpc::Result;
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
@@ -88,7 +88,7 @@ impl State {
         Some((uri.clone(), diags, doc.version()))
     }
 
-    fn publish_open(&self) -> Vec<(Uri, Vec<Diagnostic>, i32)> {
+    fn open_diagnostics(&self) -> Vec<(Uri, Vec<Diagnostic>, i32)> {
         self.open
             .iter()
             .filter_map(|u| self.diagnostics(u))
@@ -110,15 +110,21 @@ impl QLanguageServer {
         }
     }
 
-    async fn publish(client: &Client, batch: Vec<(Uri, Vec<Diagnostic>, i32)>) {
-        for (uri, diags, version) in batch {
+    /// Publish the diagnostics `batch` picks from `st`, holding `st` (as a
+    /// reader) until they are sent. Notifications run concurrently, so a
+    /// later change then waits, and its newer diagnostics can't be
+    /// overtaken by these.
+    async fn publish<B>(
+        client: &Client,
+        st: RwLockWriteGuard<'_, State>,
+        batch: impl FnOnce(&State) -> B,
+    ) where
+        B: IntoIterator<Item = (Uri, Vec<Diagnostic>, i32)>,
+    {
+        let st = st.downgrade();
+        for (uri, diags, version) in batch(&st) {
             client.publish_diagnostics(uri, diags, Some(version)).await;
         }
-    }
-
-    async fn publish_one(&self, uri: &Uri) {
-        let batch = self.state.read().await.diagnostics(uri);
-        Self::publish(&self.client, batch.into_iter().collect()).await;
     }
 
     /// Run `f` on the document at `uri`, if known.
@@ -177,21 +183,18 @@ impl QLanguageServer {
                 }
             };
             let n = files.len();
-            let batch = {
-                let mut st = state.write().await;
-                if !st.roots.contains_key(&root) {
-                    return;
+            let mut st = state.write().await;
+            if !st.roots.contains_key(&root) {
+                return;
+            }
+            for (uri, doc) in files {
+                if !st.open.contains(&uri) {
+                    st.index.insert(uri, doc);
                 }
-                for (uri, doc) in files {
-                    if !st.open.contains(&uri) {
-                        st.index.insert(uri, doc);
-                    }
-                }
-                st.publish_open()
-            };
+            }
+            Self::publish(&client, st, State::open_diagnostics).await;
             let msg = format!("q-ls: indexed {n} .q files");
             client.log_message(MessageType::INFO, msg).await;
-            Self::publish(&client, batch).await;
         });
     }
 }
@@ -324,42 +327,35 @@ impl LanguageServer for QLanguageServer {
             _ => {}
         }
 
-        {
-            let mut st = self.state.write().await;
-            st.open.insert(uri.clone());
-            st.index
-                .insert(uri.clone(), Document::new(doc.text, doc.version));
-        }
-        self.publish_one(&uri).await;
+        let mut st = self.state.write().await;
+        st.open.insert(uri.clone());
+        st.index
+            .insert(uri.clone(), Document::new(doc.text, doc.version));
+        Self::publish(&self.client, st, |st| st.diagnostics(&uri)).await;
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
         let uri = params.text_document.uri;
-        {
-            let mut st = self.state.write().await;
-            let Some(mut doc) = st.index.remove(&uri) else {
-                return;
-            };
-            doc.apply_changes(params.content_changes, params.text_document.version);
-            st.index.insert(uri.clone(), doc);
-        }
-        self.publish_one(&uri).await;
+        let mut st = self.state.write().await;
+        let Some(mut doc) = st.index.remove(&uri) else {
+            return;
+        };
+        doc.apply_changes(params.content_changes, params.text_document.version);
+        st.index.insert(uri.clone(), doc);
+        Self::publish(&self.client, st, |st| st.diagnostics(&uri)).await;
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         // Under a root, the last editor text stays indexed until the file
         // watcher reports a change on disk; outside every root, it goes.
         let uri = params.text_document.uri;
-        let batch = {
-            let mut st = self.state.write().await;
-            st.open.remove(&uri);
-            if st.rooted(&uri) {
-                return;
-            }
-            st.index.remove(&uri);
-            st.publish_open()
-        };
-        Self::publish(&self.client, batch).await;
+        let mut st = self.state.write().await;
+        st.open.remove(&uri);
+        if st.rooted(&uri) {
+            return;
+        }
+        st.index.remove(&uri);
+        Self::publish(&self.client, st, State::open_diagnostics).await;
     }
 
     async fn did_change_workspace_folders(&self, params: DidChangeWorkspaceFoldersParams) {
@@ -367,14 +363,11 @@ impl LanguageServer for QLanguageServer {
         // added root re-publishes once it is indexed.
         let event = params.event;
         if !event.removed.is_empty() {
-            let batch = {
-                let mut st = self.state.write().await;
-                for folder in event.removed.iter().filter_map(|f| file_path(&f.uri)) {
-                    st.remove_folder(&folder);
-                }
-                st.publish_open()
-            };
-            Self::publish(&self.client, batch).await;
+            let mut st = self.state.write().await;
+            for folder in event.removed.iter().filter_map(|f| file_path(&f.uri)) {
+                st.remove_folder(&folder);
+            }
+            Self::publish(&self.client, st, State::open_diagnostics).await;
         }
         for folder in event.added.iter().filter_map(|f| file_path(&f.uri)) {
             self.add_root(root_for(&folder), Some(folder)).await;
@@ -402,25 +395,21 @@ impl LanguageServer for QLanguageServer {
         for root in &configs {
             changed |= self.load_config(root).await;
         }
-        let batch = {
-            let mut st = self.state.write().await;
-            for (uri, path, typ) in files {
-                if st.open.contains(&uri) || !st.rooted(&uri) {
-                    continue;
-                }
-                if typ == FileChangeType::DELETED {
-                    changed |= st.index.remove(&uri).is_some();
-                } else if let Ok(text) = std::fs::read_to_string(path) {
-                    st.index.insert(uri, Document::new(text, 0));
-                    changed = true;
-                }
+        let mut st = self.state.write().await;
+        for (uri, path, typ) in files {
+            if st.open.contains(&uri) || !st.rooted(&uri) {
+                continue;
             }
-            if !changed {
-                return;
+            if typ == FileChangeType::DELETED {
+                changed |= st.index.remove(&uri).is_some();
+            } else if let Ok(text) = std::fs::read_to_string(path) {
+                st.index.insert(uri, Document::new(text, 0));
+                changed = true;
             }
-            st.publish_open()
-        };
-        Self::publish(&self.client, batch).await;
+        }
+        if changed {
+            Self::publish(&self.client, st, State::open_diagnostics).await;
+        }
     }
 
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
