@@ -194,3 +194,32 @@ x f/
 2020.01.02 0D12:
 2020.01.02 2020.01.02T12:
 2020.01.02 2043.05.12D12:00
+/ qSQL column and group names: q derives them from each expression and rejects a select where they clash
+select avg price by price from t
+select a+b by a from t
+select 1 by 2 from t
+select a, a by a1 from t
+select price, avg price by price1 from t
+select a by b, a+1 from t
+select a1:a, a by a1 from t
+select f[a;b] by b from t
+select a b by b from t
+select (a;b) by b from t
+select a=b by b from t
+select a*b+c by a from t
+select x+a by x from t
+select count i by x from t
+select .z.p by p from t
+select +[a;b] by a from t
+select ([]a:b) by b from t
+select a and b by a from t
+select b+a by a from t
+select a, a by b from t
+select a+ by a from t
+select a=b by a from t
+select f[a;] by a from t
+select a+i by i from t
+select avg price by price1 from t
+select a xor b by a from t
+select a mod b by a from t
+exec avg price by price from t

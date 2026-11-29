@@ -42,11 +42,13 @@ pub fn parse(source: &str) -> Parse {
     p.eat_trivia(); // trailing trivia
     m.complete(&mut p, SyntaxKind::Root);
 
-    let (events, errors) = p.finish();
-    Parse {
-        green: sink::build(events),
-        errors,
-    }
+    let (events, mut errors) = p.finish();
+    let green = sink::build(events);
+    errors.extend(grammar::qsql::name_clashes(&SyntaxNode::new_root(
+        green.clone(),
+    )));
+    errors.sort_by_key(|e| e.offset);
+    Parse { green, errors }
 }
 
 /// Result of parsing a q source file.
