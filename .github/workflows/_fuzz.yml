@@ -37,16 +37,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The nightly pinned in fuzz/rust-toolchain.toml, the same as locally.
-      - name: install the fuzz toolchain
-        working-directory: fuzz
-        run: rustup toolchain install
-
-      # One cache per target and sanitizer: their builds differ.
-      - uses: Swatinem/rust-cache@v2
+      # The nightly pinned in fuzz/rust-toolchain.toml, the same as locally,
+      # and one cache per target and sanitizer: their builds differ.
+      - uses: ./.github/actions/rust-setup
         with:
-          key: ${{ matrix.target }}-${{ inputs.sanitizer }}
-          workspaces: fuzz
+          directory: fuzz
+          cache-key: ${{ matrix.target }}-${{ inputs.sanitizer }}
 
       - name: install cargo-fuzz
         # Pinned, with its own lockfile, and built with the repo's stable:
