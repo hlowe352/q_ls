@@ -24,26 +24,30 @@
 //! item ending in `:` fits only a clock vector, apart from `12:` (a plain
 //! minute) and `12:30:` (a minute vector only). A sign changes nothing.
 
-use crate::SyntaxKind;
+use crate::{SyntaxKind, SyntaxNode, SyntaxToken};
 
-/// The types a vector of literals can have. The clock types are last, in
-/// order of width.
+/// The types of q's atoms, numbered as q numbers them (`type 1b` is
+/// `-1h`). The clock types are last, in order of width.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) enum Ty {
-    Guid,
-    Short,
-    Int,
-    Long,
-    Real,
-    Float,
-    Timestamp,
-    Month,
-    Date,
-    Datetime,
-    Timespan,
-    Minute,
-    Second,
-    Time,
+    Bool = 1,
+    Guid = 2,
+    Byte = 4,
+    Short = 5,
+    Int = 6,
+    Long = 7,
+    Real = 8,
+    Float = 9,
+    Char = 10,
+    Symbol = 11,
+    Timestamp = 12,
+    Month = 13,
+    Date = 14,
+    Datetime = 15,
+    Timespan = 16,
+    Minute = 17,
+    Second = 18,
+    Time = 19,
 }
 
 impl Ty {
@@ -222,7 +226,7 @@ fn fits(ty: Ty, item: Item) -> bool {
         Form::Hour => matches!(ty, Month | Date | Datetime),
         Form::LateDay if ty == Month => false,
         _ => match ty {
-            Ty::Guid => false,
+            Ty::Guid | Ty::Bool | Ty::Byte | Ty::Char | Ty::Symbol => false,
             Ty::Short | Ty::Int | Long => item.ty == Long,
             Real | Float => matches!(item.ty, Long | Float),
             Timestamp | Timespan => true,
@@ -234,9 +238,128 @@ fn fits(ty: Ty, item: Item) -> bool {
     }
 }
 
+/// Is `node` a list literal that q joins into a simple vector? A vector
+/// literal (`1 2`, `10b`, `` `x`y ``, `"xy"`, `0x0102`), or a list or
+/// dictionary literal whose items are all atom literals of one type
+/// (`(1;0N)`, `([a:1;b:2])`; one entry, `([a:1])`, is enlisted). Anything
+/// computed (`1+1`, `enlist 1`) is unknown, so it isn't.
+#[must_use]
+pub fn joins_to_vector(node: &SyntaxNode) -> bool {
+    use SyntaxKind as K;
+    match node.kind() {
+        K::VectorExpr => true,
+        K::LiteralExpr | K::FileSymbolExpr => {
+            crate::first_token(node).is_some_and(|t| is_vector_token(&t))
+        }
+        K::ListExpr => {
+            entries(node).is_some_and(|items| same_atom_type(items.map(|i| i.first_child())))
+        }
+        K::DictExpr => node
+            .children()
+            .find(|c| c.kind() == K::ArgList)
+            .and_then(|args| entries(&args))
+            .is_some_and(|items| same_atom_type(items.map(|i| entry_value(&i)))),
+        _ => false,
+    }
+}
+
+/// The entries of `(a;b)` or `[a;b]`, or `None` if one is empty: a
+/// trailing one (`(1;)`) has no node.
+fn entries(node: &SyntaxNode) -> Option<impl Iterator<Item = SyntaxNode> + use<>> {
+    let stmts = node.children().filter(|c| c.kind() == SyntaxKind::ExprStmt);
+    let semis = node
+        .children_with_tokens()
+        .filter(|t| t.kind() == SyntaxKind::Semi)
+        .count();
+    (stmts.clone().count() == semis + 1).then_some(stmts)
+}
+
+/// Are there values, all atom literals of one type?
+fn same_atom_type(values: impl Iterator<Item = Option<SyntaxNode>>) -> bool {
+    let mut types = values.map(|v| v.as_ref().and_then(atom_literal));
+    types
+        .next()
+        .flatten()
+        .is_some_and(|ty| types.all(|t| t == Some(ty)))
+}
+
+/// The value `v` of a dictionary entry `k:v`.
+fn entry_value(stmt: &SyntaxNode) -> Option<SyntaxNode> {
+    let bin = stmt
+        .first_child()
+        .filter(|b| b.kind() == SyntaxKind::BinExpr)?;
+    bin.children_with_tokens()
+        .any(|t| t.kind() == SyntaxKind::Colon)
+        .then(|| bin.children().nth(1))
+        .flatten()
+}
+
+/// The type of an atom literal expression (`1`, `"x"`, `` `a ``).
+fn atom_literal(node: &SyntaxNode) -> Option<Ty> {
+    matches!(
+        node.kind(),
+        SyntaxKind::LiteralExpr | SyntaxKind::FileSymbolExpr
+    )
+    .then(|| crate::first_token(node))?
+    .and_then(|t| atom_type(&t))
+}
+
+/// Is `token` a literal q reads as a vector: `10b`, `0x0102` or `0x`,
+/// `"xy"` or `""`, `` `x`y ``?
+fn is_vector_token(token: &SyntaxToken) -> bool {
+    use SyntaxKind as K;
+    let text = token.text();
+    match token.kind() {
+        K::Boolean => text.len() > 2,
+        K::ByteList => !(3..=4).contains(&text.len()),
+        K::String => !is_one_char(&text[1..text.len() - 1]),
+        K::Symbol | K::FileSymbol => text.matches('`').count() > 1,
+        _ => false,
+    }
+}
+
+/// The q type of an atom literal token, or `None` if it isn't one.
+fn atom_type(token: &SyntaxToken) -> Option<Ty> {
+    use SyntaxKind as K;
+    let text = token.text();
+    let atom = !is_vector_token(token);
+    match token.kind() {
+        K::Boolean => atom.then_some(Ty::Bool),
+        K::ByteList => atom.then_some(Ty::Byte),
+        K::String => atom.then_some(Ty::Char),
+        K::Symbol | K::FileSymbol => atom.then_some(Ty::Symbol),
+        K::Integer
+        | K::Float
+        | K::Date
+        | K::Month
+        | K::Guid
+        | K::Timestamp
+        | K::Timespan
+        | K::Datetime
+        | K::Minute
+        | K::Second
+        | K::Time => {
+            let item = item(token.kind(), text);
+            Some(item.letter.unwrap_or(item.ty))
+        }
+        _ => None,
+    }
+}
+
+/// Is a string's body one character: one byte (`é` is two), or one
+/// escape (`\n`, `\012`)?
+fn is_one_char(body: &str) -> bool {
+    match body.as_bytes() {
+        [_] => true,
+        [b'\\', c] => b"ntr\\\"".contains(c),
+        [b'\\', d @ ..] => d.len() == 3 && d.iter().all(u8::is_ascii_digit),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Ty, item, misfits};
+    use super::{Ty, item, joins_to_vector, misfits};
     use crate::SyntaxKind;
 
     /// `(vector, its type in q 4.1, or None where q signals)`: a case for each
@@ -312,6 +435,38 @@ mod tests {
             let (ty, bad) = misfits(&items);
             let got = bad.is_empty().then_some(ty);
             assert_eq!(got, want, "{src}");
+        }
+    }
+
+    /// `(d:value, does q join value into a simple vector)`: true exactly
+    /// where q 4.1 signals on a dot read of `` `a`b!value `` or of the
+    /// dictionary literal.
+    #[rustfmt::skip]
+    const JOINS: &[(&str, bool)] = &[
+        ("d:1 2", true), ("d:10b", true), ("d:`x`y", true), ("d:\"xy\"", true), ("d:0x0102", true),
+        ("d:(1;0N)", true), ("d:(1;-2)", true), ("d:(`x;`y)", true), ("d:(\"x\";\"y\")", true),
+        ("d:(1;0W)", true), ("d:(1b;0b)", true), ("d:(`;`y)", true), ("d:(\"\\n\";\"y\")", true),
+        ("d:(\"\\012\";\"y\")", true), ("d:(0x1;0x02)", true), ("d:(12:30u;12:00)", true), ("d:(12:30:45t;12:00:00.000)", true),
+        ("d:(`:a;`b)", true), ("d:0x123", true),
+        ("d:([a:1;b:2])", true), ("d:([a:1])", true), ("d:([a:2020.01.02;b:2020.01.03])", true),
+        ("d:([a:`x;b:`y])", true),
+        ("d:(0N;0Nd)", false), ("d:(0n;0N)", false), ("d:0x1", false), ("d:(\"\u{e9}\";\"y\")", false),
+        ("d:(1;0n)", false), ("d:(1;2i)", false), ("d:(1;\"x\")", false), ("d:(1 2;3)", false),
+        ("d:(();())", false), ("d:([a:1 2;b:3])", false), ("d:([a:1;b:1+1])", false),
+        ("d:([a:\"xy\";b:\"z\"])", false), ("d:(1;)", false), ("d:(;1)", false),
+        ("d:([a:1;])", false), ("d:1", false), ("d:`x", false), ("d:\"x\"", false),
+    ];
+
+    #[test]
+    fn joins_to_vector_matches_q() {
+        for &(src, want) in JOINS {
+            let root = crate::parse(src).syntax();
+            let value = root
+                .descendants()
+                .find(|n| n.kind() == SyntaxKind::BinExpr)
+                .and_then(|bin| bin.children().nth(1))
+                .expect(src);
+            assert_eq!(joins_to_vector(&value), want, "{src}");
         }
     }
 }
