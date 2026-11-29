@@ -259,10 +259,12 @@ impl LanguageServer for QLanguageServer {
             .await;
 
         let watchers = DidChangeWatchedFilesRegistrationOptions {
-            watchers: vec![FileSystemWatcher {
-                glob_pattern: GlobPattern::String("**/*.q".to_string()),
-                kind: None,
-            }],
+            watchers: ["**/*.q", "**/.q-ls.json"]
+                .map(|glob| FileSystemWatcher {
+                    glob_pattern: GlobPattern::String(glob.to_string()),
+                    kind: None,
+                })
+                .into(),
         };
         let registration = Registration {
             id: "watch-q-files".to_string(),
@@ -368,21 +370,42 @@ impl LanguageServer for QLanguageServer {
         }
     }
 
+    /// Disk changes: a root's `.q-ls.json` reloads that root's config; a
+    /// `.q` file under a root (and not open) is re-read or dropped. Open
+    /// documents' diagnostics are then re-published.
     async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
-        let mut st = self.state.write().await;
-        for FileEvent { uri, typ } in params.changes {
-            if st.open.contains(&uri) || !st.rooted(&uri) {
-                continue;
+        let mut statuses = Vec::new();
+        let batch = {
+            let mut st = self.state.write().await;
+            for FileEvent { uri, typ } in params.changes {
+                let Some(path) = file_path(&uri) else {
+                    continue;
+                };
+                if path.file_name().is_some_and(|n| n == ".q-ls.json") {
+                    if let Some(dir) = path.parent()
+                        && let Some(root) = st.roots.get_mut(dir)
+                    {
+                        let (config, status) = Config::load(dir);
+                        root.config = config;
+                        statuses.push(status);
+                    }
+                    continue;
+                }
+                if st.open.contains(&uri) || !st.rooted(&uri) {
+                    continue;
+                }
+                if typ == FileChangeType::DELETED {
+                    st.index.remove(&uri);
+                } else if let Ok(text) = std::fs::read_to_string(&path) {
+                    st.index.insert(uri, Document::new(text, 0));
+                }
             }
-            if typ == FileChangeType::DELETED {
-                st.index.remove(&uri);
-            } else if let Some(text) = uri
-                .to_file_path()
-                .and_then(|p| std::fs::read_to_string(p).ok())
-            {
-                st.index.insert(uri, Document::new(text, 0));
-            }
+            st.publish_open()
+        };
+        for status in statuses {
+            self.client.log_message(MessageType::INFO, status).await;
         }
+        Self::publish(&self.client, batch).await;
     }
 
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {

@@ -589,3 +589,38 @@ fn opening_a_file_in_another_repo_adds_its_root() {
     assert_eq!(s.wait_indexed(), "q-ls: indexed 1 .q files");
     wait_unresolved(&mut s, &use_a, &[]);
 }
+
+#[test]
+fn watched_changes_reload_config_and_republish() {
+    let ws = Workspace::new("reload", &[("a.q", "x:1")]);
+    let (mut s, _) = Server::start(Some(&ws.0));
+    s.wait_indexed();
+    let main = ws.uri("main.q");
+    let diags = s.open(&main, "dynName helper");
+    assert_eq!(
+        messages(&diags),
+        [
+            "unresolved reference `dynName`",
+            "unresolved reference `helper`"
+        ]
+    );
+    let changed = |s: &mut Server, path: &str, typ: u8| {
+        s.notify(
+            "workspace/didChangeWatchedFiles",
+            json!({ "changes": [{ "uri": ws.uri(path), "type": typ }] }),
+        );
+    };
+
+    // Writing the config suppresses `dynName`; deleting it restores it.
+    ws.write(".q-ls.json", r#"{"suppress_unresolved": ["dynName"]}"#);
+    changed(&mut s, ".q-ls.json", 1);
+    wait_unresolved(&mut s, &main, &["helper"]);
+    std::fs::remove_file(ws.0.join(".q-ls.json")).unwrap();
+    changed(&mut s, ".q-ls.json", 3);
+    wait_unresolved(&mut s, &main, &["dynName", "helper"]);
+
+    // A new file on disk resolves `helper` in the open document at once.
+    ws.write("lib.q", "helper:{x}");
+    changed(&mut s, "lib.q", 1);
+    wait_unresolved(&mut s, &main, &["dynName"]);
+}
