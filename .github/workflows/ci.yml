@@ -54,3 +54,6 @@ jobs:
       max_total_time: 60
       artifact_name: fuzz-artifacts-smoke
       timeout_minutes: 5
+      # Speed over AddressSanitizer: nightly keeps it for the dependencies'
+      # unsafe code and leaks.
+      sanitizer: none
