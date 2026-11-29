@@ -1,6 +1,7 @@
 pub mod expressions;
 pub mod keywords;
 pub mod qsql;
+mod vectors;
 
 use crate::parser::{ParseError, Parser};
 use crate::syntax_kind::{SyntaxKind, SyntaxNode};

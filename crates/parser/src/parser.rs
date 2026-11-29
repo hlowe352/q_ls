@@ -161,6 +161,12 @@ fn lex(source: &str) -> Vec<LexedToken> {
             if sign {
                 tokens.pop();
             }
+            // q reads `-0N` as no literal, and `-0n` as the timespan `-0`.
+            let kind = match &source[span.clone()] {
+                t if sign && t.starts_with("0N") => SyntaxKind::Error,
+                "0n" if sign => SyntaxKind::Timespan,
+                _ => kind,
+            };
             tokens.push(LexedToken::new(
                 kind,
                 &source[span.start - usize::from(sign)..span.end],
@@ -382,11 +388,18 @@ impl Parser {
     /// Record an error spanning the tokens consumed since `token_index`
     /// (or the current token if none were), without consuming anything.
     pub fn error_since(&mut self, message: impl Into<String>, token_index: usize) {
+        let end = self.nt_cursor.max(token_index + 1);
+        self.error_tokens(message, token_index..end);
+    }
+
+    /// Record an error spanning the non-trivia tokens ranked `tokens`, a
+    /// non-empty range.
+    pub fn error_tokens(&mut self, message: impl Into<String>, tokens: std::ops::Range<usize>) {
         let offset = |i: usize| self.tokens[..i].iter().map(|t| t.text.len()).sum::<usize>();
-        let (offset, len) = match (self.nt.get(token_index), self.nt_cursor) {
-            (None, _) => (offset(self.tokens.len()), 0),
-            (Some(&first), cur) => {
-                let last = self.nt[cur.max(token_index + 1) - 1];
+        let (offset, len) = match self.nt.get(tokens.start) {
+            None => (offset(self.tokens.len()), 0),
+            Some(&first) => {
+                let last = self.nt[tokens.end - 1];
                 let start = offset(first);
                 (start, offset(last) + self.tokens[last].text.len() - start)
             }
