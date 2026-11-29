@@ -3704,3 +3704,27 @@ select a,f[select from t] from u
 select a,(select from t) from u
 select a,select from t where b in select from u from v
 select from t where a in (select b from u)
+x,\ :y
+x,\:y
+x+ :y
+x f :y
+x,/ :y
+x,' :y
+x,/: :y
+x+/ :y
+x :y
+(:y)
+x,: :y
+x f/ :y
+x, :y
+1 :y
+x:: :y
+x@ :y
+x in :y
+x+(:y)
+a: :b
+x - :y
+x+ :
+x+ :[1]
+x+ :[f;g]
+x+ :/
