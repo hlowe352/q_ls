@@ -42,11 +42,22 @@ pub fn parse(source: &str) -> Parse {
     p.eat_trivia(); // trailing trivia
     m.complete(&mut p, SyntaxKind::Root);
 
-    let (events, errors) = p.finish();
-    Parse {
-        green: sink::build(events),
-        errors,
-    }
+    let (events, mut errors) = p.finish();
+    let green = sink::build(events);
+    errors.extend(grammar::qsql::name_clashes(&SyntaxNode::new_root(
+        green.clone(),
+    )));
+    errors.sort_by_key(|e| e.offset);
+    Parse { green, errors }
+}
+
+/// First non-trivia token under `node`. rowan attaches whitespace and
+/// comments to the next token, so `node.first_token()` may be trivia.
+#[must_use]
+pub fn first_token(node: &SyntaxNode) -> Option<SyntaxToken> {
+    node.descendants_with_tokens()
+        .filter_map(SyntaxElement::into_token)
+        .find(|t| !t.kind().is_trivia())
 }
 
 /// Result of parsing a q source file.

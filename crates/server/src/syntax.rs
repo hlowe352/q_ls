@@ -8,11 +8,7 @@ pub fn tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> + use<> {
         .filter_map(SyntaxElement::into_token)
 }
 
-/// First non-trivia token under `node`. rowan attaches whitespace as
-/// leading trivia, so `node.first_token()` may be whitespace.
-pub fn first_token(node: &SyntaxNode) -> Option<SyntaxToken> {
-    tokens(node).find(|t| !t.kind().is_trivia())
-}
+pub use q_parser::first_token;
 
 fn is_qsql_stmt(kind: SyntaxKind) -> bool {
     matches!(

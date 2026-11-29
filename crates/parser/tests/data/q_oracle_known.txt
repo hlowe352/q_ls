@@ -1,3 +1,9 @@
 # Statements whose parse tree differs from q 4.1 `parse`, by exact (whitespace-collapsed) text.
 # Remove an entry once it matches; the test fails on stale entries.
 
+
+# Not modelled: `parse` replaces a bare builtin (`and`, `count`, `avg`, any
+# name in `.q` or `.Q.res`) by its value, so q names it `x` as a column or
+# group. Matching it needs q's whole builtin list in the parser, for selects
+# that no real code writes.
+select and[a] by and from t

@@ -20,7 +20,7 @@ cargo test --workspace --all-targets
 - Parser: `Parser::new` lexes with line context (comments, the `\` terminator, `k)`/`p)` lines, number signs); grammar rules emit `Event`s; `sink::build` builds the tree.
 - Server: `WorkspaceIndex` stores every document (open editor text wins over disk); each workspace folder (or opened file outside them) adds its git root as a root with its own `.q-ls.json`, and indexing walks it with the `ignore` crate. `binder::Bindings` is the only place names get meaning (a role and a symbol per name token); features look up the cursor's name with `name_at`, what it reads with `WorkspaceIndex::target` (`t` of `t.c`), and never classify tokens themselves. Each LSP feature is one module (`goto_def`, `references`, `rename`, `hover`, `completion`, `semantic`, `symbols`, `diagnostics`).
 - A new LSP feature needs: its module; its capability and handler in `backend.rs`; a call in `q_ls::exercise` (`lib.rs`, so it is fuzzed); a request in `tests/lsp.rs`'s `every_request_is_routed`.
-- A new node kind goes in `syntax_kind.rs` and needs a case in `q_oracle.rs`'s `to_q`; without one, statements containing it silently drop out of the oracle.
+- A new node kind goes in `syntax_kind.rs` and needs a case in `q_oracle.rs`'s `to_q`; without one, the oracle checks only that q accepts statements containing it, not their trees.
 - Offsets: `TextSize`/`u32` in the CST and stored definition sites, `usize` bytes in `Document`, `ParseError` and features, LSP `Position` (UTF-16) only via `Document::offset_of`/`position_of`.
 
 # q semantics
@@ -35,7 +35,7 @@ Check behaviour against a real q 4.1 (`q script.q -q`) before changing it: intui
 
 # Parser gotchas
 
-- Rowan attaches whitespace and comments to the *next* token, so `node.first_token()` may be trivia: use `syntax::first_token`.
+- Rowan attaches whitespace and comments to the *next* token, so `node.first_token()` may be trivia: use `q_parser::first_token`.
 - Change `qsql_stop` / `qsql_comma_stop` only through `with_qsql_flags`, which restores them; bracketed sub-parsers clear both.
 
 # Tests

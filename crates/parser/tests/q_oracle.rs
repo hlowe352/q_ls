@@ -22,6 +22,7 @@ N:{$[11h=t:type x;$[1=count x;",",.Q.s1 x;"(",(";"sv .Q.s1 each x),")"];0h<>t;.Q
 P:{@[parse;(),x;{`QERR}]};
 T:{[i;s;o] p:P s; $[`QERR~p; -1"QONLY\t",string i; not(N p)~N v:@[value;o;{`OERR}]; -1"DIFF\t",string[i],"\t",.Q.s1[p],"\t",.Q.s1 v; ::]};
 E:{[i;s] if[not`QERR~P s; -1"OURSONLY\t",string i]};
+A:{[i;s] if[`QERR~P s; -1"QONLY\t",string i]};
 "#;
 
 /// A q string literal.
@@ -163,8 +164,17 @@ fn function(f: &SyntaxNode) -> Option<String> {
     }
 }
 
+/// What to check of a statement: q's tree equals ours (`form` builds
+/// ours in q), q rejects it as we do, or (a form `to_q` doesn't model) q
+/// accepts it as we do.
+enum Check {
+    Tree(String),
+    Rejected,
+    Accepted,
+}
+
 /// Statements to check: top-level ones and every lambda-body statement.
-fn statements(src: &str, out: &mut Vec<(String, Option<String>)>) {
+fn statements(src: &str, out: &mut Vec<(String, Check)>) {
     let parse = q_parser::parse(src);
     for stmt in parse.syntax().descendants() {
         let parent = stmt.parent().map(|p| p.kind());
@@ -181,11 +191,12 @@ fn statements(src: &str, out: &mut Vec<(String, Option<String>)>) {
         if text.is_empty() {
             continue;
         }
-        if has_error {
-            out.push((text, None));
-        } else if let Some(form) = to_q(&stmt) {
-            out.push((text, Some(form)));
-        }
+        let check = if has_error {
+            Check::Rejected
+        } else {
+            to_q(&stmt).map_or(Check::Accepted, Check::Tree)
+        };
+        out.push((text, check));
     }
 }
 
@@ -233,8 +244,9 @@ fn parse_trees_match_q() {
     let mut script = DRIVER.to_string();
     for (i, (text, form)) in cases.iter().enumerate() {
         match form {
-            Some(form) => writeln!(script, "T[{i};{};{}];", qstr(text), qstr(form)),
-            None => writeln!(script, "E[{i};{}];", qstr(text)),
+            Check::Tree(form) => writeln!(script, "T[{i};{};{}];", qstr(text), qstr(form)),
+            Check::Rejected => writeln!(script, "E[{i};{}];", qstr(text)),
+            Check::Accepted => writeln!(script, "A[{i};{}];", qstr(text)),
         }
         .unwrap();
     }
