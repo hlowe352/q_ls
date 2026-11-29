@@ -1,6 +1,6 @@
-use super::expressions::{expr, with_qsql_flags};
+use super::expressions::{at_separator, expr, with_qsql_flags};
 use crate::first_token;
-use crate::parser::{CompletedMarker, ParseError, Parser};
+use crate::parser::{CompletedMarker, ParseError, Parser, QsqlStop};
 use crate::syntax_kind::{SyntaxElement, SyntaxKind, SyntaxNode};
 
 /// Is the current token a qSQL keyword (`select`/`exec`/`update`/`delete`)?
@@ -27,6 +27,12 @@ pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
     };
     let has_by = kind != SyntaxKind::DeleteExpr;
     let m = p.start();
+    if p.qsql_stop == QsqlStop::Columns {
+        p.error_since(
+            "a query in a column list needs parentheses",
+            p.token_index(),
+        );
+    }
     p.bump(); // keyword
 
     if kind == SyntaxKind::SelectExpr && p.at(SyntaxKind::LBracket) {
@@ -68,14 +74,20 @@ pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
         let fm = p.start();
         p.bump();
         let comma = p.qsql_comma_stop;
-        with_qsql_flags(p, true, comma, expr);
+        with_qsql_flags(p, QsqlStop::Keywords, comma, expr);
         fm.complete(p, SyntaxKind::FromClause);
     }
 
     if at_kw(p, "where") {
         let wm = p.start();
         p.bump();
-        let stop = p.qsql_stop;
+        // Still stop at an enclosing query's keywords, but this is no
+        // column list.
+        let stop = if p.qsql_stop == QsqlStop::No {
+            QsqlStop::No
+        } else {
+            QsqlStop::Keywords
+        };
         with_qsql_flags(p, stop, true, |p| comma_separated(p, false));
         wm.complete(p, SyntaxKind::WhereClause);
     }
@@ -86,7 +98,7 @@ pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
 /// Comma-separated column expressions, stopping at qSQL keywords.
 fn parse_column_list(p: &mut Parser) {
     let m = p.start();
-    with_qsql_flags(p, true, true, |p| comma_separated(p, true));
+    with_qsql_flags(p, QsqlStop::Columns, true, |p| comma_separated(p, true));
     m.complete(p, SyntaxKind::ColumnList);
 }
 
@@ -99,9 +111,10 @@ fn comma_separated(p: &mut Parser, stop_at_kw: bool) {
             break;
         }
         expr(p);
-        if !p.eat(SyntaxKind::Comma) {
+        if !at_separator(p) {
             break;
         }
+        p.bump();
     }
 }
 

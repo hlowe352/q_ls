@@ -3677,3 +3677,30 @@ x -0N
 12:30:45.123: 5t
 12:30:45.123: 0Nt
 12:30:45.123: 0Ng
+select a,:b from t
+select a,:b by c from t
+select a by c,:d from t
+select from t where a,:b
+select a,:b+1 from t
+select a,:x:b from t
+select a,::b from t
+update a,:b from t
+exec a,:b from t
+delete a,:b from t
+select a,:b by a from t
+f[a,:b]
+(a,:b)
+select a by select from t from t
+select a,select from t from t
+select a:exec b from u from t
+select a+select b from u from t
+select a by (select from t) from t
+select (select from t) from t
+select a from select from t
+select from t where a in select b from u
+select a, b:1 from select from t where c
+select a,{select from t}[] from u
+select a,f[select from t] from u
+select a,(select from t) from u
+select a,select from t where b in select from u from v
+select from t where a in (select b from u)

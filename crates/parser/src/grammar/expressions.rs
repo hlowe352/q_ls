@@ -17,7 +17,7 @@
 //! The only prefix forms are `'x` (signal) and `:x` (return).
 
 use super::vectors;
-use crate::parser::{CompletedMarker, ParseError, Parser};
+use crate::parser::{CompletedMarker, ParseError, Parser, QsqlStop};
 // Glob import: grammar code names dozens of kinds; `SyntaxKind::` everywhere buries the logic.
 #[allow(clippy::enum_glob_use)]
 use crate::syntax_kind::SyntaxKind::{self, *};
@@ -45,7 +45,7 @@ pub(crate) fn stmt(p: &mut Parser) {
 /// flags cleared so clause-boundary behaviour never leaks into them.
 pub(crate) fn with_qsql_flags<T>(
     p: &mut Parser,
-    stop: bool,
+    stop: QsqlStop,
     comma_stop: bool,
     f: impl FnOnce(&mut Parser) -> T,
 ) -> T {
@@ -237,7 +237,7 @@ fn parse_vector(p: &mut Parser) -> CompletedMarker {
 /// (`$[c;t;]`) are allowed.
 fn parse_bracketed(p: &mut Parser, kind: SyntaxKind) -> CompletedMarker {
     let m = p.start();
-    with_qsql_flags(p, false, false, |p| {
+    with_qsql_flags(p, QsqlStop::No, false, |p| {
         p.expect(LBracket);
         while !p.at(RBracket) && !p.at_end() {
             if p.eat(Semi) {
@@ -257,7 +257,7 @@ fn parse_bracketed(p: &mut Parser, kind: SyntaxKind) -> CompletedMarker {
 /// dictionary `([k:v; ...])`.
 fn parse_paren(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
-    let kind = with_qsql_flags(p, false, false, |p| {
+    let kind = with_qsql_flags(p, QsqlStop::No, false, |p| {
         p.bump(); // (
         if p.eat(RParen) {
             return ListExpr;
@@ -303,7 +303,7 @@ fn parse_paren(p: &mut Parser) -> CompletedMarker {
 /// `{[params] body}` or `{body}`.
 fn parse_lambda(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
-    with_qsql_flags(p, false, false, |p| {
+    with_qsql_flags(p, QsqlStop::No, false, |p| {
         p.bump(); // {
         if p.at(LBracket) {
             let pm = p.start();
@@ -355,8 +355,15 @@ fn at_infix_word(p: &Parser) -> bool {
 fn at_boundary(p: &Parser) -> bool {
     matches!(p.current(), None | Some(Semi | RBrace | RBracket | RParen))
         || p.has_preceding_newline()
-        || (p.qsql_stop && matches!(p.current_text(), Some("from" | "by" | "where")))
-        || (p.qsql_comma_stop && p.at(Comma))
+        || (p.qsql_stop != QsqlStop::No
+            && matches!(p.current_text(), Some("from" | "by" | "where")))
+        || (p.qsql_comma_stop && at_separator(p))
+}
+
+/// At a qSQL item separator: `,`, or a `,:` (`,::`), which q splits there as
+/// `,` and a `:` it ignores (`select a,:b` selects `a` and `b`).
+pub(crate) fn at_separator(p: &Parser) -> bool {
+    p.at(Comma) || (p.at(CompoundAssign) && p.current_text().is_some_and(|t| t.starts_with(',')))
 }
 
 /// Literals that form a vector when space-separated (`1 2 3`). Other

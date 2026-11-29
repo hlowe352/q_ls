@@ -181,7 +181,11 @@ fn diagnostics() {
             .collect();
         assert_eq!(spans, [*verb], "{src:?}: {:?}", p.errors);
     }
-    for (src, item) in BAD_VECTORS.iter().chain(BUILTIN_ASSIGNS) {
+    for (src, item) in BAD_VECTORS
+        .iter()
+        .chain(BUILTIN_ASSIGNS)
+        .chain(NESTED_QUERIES)
+    {
         let p = parse(src);
         let spans: Vec<_> = p
             .errors
@@ -197,6 +201,7 @@ fn diagnostics() {
         ("select sym, px:avg price by sym from trade", "sym"),
         ("select avg price by price from t", "price"), // a derived name
         ("select a by\n  / note\n  a from t", "a"),    // past a comment
+        ("select a,:b by a from t", "a"),              // `,:` separates columns
     ] {
         let p = parse(src);
         let spans: Vec<_> = p
@@ -264,6 +269,16 @@ const BAD_VECTORS: &[(&str, &str)] = &[
     ("12:00 1", "12:00"), ("0D 1", "0D"), ("2000.01.01 1", "2000.01.01"), ("1 2020.01.02", "1"),
     ("1.5 12:00", "1.5"), ("1 2.5 12:00", "2.5"), ("0D10:23 2020.01.02", "0D10:23"),
     ("12:30u 12:00:00", "12:30u"), ("1e5 0D", "1e5"), ("2020.01.13 2020.01m", "2020.01.13"),
+];
+
+/// A query inside a column list needs parentheses: q ends the list at the
+/// query's own `from` and signals `'from` (q 4.1).
+#[rustfmt::skip]
+const NESTED_QUERIES: &[(&str, &str)] = &[
+    ("select a by select from t from t", "select"), ("select a,select from t from t", "select"),
+    ("select a:exec b from u from t", "exec"), ("update a:select from u from t", "select"),
+    ("select a+select b from u from t", "select"),
+    ("select a,select from t where b in select from u from v", "select"), // reported once
 ];
 
 /// Assignments q rejects with `'assign`: the target is a builtin (q 4.1).
