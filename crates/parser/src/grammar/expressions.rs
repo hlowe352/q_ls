@@ -16,6 +16,7 @@
 //!
 //! The only prefix forms are `'x` (signal) and `:x` (return).
 
+use super::vectors;
 use crate::parser::{CompletedMarker, ParseError, Parser};
 // Glob import: grammar code names dozens of kinds; `SyntaxKind::` everywhere buries the logic.
 #[allow(clippy::enum_glob_use)]
@@ -203,35 +204,31 @@ fn joins_vector(p: &Parser, n: usize) -> bool {
 }
 
 /// `1 2 3`: a scalar literal and the same-line items that [join](joins_vector)
-/// it. Leading trivia is emitted before opening the node so its range starts
-/// at the first literal. As in q, only the last item may carry a type letter
-/// (`1 2j`, not `1j 2`), and a number cannot follow a time (`12:00 1`).
+/// it, with an error on each item that can't join the vector's type
+/// ([`vectors`]). Leading trivia is emitted before opening the node so its
+/// range starts at the first literal.
 fn parse_vector(p: &mut Parser) -> CompletedMarker {
     p.eat_trivia();
     let m = p.start();
-    let (mut suffixed, mut seen_time) = (None, false);
+    let (first, mut items) = (p.token_index(), Vec::new());
     loop {
-        if let Some(i) = suffixed.take() {
-            p.error_since("only a vector's last item may have a type letter", i);
-        }
-        let (i, number) = (
-            p.token_index(),
-            matches!(p.current(), Some(Integer | Float)),
-        );
-        let typed = number
-            && p.current_text()
-                .is_some_and(|t| t.ends_with(['i', 'j', 'h', 'f', 'e']));
+        let (kind, text) = (p.current(), p.current_text());
+        items.extend(kind.zip(text).map(|(k, t)| vectors::item(k, t)));
         let em = p.start();
         p.bump();
         em.complete(p, LiteralExpr);
-        if number && seen_time {
-            p.error_since("a vector cannot have a number after a time", i);
-        }
-        seen_time |= !number;
-        suffixed = typed.then_some(i);
         if !joins_vector(p, 0) || p.has_preceding_newline() {
             break;
         }
+    }
+    let (ty, misfits) = vectors::misfits(&items);
+    for i in misfits {
+        let msg = if items[i].has_type_letter() {
+            "only a vector's last item may have a type letter".to_owned()
+        } else {
+            format!("a vector of {ty:?}s can't hold this item").to_lowercase()
+        };
+        p.error_tokens(msg, first + i..first + i + 1);
     }
     m.complete(p, VectorExpr)
 }
