@@ -451,15 +451,14 @@ fn signals_on_dot(value: &SyntaxNode) -> bool {
         SyntaxKind::TableExpr => has(SyntaxKind::TableKeys),
         SyntaxKind::SelectExpr => has(SyntaxKind::ByClause),
         SyntaxKind::DictExpr => q_parser::joins_to_vector(value),
+        // `n!t` keys the first `n` columns; `0!t` unkeys.
         SyntaxKind::BinExpr if is_bang(value) => {
-            let mut sides = value.children();
-            let (Some(left), Some(right)) = (sides.next(), sides.next()) else {
-                return false;
-            };
-            match integer_literal(&left) {
-                // `n!t` keys the first `n` columns; `0!t` unkeys.
+            match value.first_child().as_ref().and_then(integer_literal) {
                 Some(n) => n > 0,
-                None => q_parser::joins_to_vector(&right),
+                None => value
+                    .children()
+                    .nth(1)
+                    .is_some_and(|v| q_parser::joins_to_vector(&v)),
             }
         }
         _ => false,

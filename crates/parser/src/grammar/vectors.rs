@@ -318,7 +318,7 @@ fn is_vector_token(token: &SyntaxToken) -> bool {
     }
 }
 
-/// The q type of an atom literal token, or `None` if it isn't one.
+/// The q type of a literal node's token, or `None` if it is a vector.
 fn atom_type(token: &SyntaxToken) -> Option<Ty> {
     use SyntaxKind as K;
     let text = token.text();
@@ -328,21 +328,12 @@ fn atom_type(token: &SyntaxToken) -> Option<Ty> {
         K::ByteList => atom.then_some(Ty::Byte),
         K::String => atom.then_some(Ty::Char),
         K::Symbol | K::FileSymbol => atom.then_some(Ty::Symbol),
-        K::Integer
-        | K::Float
-        | K::Date
-        | K::Month
-        | K::Guid
-        | K::Timestamp
-        | K::Timespan
-        | K::Datetime
-        | K::Minute
-        | K::Second
-        | K::Time => {
-            let item = item(token.kind(), text);
+        // A literal node holds only literal tokens: the rest are scalars.
+        kind => {
+            debug_assert!(super::expressions::is_scalar_literal(kind), "{kind:?}");
+            let item = item(kind, text);
             Some(item.letter.unwrap_or(item.ty))
         }
-        _ => None,
     }
 }
 

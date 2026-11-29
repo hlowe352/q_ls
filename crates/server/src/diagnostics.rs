@@ -238,17 +238,33 @@ mod tests {
         ("f:{d::([a:1])}; d.a", &["d.a"]),                  // `::` replaces the global
     ];
 
+    /// The text of each dot-notation warning on `doc`.
+    fn dot_warnings<'a>(doc: &'a Document, workspace: &WorkspaceIndex) -> Vec<&'a str> {
+        compute_diagnostics(doc, workspace, &Config::default())
+            .iter()
+            .filter(|d| d.message.contains("dot notation reads only"))
+            .map(|d| &doc.text()[doc.offset_of(d.range.start)..doc.offset_of(d.range.end)])
+            .collect()
+    }
+
     #[test]
     fn dictionary_dot() {
         for (src, warns) in DICT_DOT {
             let doc = Document::new((*src).to_string(), 0);
-            let diags = compute_diagnostics(&doc, &WorkspaceIndex::default(), &Config::default());
-            let flagged: Vec<&str> = diags
-                .iter()
-                .filter(|d| d.message.contains("dot notation reads only"))
-                .map(|d| &src[doc.offset_of(d.range.start)..doc.offset_of(d.range.end)])
-                .collect();
-            assert_eq!(flagged, *warns, "source {src:?}: {diags:?}");
+            let flagged = dot_warnings(&doc, &WorkspaceIndex::default());
+            assert_eq!(flagged, *warns, "source {src:?}");
+        }
+    }
+
+    /// Every definition counts, in any file: `d` warns only if the other
+    /// file's definition signals too.
+    #[test]
+    fn dictionary_dot_across_files() {
+        use crate::workspace_index::tests::{index, uri};
+        for (other, warns) in [("d:([a:1;b:2])", &["d.a"][..]), ("d:([]a:1 2)", &[])] {
+            let workspace = index(&[("a.q", other), ("b.q", "d:([a:1]); d.a")]);
+            let doc = workspace.get(&uri("b.q")).expect("b.q");
+            assert_eq!(dot_warnings(doc, &workspace), warns, "other file {other:?}");
         }
     }
 
