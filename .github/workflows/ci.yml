@@ -28,7 +28,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: cargo fmt
-        run: cargo fmt --check
+        run: |
+          cargo fmt --check
+          cargo fmt --check --manifest-path fuzz/Cargo.toml
 
       - name: cargo build
         run: cargo build --workspace --all-targets

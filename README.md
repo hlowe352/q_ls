@@ -1,7 +1,8 @@
 # q-ls
 
-A language server for q/kdb+ 4.1. It provides diagnostics (syntax errors, q's
-static errors, unresolved names), go to definition, references, rename, hover,
+A language server for q/kdb+ 4.1: diagnostics (parse errors, code q rejects
+such as `-x` or `1j 2`, unresolved names, dot notation on dictionaries,
+unindented closing brackets), go to definition, references, rename, hover,
 completion, semantic tokens and document symbols, across every `.q` file in the
 workspace.
 
@@ -16,6 +17,7 @@ workspace.
 
 ```sh
 cargo build --release                   # target/release/q-ls
+cargo install --path crates/server      # puts q-ls on your PATH
 cargo test --workspace --all-targets
 ```
 
@@ -23,7 +25,8 @@ cargo test --workspace --all-targets
 Optional tools:
 
 - a q 4.1 binary (`$Q_BIN`, else `~/.kx/bin/q`): two test suites compare the
-  parser and the name resolution against real q, and are skipped without it
+  parser's trees and the binder's global definitions against real q, and are
+  skipped without it
 - a nightly toolchain and `cargo-fuzz`: the fuzz targets in `fuzz/`
 - `cargo-llvm-cov`: coverage
 
@@ -41,9 +44,10 @@ vim.lsp.config('q_ls', { cmd = { 'q-ls' }, filetypes = { 'q' }, root_markers = {
 vim.lsp.enable('q_ls')
 ```
 
-The workspace is the nearest git root, and `.gitignore` / `.ignore` apply. An
-optional `.q-ls.json` there lists names defined only at run time, so they don't
-warn as unresolved:
+The workspace is the git root containing the editor's folder (or the first
+opened file). `.gitignore` / `.ignore` apply, and hidden directories are
+skipped. An optional `.q-ls.json` there, read at startup, lists names defined
+only at run time, so they don't warn as unresolved:
 
 ```json
 { "suppress_unresolved": [".proc.proctype"] }

@@ -6,30 +6,32 @@
 - These must pass before committing; CI runs them with `RUSTFLAGS=-D warnings`:
 
 ```sh
-cargo fmt --check
+cargo fmt --check && cargo fmt --check --manifest-path fuzz/Cargo.toml
 cargo clippy --workspace --all-targets -- -D warnings -W clippy::pedantic
 cargo test --workspace --all-targets
-cargo run -p q-parser --example print_tree -- file.q   # inspect a parse tree
 ```
 
 - Fix clippy warnings rather than suppressing them; an `#[allow]` needs a comment saying why.
+- Inspect a parse tree with `cargo run -p q-parser --example print_tree -- file.q`.
 
 # Architecture
 
-- `crates/lexer` (logos) → `crates/parser` (lossless rowan CST) → `crates/server` (`q-ls`, tower-lsp-server; `lib.rs` holds the modules, `main.rs` serves them). `crates/test-support` runs a real q for the oracle tests; `fuzz/` holds the fuzz targets.
+- `crates/lexer` (`q-lexer`, logos) → `crates/parser` (`q-parser`, lossless rowan CST) → `crates/server` (`q-ls`, tower-lsp-server; `lib.rs` holds the modules, `main.rs` serves them). `crates/test-support` (`q-test-support`) runs a real q for the oracle tests; `fuzz/` is a separate workspace with the fuzz targets.
 - Parser: `Parser::new` lexes with line context (comments, the `\` terminator, `k)`/`p)` lines, number signs); grammar rules emit `Event`s; `sink::build` builds the tree.
-- Server: `WorkspaceIndex` stores every document (open editor text wins over disk); indexing walks the git root with the `ignore` crate. `binder::Bindings` is the only place names get meaning (a role and a symbol per name token); features look up the cursor's name with `name_at` and never classify tokens themselves. Each LSP feature is one module (`goto_def`, `references`, `rename`, `hover`, `completion`, `semantic`, `symbols`, `diagnostics`), wired up in `backend.rs`.
+- Server: `WorkspaceIndex` stores every document (open editor text wins over disk); indexing walks the git root with the `ignore` crate. `binder::Bindings` is the only place names get meaning (a role and a symbol per name token); features look up the cursor's name with `name_at` and never classify tokens themselves. Each LSP feature is one module (`goto_def`, `references`, `rename`, `hover`, `completion`, `semantic`, `symbols`, `diagnostics`).
+- A new LSP feature needs: its module; its capability and handler in `backend.rs`; a call in `q_ls::exercise` (`lib.rs`, so it is fuzzed); a request in `tests/lsp.rs`'s `every_request_is_routed`.
+- A new node kind goes in `syntax_kind.rs` and needs a case in `q_oracle.rs`'s `to_q`; without one, statements containing it silently drop out of the oracle.
 - Offsets: `TextSize`/`u32` in the CST and stored definition sites, `usize` bytes in `Document`, `ParseError` and features, LSP `Position` (UTF-16) only via `Document::offset_of`/`position_of`.
 
 # q semantics
 
-Check behaviour against a real q 4.1 (`q script.q -q`) before changing it: intuition about q edge cases is often wrong, and `parse` shows structure only (run a form with `value` to see what it does). The rules are documented where they are implemented: expressions in `grammar/expressions.rs`, names and namespaces in `binder.rs`. The ones easiest to get wrong:
+Check behaviour against a real q 4.1 (`q script.q -q`) before changing it: intuition about q edge cases is often wrong, and `parse` shows structure only (run a form with `value` to see what it does). The rules are documented where they are implemented: comments, the terminator and number signs in `parser.rs` (`lex`); literal tokens in `lexer/src/token.rs`; expressions, vectors and compositions in `grammar/expressions.rs`; names and namespaces in `binder.rs`; dot notation in `diagnostics.rs`. The ones easiest to get wrong:
 
 - Right to left with no precedence and no prefix verbs (`-x` is an error). Never add precedence.
 - No closures. A name is local iff it is a parameter or the target of a plain `name:` in that lambda.
 - Under `\d .ns` a bare `a` means `.ns.a`, with no fallback to root `a`.
 - qSQL keywords are plain `Ident`s matched by text; a name is a column iff `syntax::in_row_context`.
-- `/` starts a comment only at line start or after whitespace; a column-0 `\` line ends the script.
+- `/` starts a comment only at line start or after whitespace; outside a block comment, a line that is just `\` at column 0 ends the script.
 
 # Parser gotchas
 
@@ -38,12 +40,12 @@ Check behaviour against a real q 4.1 (`q script.q -q`) before changing it: intui
 
 # Tests
 
-`cargo test --workspace --all-targets` runs everything; `cargo test -p <crate> <name>` runs a subset. Tests are tables of exact results. Where each kind of change is tested:
+`cargo test --workspace --all-targets` runs everything; `cargo test -p <package> <name>` runs a subset (e.g. `cargo test -p q-ls goto_def`). Tests are tables of exact results. Where each kind of change is tested:
 
 - **Lexer**: `CASES` in `lexer/src/token.rs` (input → token kinds).
 - **Parser**: `parser/tests/snapshots.rs`: `SNAPSHOTS` (exact trees), `SHAPES` (node kinds present or absent) and error tables (`PREFIX_VERBS`, `BAD_VECTORS`, `INVALID_LITERALS`, with the span each error must cover). `parser/tests/corpus.rs`: every file in `tests/data/real_q` (real q code) and `tests/data/corpus` (tree-sitter-q examples), and every `CLEAN` input, parses without errors. An input q rejects goes in an error table instead.
-- **Server**: tables in each feature module (`CASES` in `goto_def`, `references`, `hover`; `UNRESOLVED`, `DICT_DOT`, `UNINDENTED_CLOSE` in `diagnostics`). Positions are marked `«` (cursor) and `»` (expected site) via `workspace_index::tests::markers`. `tests/lsp.rs` drives the binary over stdio (sync, indexing, file watching, config, root detection); cross-file behaviour is tested there.
-- **q oracles** (need q 4.1 at `$Q_BIN` or `~/.kx/bin/q`; skipped otherwise): `parser/tests/q_oracle.rs` compares the tree of every fixture statement and of each line of `tests/data/q_oracle.q` with q's `parse` (known gaps in `q_oracle_known.txt`; a stale entry fails). `server/src/binding_oracle.rs` checks the binder against q in six contexts (`CASES`, with deliberate differences in `KNOWN`). Add an oracle case for any grammar or scoping change.
+- **Server**: tables in each feature module (`CASES` in `goto_def`, `references`, `hover`; `UNRESOLVED`, `DICT_DOT`, `UNINDENTED_CLOSE` in `diagnostics`). Scoping changes are tested in `goto_def`'s `CASES`. Positions are marked `«` (cursor) and `»` (expected site) via `workspace_index::tests::markers`; `{uri, doc, index}` there and `goto_def::tests::locations` build documents and multi-file workspaces. `tests/lsp.rs` drives the binary over stdio (sync, indexing, file watching, config, root detection, request routing).
+- **q oracles** (need q 4.1 at `$Q_BIN` or `~/.kx/bin/q`; skipped otherwise): `parser/tests/q_oracle.rs` compares the tree of every fixture statement and of each line of `tests/data/q_oracle.q` with q's `parse` (known gaps in `q_oracle_known.txt`; a stale entry fails). `server/src/binding_oracle.rs` checks which globals the binder records against q in six contexts (`CASES`, with deliberate differences in `KNOWN`). Add an oracle case for any grammar or scoping change.
 - **Fuzz** (nightly and `cargo install cargo-fuzz`): `cargo +nightly fuzz run <parse|document> fuzz/corpus/<target> crates/parser/tests/data/real_q -- -max_len=4096`. `parse` checks the parser never panics and is lossless; `document` runs every editor feature (`q_ls::exercise`). The fixtures go second because libFuzzer writes into the first directory.
 - **Coverage** (`cargo install cargo-llvm-cov`): `rm -rf target/llvm-cov-target && cargo llvm-cov --workspace --summary-only` (a stale build skews it).
 - **CI**: `ci.yml` runs fmt, clippy pedantic, build, test and rustdoc on Linux and macOS, plus a 60 s fuzz of each target on pushes to main; `fuzz.yml` fuzzes 10 min nightly; `docs.yml` publishes rustdoc.
