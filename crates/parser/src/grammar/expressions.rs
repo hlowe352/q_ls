@@ -209,13 +209,18 @@ fn atom(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
 
 /// `1 2 3`: run of same-line scalar literals. Leading trivia is emitted
 /// before opening the node so its range starts at the first literal. As in
-/// q, only the last item may carry a type letter (`1 2j`, not `1j 2`), and
-/// a number cannot follow a time (`12:00 1`).
+/// q, only the last item may carry a type letter (`1 2j`, not `1j 2`), a
+/// number cannot follow a time (`12:00 1`), and an item ending in `:`
+/// (`12:`, `0D12:`) only starts a vector: `1 12:` applies `1` to `12:`.
 fn parse_vector(p: &mut Parser) -> CompletedMarker {
     p.eat_trivia();
     let m = p.start();
-    let (mut suffixed, mut seen_time) = (None, false);
-    while p.current().is_some_and(is_scalar_literal) && !p.has_preceding_newline() {
+    let (mut suffixed, mut seen_time, mut first) = (None, false, true);
+    while p.current().is_some_and(is_scalar_literal)
+        && !p.has_preceding_newline()
+        && (first || !p.current_text().is_some_and(|t| t.ends_with(':')))
+    {
+        first = false;
         if let Some(i) = suffixed.take() {
             p.error_since("only a vector's last item may have a type letter", i);
         }
