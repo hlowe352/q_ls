@@ -333,6 +333,37 @@ fn diagnostics_follow_edits() {
     assert_eq!(d["version"], 3);
 }
 
+/// LSP lines end at a lone `\r` too, so diagnostics and edits after one
+/// land where the editor shows them.
+#[test]
+fn lone_cr_ends_an_lsp_line() {
+    let ws = Workspace::new("cr", &[("lib.q", "helper:{x+1}")]);
+    let (mut s, _) = Server::start(Some(&ws.0));
+    s.wait_indexed();
+    let b = ws.uri("b.q");
+
+    // q reads the `\r` as text: here it sits in a string.
+    let d = s.open(&b, "x:\"a\rb\";ghost 2");
+    assert_eq!(messages(&d), ["unresolved reference `ghost`"]);
+    let start = &d["diagnostics"][0]["range"]["start"];
+    assert_eq!(
+        (start["line"].as_u64(), start["character"].as_u64()),
+        (Some(1), Some(3))
+    );
+
+    s.notify(
+        "textDocument/didChange",
+        json!({
+            "textDocument": { "uri": b, "version": 2 },
+            "contentChanges": [{
+                "range": { "start": { "line": 1, "character": 3 }, "end": { "line": 1, "character": 8 } },
+                "text": "helper",
+            }],
+        }),
+    );
+    assert_eq!(messages(&s.diagnostics(&b)), Vec::<String>::new());
+}
+
 #[test]
 fn every_request_is_routed() {
     let ws = Workspace::new(

@@ -120,6 +120,8 @@ mod tests {
         // Positions past the end of a line or of the text clamp to it; the
         // end of a line is before its `\r\n`.
         ("a\r\nb", &[(Some([0, 9, 1, 0]), "")], "ab"),
+        // A lone `\r` ends a line too (LSP), though q reads it as text.
+        ("a\rb", &[(Some([1, 0, 1, 1]), "x")], "a\rx"),
         ("ab", &[(Some([0, 9, 9, 9]), "c")], "abc"),
     ];
 
