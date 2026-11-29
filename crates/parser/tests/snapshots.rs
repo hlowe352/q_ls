@@ -274,6 +274,7 @@ const BUILTIN_ASSIGNS: &[(&str, &str)] = &[
 const INVALID_LITERALS: &[&str] = &[
     "1.22b", "1.22h", "1.22i", "1.22j", "1e22i", "1e2h", "12e12.33", "1.1.2.3.4",
     "3b", "2032.12.511", "12:42:62346.123", "32D12:3", "0Wg", "1E5", "12:60",
+    "0D12:30:", "2000.01.01D12:30:", "0D12:30:45.5:", "1.5:", "2000.01.01:", "1b:", "3:",
 ];
 
 /// `(source, node/token kinds that must appear, kinds that must not)`.
