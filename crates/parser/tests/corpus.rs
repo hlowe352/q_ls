@@ -115,6 +115,9 @@ fn parses_clean_cases() {
 
 #[rustfmt::skip]
 const CLEAN: &[&str] = &[
+    // A `\` outside column 0 is the scan adverb, also on a continuation line.
+    "f:{x+\n \\y}",
+    "s:0 +\n \\1 2 3",
     "42",
     "42i",
     "42j",

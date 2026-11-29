@@ -163,10 +163,9 @@ fn diagnostics() {
     // `"a" 32` must not loop forever trying to build a VectorExpr; errors fine.
     let _ = parse(r#"f["a" 32 "b"]"#);
     // System commands are only valid at line start.
-    let msgs = errors("x \\l file.q");
+    let msgs = errors("(\n\\l file.q)");
     assert!(
-        msgs.iter()
-            .any(|m| m.contains("scan adverb") || m.contains("start of a line")),
+        msgs.iter().any(|m| m.contains("start of a line")),
         "expected misplaced \\l diagnostic, got: {msgs:?}"
     );
     for ok in ["f\\", "\\l file.q", "x:1\n\\l file.q"] {

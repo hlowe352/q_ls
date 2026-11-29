@@ -290,3 +290,10 @@ select count by x from t
 select avg by a from t
 select if by if from t
 select x.count by count from t
+/ A `\` outside column 0 is the scan adverb, whatever precedes it
+x+ \y
+x+	\y
+x+\\y
+x+ \l f
+x \l f
+x,\:y
