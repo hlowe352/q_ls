@@ -76,6 +76,8 @@ pub mod tests {
         "a:1;\n»a:2;\n«a",                                  // last definition before use
         "«a;\n»a:1",                                        // forward reference
         "f:{[x] x+«y}",                                     // undefined
+        "»year:2026;\nyear+«year",                          // not reserved: q assigns it
+        "f:{[»year] «year+1}",                              // ...so it can be a parameter
         "init:{».app.cfg:1};\nuse:«.app.cfg",               // dotted assign in lambda is global
         "init:{»counter::5};\nuse:«counter",                // `::` in lambda is global
         "»{0=count «x}",                                    // implicit x

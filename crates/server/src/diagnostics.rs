@@ -174,6 +174,7 @@ mod tests {
     const UNRESOLVED: &[(&str, &[&str])] = &[
         ("f:{[x] x+y}", &["y"]),
         ("f:{[x] count x}", &[]),                           // builtin
+        ("f:{[t;q] aj0[`time;t;q]}", &[]),                  // reserved builtin
         ("f:{[x] x+1}", &[]),                               // param
         ("f:1; f", &[]),                                    // top-level def
         ("newName: 42", &[]),                               // assignment LHS is a def

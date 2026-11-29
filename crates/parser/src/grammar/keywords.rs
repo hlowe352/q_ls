@@ -17,7 +17,7 @@ const BUILTIN_INFIX: &[&str] = &[
 /// `` asc distinct ((1_key .q),.Q.res) except `from`by `` (`parse` takes
 /// `from:1` and `by:1` as names).
 #[rustfmt::skip]
-const RESERVED: &[&str] = &[
+pub const RESERVED: &[&str] = &[
     "abs", "acos", "aj", "aj0", "ajf", "ajf0", "all", "and", "any", "asc", "asin", "asof",
     "atan", "attr", "avg", "avgs", "bin", "binr", "ceiling", "cols", "cor", "cos", "count",
     "cov", "cross", "csv", "cut", "delete", "deltas", "desc", "dev", "differ", "distinct",

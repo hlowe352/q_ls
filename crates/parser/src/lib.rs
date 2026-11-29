@@ -23,6 +23,7 @@ mod parser;
 mod sink;
 mod syntax_kind;
 
+pub use grammar::keywords::RESERVED;
 pub use parser::ParseError;
 pub use rowan::{TextRange, TextSize};
 pub use syntax_kind::{QLang, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
