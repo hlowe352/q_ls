@@ -10,8 +10,7 @@
 use tower_lsp_server::ls_types::Position;
 
 /// Line-start byte offsets, plus the total length. `starts[i]` is the byte
-/// offset of the first character on line `i`. `starts.last()` equals
-/// `text.len()` (sentinel) so line slicing is uniform.
+/// offset of the first character on line `i`.
 pub struct LineIndex {
     starts: Vec<u32>,
     len: u32,
@@ -116,9 +115,8 @@ mod tests {
         // Position after the crab is column 2 in UTF-16, byte 4.
         assert_eq!(li.position(text, 4), Position::new(0, 2));
         assert_eq!(li.offset(text, Position::new(0, 2)), 4);
-        // Position 1 (mid-surrogate) clamps inside the char — round-trip
-        // via offset(1) lands at byte 0 (start of char) per char_indices.
-        // Acceptable: editors don't emit mid-surrogate positions in practice.
+        // A position inside the crab (column 1) moves to its end.
+        assert_eq!(li.offset(text, Position::new(0, 1)), 4);
     }
 
     #[test]
