@@ -219,9 +219,15 @@ impl Server {
 
 impl Drop for Server {
     /// Ask the server to exit rather than killing it (a killed process never
-    /// writes its coverage profile), then reap it.
+    /// writes its coverage profile), then reap it. A panicking test has
+    /// stopped answering the server's requests, and the server handles `exit`
+    /// only after the request it is waiting on, so kill it instead.
     fn drop(&mut self) {
-        let _ = self.write(&json!({ "jsonrpc": "2.0", "method": "exit" }));
+        if std::thread::panicking() {
+            let _ = self.child.kill();
+        } else {
+            let _ = self.write(&json!({ "jsonrpc": "2.0", "method": "exit" }));
+        }
         let _ = self.child.wait();
     }
 }
@@ -259,6 +265,9 @@ fn initialize_and_index_respect_ignore_files() {
     ] {
         assert!(!caps[cap].is_null(), "missing {cap}: {caps}");
     }
+    // Only the first workspace folder is used, so no multi-folder support
+    // (or folder-change notifications) is advertised.
+    assert!(caps["workspace"].is_null(), "{caps}");
     assert_eq!(s.wait_indexed(), "q-ls: indexed 2 .q files");
     // The `**/*.q` file watcher was registered.
     assert!(
