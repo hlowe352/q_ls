@@ -248,3 +248,20 @@ select ('[f;g]) a by a from t
 select and[a] by x from t
 select and[a] by and from t
 select and[a;b] by a from t
+/ A `\` straight after a token is the scan adverb, not a system command
+x+\y
+s:0+\x
+x*\l
+x,\y
+x-\y
+x f\y
+{x+\y}
+x+\[y]
+x+\1
+x+\`a
+x+\:y
+f\x
+1\x
++\x
+x \y
+"s"\x
