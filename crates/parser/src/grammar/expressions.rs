@@ -87,12 +87,21 @@ fn rest(p: &mut Parser, lhs: CompletedMarker, verb: bool, start: usize) -> bool 
 }
 
 /// After `noun verb`: the right operand, or a projection (`x+`) without one.
-/// A verb-valued right operand composes, unless the verb assigns.
+/// A verb-valued right operand composes, unless the verb assigns. As in q,
+/// it can't be a `:` return (`x+ :y`, `x,\ :y`, `a: :b`); a bare or
+/// modified `:` is a verb (`x+ :`, `x+ :[1]`).
 fn infix(p: &mut Parser, assign: bool) -> (SyntaxKind, bool) {
     if at_boundary(p) {
         return (InfixProjection, true);
     }
+    let (start, ret) = (p.token_index(), p.at(Colon) && !modifies(p.nth(1)));
     let verb_valued = expr(p);
+    if ret && !verb_valued {
+        p.error_tokens(
+            "a verb's right operand can't be a `:` return",
+            start..start + 1,
+        );
+    }
     let kind = if verb_valued && !assign {
         Composition
     } else {

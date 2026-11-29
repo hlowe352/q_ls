@@ -185,6 +185,7 @@ fn diagnostics() {
         .iter()
         .chain(BUILTIN_ASSIGNS)
         .chain(NESTED_QUERIES)
+        .chain(COLON_OPERANDS)
     {
         let p = parse(src);
         let spans: Vec<_> = p
@@ -279,6 +280,12 @@ const NESTED_QUERIES: &[(&str, &str)] = &[
     ("select a:exec b from u from t", "exec"), ("update a:select from u from t", "select"),
     ("select a+select b from u from t", "select"),
     ("select a,select from t where b in select from u from v", "select"), // reported once
+];
+
+/// A verb's right operand can't be a `:` return (q 4.1 signals `':`).
+#[rustfmt::skip]
+const COLON_OPERANDS: &[(&str, &str)] = &[
+    ("x,\\ :y", ":"), ("x+ :y", ":"), ("x f/ :y", ":"), ("x in :y", ":"), ("a: :b", ":"),
 ];
 
 /// Assignments q rejects with `'assign`: the target is a builtin (q 4.1).
