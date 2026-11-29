@@ -24,7 +24,8 @@ def crate_lines(cov_json):
         parts = Path(file["filename"]).parts
         if "crates" not in parts:
             continue
-        crate = parts[parts.index("crates") + 1]
+        # The last `crates`, in case the checkout's own path has one.
+        crate = parts[max(i for i, part in enumerate(parts) if part == "crates") + 1]
         summary = file["summary"]["lines"]
         lines[crate][0] += summary["covered"]
         lines[crate][1] += summary["count"]
@@ -44,7 +45,7 @@ def tests(junit_xml):
 
 
 def percent(covered, count):
-    return 100 * covered / count if count else 100.0
+    return 100 * covered / count if count else None
 
 
 def runs(lines):
@@ -88,7 +89,12 @@ def coverage_section(base_dir, head_dir, diff_cover):
         ]
         if uncovered:
             diff += "\n\nUncovered changed lines:\n" + "\n".join(uncovered)
-    return "### Coverage (lines)\n\n" + "\n".join(rows) + "\n\n" + diff
+    partial = [
+        f"> [!WARNING]\n> Tests failed on {side}, so its coverage and test list are partial."
+        for side, d in (("main", base_dir), ("this PR", head_dir))
+        if (d / "failed").exists()
+    ]
+    return "\n\n".join(["### Coverage (lines)", *partial, "\n".join(rows), diff])
 
 
 def tests_section(base_dir, head_dir):
