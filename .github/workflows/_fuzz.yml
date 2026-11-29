@@ -47,8 +47,9 @@ jobs:
         # rust-cache step above caches ~/.cargo/bin between runs.
         run: cargo +nightly install cargo-fuzz
 
-      # Keep the corpus between runs so each one builds on the last.
-      - uses: actions/cache@v4
+      # Keep the corpus between runs so each one builds on the last: restore
+      # the newest, and save even when the run finds a crash or times out.
+      - uses: actions/cache/restore@v4
         with:
           path: fuzz/corpus/${{ matrix.target }}
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
@@ -65,6 +66,12 @@ jobs:
         run: |
           mkdir -p fuzz/corpus/$TARGET
           cargo +nightly fuzz run $TARGET fuzz/corpus/$TARGET crates/parser/tests/data/real_q -- -max_total_time=$MAX_TIME -timeout=10 -max_len=4096
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: crates/parser/fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}
 
       - name: upload crashes
         if: failure()

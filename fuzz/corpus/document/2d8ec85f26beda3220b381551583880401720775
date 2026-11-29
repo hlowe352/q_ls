@@ -1,0 +1,61 @@
+// Decoder is designed for pcap version 2.4
+// Info on pcap structure => https://www.kroosec.com/2012/10/a-look-at-pcap-file-format.html
+
+\d .pcap
+
+// size of headers in bytes and dict of protocol code conversions
+globheader: 24;
+packetheader: 16;
+
+// mapping from protocol id numbers to protocol name
+// add desired protocols to dictionary for decoder to be able to translate their id's
+allcodes:(enlist 6)!(enlist `TCP);
+
+
+// returns table of packet data
+buildtable:{[file]
+ // check that version number of input file is 1.4, if incorrect function exits
+ pcapversioncheck: all 2 0 4 0 = read1(file;4;4);
+ if[not pcapversioncheck;.lg.o[
+ }
+
+linuxtokdbtime:{[time]
+ // converts time in global header to nanoseconds then accounts for difference in epoch dates in kdb and linux
+ // time[0] is in seconds, time[1] is microseconds offset to time[0]
+ "p"$1000*time[1]+1000000*time[0]-*0957*86400
+ }
+
+datafromfile:{[filebinary;x;start;numofbytes]
+ numofbytes#(globheader+packetheader+x[0]+start) _ filebinary
+ }
+
+getflags:{[filebinary;x]
+ // flag data stored at 49th byte
+ bools: 2 vs filebinary[globheader+packetheader+x[0]+49];
+ `CWR`ECE`URG`ACK`PSH`RST`SYN`FIN where ((8 - count bools)#0), bools
+ }
+
+getprotocol:{[filebinary;x]
+ // code number is stored at 25th byte of packet
+ code: "i"$filebinary[globheader+packetheader+x[0]+25];
+ protocol: $[code in key allcodes; allcodes[code]; code] 
+ }
+
+getinfo:{[filebinary;x;flags;windowscale]
+ // grabs multiple sets of data starting at 36th byte
+ elements: first mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmeach ((2 2 4 4 2 2 8 4 4;"hhii h ii")1: datafromfile[filebinary;x;36;32]);
+ 
+ // elements must be less than the max of their respective types, so mod needs to be applied
+ elements[0 1 4]:   elements[0 1 4] mod 65536;        // 65536 = max. of unsigned short - 1
+ elements[2 3 5 6]: elements[2 3 5 6] mod 4294967296; // 4294967296 = max of unsigned integer - 1
+ 
+ //multiplies window by window scaling from most recent SYN packet
+ if[not `SYN in flags;"j"$elements[4]:elements[4] * windowscale];
+ `srcport`destport`seq`ack`win`tsval`tsecr!elements
+ }
+
+getips:{[filebinary;x]
+ // ip data starts at 28th byte
+ elements: `$"." sv ' string 4 cut "i"$datafromfile[filebinary;x;28;8];
+ `src`dest!elements
+ } 

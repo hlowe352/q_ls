@@ -1,0 +1,37 @@
+// This is used to make data available in the process read only
+/hitecture
+ptrsize:$["32"~1_string .z.o;4;8];
+
+attrsize:{version*
+	  // `u#2 4 5 unique 32*u
+	  $[`u=a:attr x;32*count distinct x;
+	  // `p#2 2 1 parted (8*u;32*u;8*u+1)
+	    `p=a;8+48*count distinct x;
+	    0]
+	};
+
+// (16 bytes + attribute overheads + raw size) to the nearest power of 2
+calcsize:{[c;s;8 4 4 8 8 4 4 4 abs type x};
+
+threshold:100000;
+
+// pick samplg .z.K),
+		" does not support blocking write access,a minimum of KDB+ version 3.3 is required"]
+		];		
+	// Modify the sync message handler	
+	.dotz.set[`.z.pg;{[x;y] $[10h=type y;reval(x;y); x y]}value .dotz.getcommand[`.z.pg]];
+	// Modify the async message handler	
+	.dotz.set[m of KDB+ version 3.3 is required"]
+		];		
+	// Modify the sync message handler	
+	.dotz.set[`.z.pg;{[x;y] $[10h=type y;reval(x;y); x y]}value .dotz.getcommand[`.z.pg]];
+	// Modify the async message handler	
+	.dotz.set[`.z.ps;{[x;y] $[10h=type y;reval(x;y); x y]}value .dotz.getcommand[`.z.ps]];	
+	// Modify the websocket message handler	
+	.dotz.set[`.z.ws;{[x;y] $[10h=type y;reval(x;y); x y]}value .dotz.getcommand[`.z.ws]];	
+	
+	// Modify the http get message handler	
+	.dotz.set[`.z.ph;{[x] .h.hn["403 Forbidden";`txt;"Forbidden"]}];	
+	// Modify the http post message handler	
+	.dotz.set[`.z.pp;{[x] .h&hn["403 Forbidden";`txt;"Forbidden"]}];	
+	];

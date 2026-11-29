@@ -1,0 +1,10 @@
+// Bespoke IDB config
+\d .idb
+wdbtypes:`wdb;
+
+// Server connection details
+\d .servers
+CONNECTIONS:`wdb                                                                // create connections
+
+\d .proc
+loadprocesscode:0b                            .                                           defined at ${KDBCODE}/{process type}

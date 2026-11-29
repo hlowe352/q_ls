@@ -1,0 +1,74 @@
+/ k4 unit testing, loads tests from csv's, runs+logs to database
+/ csv columns: action,ms,bytes,lang,ctplg;.servers.retry[]];
+  // Check again after retrying connection - return if still not ready
+  if[ode (csv with colheaders)
+/ if your code contains commas enclose the whole code in "quotes"
+/ usage: q k4unit.q -p 5001
+
+\d .KU
+VERBOSE:@[value;`.KU.VERBOSE;1];                // 0 - no logging to console, 1 - log filenames, >1 - log tests
+DEBUG:$[`stop in key .Q.opt .z.x;1;0];          // 0 - trap errors, 1 - suspend if errors (except action=`fail)
+DELIM:@[value;`.KU.DELIM;","];                  // csv delimiter
+SAVEFILE:@[value;`.KU.SAVEFILE;`:KUTR.csv];     // test results savefile
+\d .
+
+/ KUT <-> KUnit Tests
+KUT:([]action:`symbol$();ms:`int$();bytes:`long$();lang:`symbol$(n tests
+/ KUTR <-> KUnit Test Results
+/ KUrtf`:filename.csv / refresh expected <ms> and <bytes> based on observed results in KUTR
+KUTR:flip `action`ms`bytes`lang`code`repeat`file`msx`bytesx`ok`okms`okbytes`valid`timestamp`csvline!"SIJSSISIJBBBBZI" $\: ();
+/ look at KUTR in browser or q session
+/ select from KUTR where not ok // KUerr
+/ select from KUTR where not okms // KUslow
+/ select count i by ok,okms,action from KUTR
+/ select count i by ok,okms,action,file from KUTR
+/ KUstr[] / save test results
+/ KUltr[] / reload previously saved test results
+/ action:
+/ 	`beforeany - onetime, run before any tests
+/		`beforeeach - run code before tests in every file
+/			`before - run code before tests in this file ONLY
+/			`run - run code, check execution time against ms
+/			`true - run code, check if returns true(1b)
+/			`fail - run code, it should fail (2+`two)
+/			`after - run code after tests in this file ONLY
+/		`aftereach - run code after tests in each file
+/ 	`afterall - onetime, run code after all tests, use for cleanup/finalise
+/ lang: k or q (or s if you really feel you must..), default q
+/ code: code to be executed
+/ repeat: number of repetitions (do[repeat;code]..), default 1
+/ ms: max milliseconds it should take to run, 0 => ignore
+/ bytes: bytes it should take to run, 0 => ignore
+/ minver: minimum version of kdb+ (.z.K)
+/ file: filename
+/ action,ms,bytes,lang,code,file: from KUT
+/ msx: milliseconds taken to eXecute code
+/ bytesx: bytes used to eXecute code
+/ ok: true if the test completes correctly (note: its correct for a fail task to fail)
+/ okms: true if msx is not greater than ms, ie if performance is ok
+/ okbytes: true if bytesx is not greater than bytes, ie if memory usage is ok
+/ valid: true if the code is valid (ie doesn't crash - note: `fail code is valid if it fails)
+/ timestamp: when test was run
+/ comment: description of the test if it's obscure..
+
+KUstr:{.KU.SAVEFILE 0:.KU.DELIM 0:update code:string code from KUTR} / save test results
+KUltr:{`KUTR upsert("SIJSSIJSIBBBBZI";enlist .KU.DELIM)0:.KU.SAVEFILE} / reload previously saved test results
+
+KUltf:{ / (load test file) - load tests in csv file <x> into KUT
+	before:count KUT;
+	this:update file:x,action:lower action,lang:`q^lower lang,code:`$code,ms:0^ms,bytes:0j^bytes,repeat:1|repeat,minver:0^minver from `action`ms`bytes`lang`code`repeat`minver`comment xcol("SIJS*IF*";enlist .KU.DELIM)0:x:hsym x;
+	KUT,:select from this where minver<=.z.K;
+	/KUT,:update file:x,action:lower action,lang:`q^lower lang,ms:0^ms,bytes:0j,repeat:1|repeat from `action`ms`lang`code`repeat`comment xcol("SISSI*";enlist .KU.DELIM)0:x:hsym x;
+	neg before-count KUT}
+
+KUltd:{ / (load test dir) - load all *.csv files in directory <x> which conform to k4unit into KUT
+	before:count KUT;
+	files:f where (lower[f:(` sv) each (x,'key x)] like "*.csv");
+	KUltf each files where all each `action`lang`code in/: `$csv vs' first each read0 each files;
+	neg before-count KUT}
+
+KUrt:{ / (run tests) - run contents of KUT, save results to KUTR
+	update csvline:(raze value exec 2+til count i by file from KUT) from `KUT;
+	before:count KUTR;uf:exec asc distinct file from KUT;i:0;
+	if[.KU.VERBOSE;.lg.o[`k4unit;"start"]];
+	KUerrparse[`beforeany;] exec KUexec'[lang;code;repeat],file,csvline from KUT where a

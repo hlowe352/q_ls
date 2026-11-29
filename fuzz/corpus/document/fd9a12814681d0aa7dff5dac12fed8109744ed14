@@ -1,0 +1,50 @@
+// This is an asynchronous gateway. For sync calls, use deferred sync e.g. (neg h)"query";result:h[]
+// There is a synchronous method, but it should be avoided unless absolutely required
+// e.g. when using a non-native API which doesn't support deferred sync.
+// Most of the notes and implementation refer to taking, each back end server will only have one query queued at once.  When it returns its result, it will be given 
+// the next query.
+// Queries which fail on the back end are not automatically re-run.  It is up to the client to re-submit it if required.
+
+// There are a couple of calls to be used
+// .gw.addserver[handle;servertype]
+// is used to add a server of the specified type on the given handle. servertype would be for example `hdb or `rdb
+// When a client queries they can use a simple method or a more advanced method
+// .gw.asyncexec[query;servertypes(list of symbols)]
+// will execute the supplied query on each of the specified server types, and raze the results
+// .gw.asyncexecjpt[query;servertypes(list of symbols);joinfunction(lambda);postbackfunction(symbol);timeout(timespan)]
+// allows the client to specify how the results are joined, posted back and timed out.
+// The join function should be a monadic lambda - the parameter is the list of results
+// The postback function is the function which will be called back in the client.  It shoAuld be a diadic function as both 
+// the query that was run, and the result are posted back.  The postback can be the name of a function or a lambda.  The client
+// can also post up functions with > 2 parameters, as long as the extra parameters are also sent e.g. 
+// ({[a;b;query;result] ... };`a;`b) is valid
+// To not use a postback function, send up the empty list ()
+// i.e. the same as a deferred sync call
+// The timeout value is used to return an error to the client if the query has been waiting / running too long
+// asyncexec is equivalent to asyncexecjpt with joinfunction=raze, postbackfunction=`, timeout=0Wn
+
+// The synchronous calls are 
+// .gw.syncexec[query;servertypes(list of symbols)]
+// which will parallelise the queries across the backend servers, but block at the front end (so only 1 client query can be processed at a time)
+// the results will be razed and returned to the client
+// .gw.syncexecj[query;servertypes(list of symbols);joinfunction(lambda)]
+// allows the client to specify the join function
+
+// Error handling
+// As default, an error from an asynchronous request is sent back as a string. The format of the response can be altered
+// using the formatresponse function.
+// each error will be prefixed with the errorprefix (currently "error: ")
+// Errors for sync requests should be remain flagged as errors using '.(the current definition of formatresponse).
+// Errors will be returned when 
+//     a) the query times out
+//     b) a back end server returns an error
+//     c) the join function fails
+//     d) a back end server fails
+//     e) the client requests a query against a server type which currently isn't active (this error is returned immediately)
+//     f) the query is executed successfully but the result is too big to serialize and send back ('limit)
+// If postback functions are used, the error string will be posted back within the postback function
+// (i.e. it will be packed the same way as a valid result)
+
+// If the client closes connection before getting results, the back end servers will still continue to execute
+// Each of the remaining client queries will be unqueued.
+// If a back end server fails, the clients which are waiting for a result will be returned a

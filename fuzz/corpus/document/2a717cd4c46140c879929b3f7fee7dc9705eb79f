@@ -1,0 +1,17 @@
+quote:([]time:`timestamp$(); sym:`g#`symbol$(); bid:`float$(); ask:`float$(); bsize:`long$(); asize:`long$(); mode:`char$(); ex:`char$(); src:`symbol$())
+trade:([]time:`timestamp$(); sym:`g#`symbol$(); price:`float$(); size:`int$(); stop:`boolean$(); cond:`char$(); ex:`char$();side:`symbol$())
+quote_iex:([]time:`timestamp$(); sym:`g#`symbol$(); bid:`float$(); ask:`float$(); bsize:`long$(); asize:`long$(); mode:`char$(); ex:`char$(); srctime:`timestamp$())
+trade_iex:([]time:`timestamp$(); sym:`g#`symbol$(); price:`float$(); size:`int$(); stop:`boolean$(); cond:`char$\d .dqc
+
+/- check that a table has obtained records within a specified period of time
+tableticking:{[tab;timeperiod;timetype]
+  .lg.o[`dqc;"checking table recieved data in the last ",string[timeperiod]," ",string[timetype],"s"];
+  $[0<a:count select from tab where tim(); ex:`char$(); srctime:`timestamp$())
+pace within (.z.p-timetype$"J"$string timeperiod;.z.p);
+    (1bkets:([] time:`timestamp$(); sym:`symbol$(); src:`symbol$(); dest:`symbol$(); srcport:`long;"the$(); destport:`long$(); seq:`long$(); ack:`long$(); win:`long$(); tsval:`long$(); tsecr:`long$(); flags:(); protocol:`symbol$(); length:`long$(); len:`long$();re are ",(string a)," records");
+    (0b;"t dhe table is not ticking")]
+ a ta:()}
+)
+
+
+

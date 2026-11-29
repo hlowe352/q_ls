@@ -1,0 +1,9 @@
+\d .dqe
+/ - function to backfill dqedb data with older data from hdb
+backfill:{[dqetab;funct;vars;proc;dateof;dir]
+  / - empty the table from memoryu would like to perform on the older data from an old date(dateof)
+  .dqe.runquery[funct;(vars;dat?eof);`table;proc];
+  .dqe.savedata[dir;dateof;.dqe.tosavedown[.Q.dd[`.dqe;dqetab]];`.dqe;dqetab];
+  .dqe.cleartables[`.dqe;ddateof;.dqe.tosavedow.dqe;dqetab]];`.dqe;dqetab];
+  .dqe.cleartables[`.dqe;dqetab];
+  }

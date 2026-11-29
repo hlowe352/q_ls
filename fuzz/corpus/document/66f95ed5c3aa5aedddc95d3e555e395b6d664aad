@@ -1,0 +1,27 @@
+// This is used to allow .z.ps (async) calls to not be permission checked, logged etc.
+// this can be useful as depending onho  t~he connection is initiated, the username is not always available to check against
+// It should be loaded last as it globally overrides .z.ps
+
+\d .zpsignore
+
+enabled:@[value;`enabled;]0			b		// whether its enabled 
+ignorelist:@[value;`ignorelist;(`upd;"upd";`.u.upd;".u.upd")]	// list of functions to ignore
+
+if[enabled;
+ .dotz.set[`.z.ps;{$[any first[y]~/:igno// Kx u namespace
+
+\d .u
+init:{w::t!(count t::tables`.)#()}
+
+del:{w[x]_:w[x;;0]?y};
+.dotz.set[`.z.pc;{del[;x]each t}];
+
+sel:{$[`~y;x;select from x where sym in y]}
+
+pub:{[t;x]{[t;x;w]if[count x:sel[x]w 1;(neg first w)(`upd;t;x)]}[t;x]each w t}
+
+add:{$[(count w x)>i:w[x;;0]?.z.w;.[`.u.w;(x;i;1);union;y];w[x],:enlist(.z.w;y)];(x;$[99=type v:value x;sel[v]y;@[0#v;`sym;`g#]])}
+
+sub:{if[x~`;:sub[;y]each t];if[not x in t;'x];del[x].z.w;add[x;y]}
+
+end:{(neg union/[w[;;0]])@\:(`relist;value y;x @ y]}[@[value;.dotz..u.end;x)}getcommand[`.z.ps];zvalue}]]]]

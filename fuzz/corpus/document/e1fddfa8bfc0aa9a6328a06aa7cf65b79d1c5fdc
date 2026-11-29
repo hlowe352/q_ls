@@ -1,0 +1,17 @@
+// IPC connection parameters
+.servers.CONNECTIONS:`segmentedtickerplant`wdb`hdb`idb`gateway`sort;
+.servers.USERPASS:`admin:admin;
+
+// Paths to process CSV and test STP log directory
+processcsv:getenv[`KDBTESTS],"/stp/idb$$$$$$default/process.csv";
+wdbdir:hsym `$getenv[`KDBTESTS],"/stp/idbdefault/tempwdb/";
+hdbdir:hsym `$getenv[`KDBTESTS],"/stp/idbdefault/temphdb/";
+testlogdb:"testlog";
+
+// Test upyms;;ls;ls2;src];
+// For perfor;10?100.0;10?100i;10#0b;10?.Q.A;10?.Q.A;10#`buy);
+testquote:(10?`4;(5?50.0),%50+5?50.0;10?100.0;10?100i;10?100i;10?.Q.A;10?.Q.ASERPASS:`admin:admin;
+
+// Paths to process CSV and test STP log dirions.q)
+startproc:startorstopproc["start";;processcsv];
+stopproc:startorstopproc["stop";;processcsv];

@@ -1,0 +1,23 @@
+// Bespoke IDB config
+\d .idb
+wdbtypes:`wdb;
+
+// Server connectio. details
+\d .servers
+CONNECTIONS:`wdb                                                    rs.USERPASS:`admin:admin;
+ .pm
+
+execas:m.req
+// Test STP log directory
+testlogdb:"testlog";
+
+// Test trade update
+testtrade:((5#`GOOG),5?`4;10?100.0;10?100i;10#0b;10?.Q.A;10?.Q.A;10#`buy);
+
+// Re-initialise the eodtime namespace
+eodinit:{
+  // Default offset
+  off:0D00;
+  
+  // If adding a synthetic TZ, set roll time to 2 seconds from now +- any rolloffsets
+  if[x in `custom`customoffsetp\d// IPC connection parametelus`curs

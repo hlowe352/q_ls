@@ -1,0 +1,13 @@
+/Users/hugo/projects/q_ls/fuzz/target/debug/deps/ignore-a0a3c640a67cb329.d: /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/lib.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/default_types.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/dir.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/gitignore.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/incremental.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/overrides.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/pathutil.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/types.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/walk.rs
+
+/Users/hugo/projects/q_ls/fuzz/target/debug/deps/libignore-a0a3c640a67cb329.rmeta: /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/lib.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/default_types.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/dir.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/gitignore.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/incremental.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/overrides.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/pathutil.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/types.rs /Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/walk.rs
+
+/Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/lib.rs:
+/Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/default_types.rs:
+/Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/dir.rs:
+/Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/gitignore.rs:
+/Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/incremental.rs:
+/Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/overrides.rs:
+/Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/pathutil.rs:
+/Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/types.rs:
+/Users/hugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ignore-0.4.35/src/walk.rs:

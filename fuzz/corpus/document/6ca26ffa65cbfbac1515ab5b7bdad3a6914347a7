@@ -1,0 +1,68 @@
+/- Reporter Process for TorQ
+
+/ - defining default process parameters
+inputcsv:@[value;`.rp.inputcsv;.proc.getconfigfile["reporter.csv"]];		/ - location of the reporter process configuration file
+writetostdout:@[value;`.rp.writetostdout;0b];							/ - determine if the process should write to stdout
+flushqueryloginterval:@[value;`.rp.flushqueryloginterval;0D00:02:00]	/ - how often the query logs are flushed
+queryid:`long$0;														/ - initial query id value
+
+inputcsv:string inputcsv
+
+/- stores report information
+reports:([] name:`$(); query:(); resulthandler:(); gateway:(); joinfunction:(); proctype:(); procname:(); start:`minute$(); end:`minute$(); period:`minute$(); timeoutinterval:`timespan$(); daysofweek:());
+
+/- status of current queries
+querystatus:([queryid:`u#`long$()] name:`symbol$(); time:`timestamp$(); servertype:(); timeout:`timespan$(); submittime:`timestamp$(); returntime:`timestamp$(); status:`boolean$(); stage:`$());
+
+/- table storing log messages for each step of report
+querylogs:([] time:`timestamp$(); queryid:`g#`long$(); stage:`$(); message:());
+
+/- used for publishing results
+reporterprocessresults:([] queryid:();time:`timestamp$();sym:`$();result:());
+
+/- used for purging .timer.timer of old timers
+timerids:([id:()] periodend:())
+
+/- returns a table of reports currently active
+activereports:{select from reports where (.proc.cd[] mod 7) in/: daysofweek, end>.proc.ct[]};
+
+/- queryid used as an unique identifier
+nextqueryid:{queryid+:1;queryid};
+
+/- puts process information into a dictionary [nm: name of report;qu: function to be evaluated;qid: query id]
+wrappercols: `queryid`time`name`procname`proctype`result;
+wrapper:{[name;query;qid] 
+	`queryid`time`name`procname`proctype`result!(qid;.proc.cp[];name;@[value;".proc.procname";`nontorq];@[value;".proc.proctype";`nontorq];@[value;query;{"error: ",x}])};
+
+csvloader:{[CSV]
+
+	/- rethrows error if file doesn't exist, checks to see if correct columns exist in file
+	t:@[{write[`long$0;"Opening ",x;0b];("s**s*Ssuuun*";enlist "|") 0: hsym `$x};CSV;{.lg.e[`csvloader;e:"failed to open ",x," : ",y];'e}[CSV]];
+	
+ 	/- Replace Nested list string with actual nested list
+	t:update daysofweek:value each daysofweek, query:raze each query, proctype:raze each `$" " vs' string proctype from t;
+	/ check if the reporter.csv file matches the global table reports
+  	$[not all (cols reports) in cols t;
+		'"The file (",CSV,") has incorrect layout";
+	  / - check if there are any null values or empty strings in required columns
+	  any (not count each raze value exec query,resulthandler from t),null raze/[value flip delete query,resulthandler,joinfunction,gateway,procname from t];
+		'"File not loaded, null values were found in the csv file";
+	  / - cannot query against more than one processes when server is not a gateway process
+	  any 1<count each exec proctype from t where null gateway;
+		'"There cannot be more than 1 process types defined when gateway is null";
+	  / check to ensure that a join function has been specified where a gateway is the server
+	  any not count each exec joinfunction from t where not null gateway;
+		'"joinfunction cannot be null if gateway is not null";
+	/ - else all validation checks pass and upsert CSV data into the reports table
+s' string proctype from t;
+	/ check if the reporter.csv file matches the global table reports
+  	$[not all (cols reports) in cols t;
+		'"The file (",CSV,") has incorrect layout";
+	  / - check if there are any null values or empty strings in required columns
+	  any (not count each raze value exec query,resulthandler from t),null raze/[value flip delete query,resulthandler,joinfunction,gateway,procname from t];
+		'"File not loaded, null values were found in the csv file";
+	  / - cannot query against more than one processes when server is not a gateway process
+	  any 1<count each exec proctype from t where nullted and have ran past their timeout period
+	timedout:select queryid,timeout from querystatus where not timeout=0Wn,.proc.cp[]>time+timeout,null returntime,status=0b;
+	/- if nothing returned, then escape
+	if[not count time

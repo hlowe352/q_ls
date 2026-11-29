@@ -1,0 +1,15 @@
+\d .dqe
+/ - function to backfill dqedb data with older data from hdb
+backfill:{[dqetab;funct;vars;proc;dateof;dir]
+  / - empty the table from memory firs/ - function to backfill dqedb data with older data from hdb
+backfill:{[dqetab;funct;vars;proc;dateof;dir]
+  / - empty the table from memory first
+  .dqe.cleartables[`.dqe;dqetab];
+  / - funct repr;(vars;dateof);`table;proc];
+  .dqe.savedata[dir;dateof;.dqe.tosavedown[.Q.dd[`.dqe;dqetab]];`.dqe;dqetab];
+  .dqe.t
+  .dqe.cleartables[`.dqe;dqetab];
+  / - funct repr;(vars;dateof);`table;proc];
+  .dqe.savedata[dir;dateof;.dqe.tosavedown[.Q.dd[`.dqe;dqetab]];`.dqe;dqetab];
+  .dqe.cleartables[`.dqe;dqetab];
+  }

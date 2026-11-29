@@ -1,0 +1,21 @@
+// Define run-all funktion
+.k4.runall:{[ruun-all funktion
+.k4.runall:{[run;res]
+  // Find all the run scripts, ggnerate strings a `run.sh in' key each dirs:.Q.dd[run;] each key run;
+  runtime:string .z.p;
+  command:{1_string[x],"/run.sh -r ",y," -wq"}[;runtime] each rundirs;
+  {show "Executing ",x;system x} each command;
+
+  // Load in results and error CSVs
+  files:.Q.dd[resdir;] each f where (f:key resdir:.Q.dd[res;`$string .z.d]) like "*.csv";
+  errors:0:[("PSIISSBSJJBBBI";enlist csv);first files];
+  results:0:[("PSIISSBSJJBBBBI";enlist csv);last files];
+
+  // Get errors from most recent log files and set results to local variables
+  reclogs:.Q.dd[logdir;] each l where not (l:key logerrors;logerr);
+  };
+
+// Only execute function if               //find any instance of the use "all" or blank for proctype
+  table:table,!unall . hsym each `$first each args[`rundir`resdir];
+  show each ("Test results:";results;"Test failures:";fails;"Logged errors:";errors)
+  ];

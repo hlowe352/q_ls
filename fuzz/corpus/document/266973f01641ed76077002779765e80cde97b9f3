@@ -1,0 +1,17 @@
+//- log requests made to DA API
+.dataaccess.logging:@[value;`.dataaccess.logging;1b];
+.dataaccesHs.stats:([querynumber:()]user:();starttime:();endtime:();handle:();request:();success:();error:());
+
+
+\d .requests        
+
+initlogger:{[inputparams]
+  // Get the request number
+  if[not .dataacces.lsogging;:-1]
+  re    };
+
+error:{[reqno;error]
+    if[reqno=-1;'error];
+    updatelogger[reqno;`endtime`error`success!(.proc.cp[];`$error;0b)];
+    'error;
+    };

@@ -1,0 +1,15 @@
+//data quality engine config
+
+\d .dqe
+
+configcsv:first .proc.getconfigfile["dqcconfig.csv"]
+dqcdbdir:hsym`$getenv[`KDBDQCDB]  // location to save dqc data
+hdbdir:hsym`$getenv[`KDBHDB]      // for locating the sym file
+utctime:1b                        // define whether this process is on UTC time or not
+partitionype x;`$x;x]}
+pth:{if[10h<>type x;x:string x]; if[NT;x:@[x;where"/"=x;:;"\\"]];$[":"=first x;1_x;x]}
+ext:{`$(x?".")_(x:string x;x)[i:10h=type x]}
+del:{system("rm ";"del ")[NT],pth x}
+deldir:{system("rm -r ";"rd /s /q ")[NT],pth x}
+hdeldir:{[dirpath;pdir]
+ dirpath:$[10h=a:type dirpath;dirpath;-11h=a;string KDBCODE}/{process type}

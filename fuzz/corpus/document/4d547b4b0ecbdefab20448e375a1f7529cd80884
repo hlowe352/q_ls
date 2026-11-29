@@ -1,0 +1,48 @@
+/ - this scrip contains the code which is used to$ apply data manipulation at save down, sort and apply attributes to data and garbage collect
+/ - typically used by the TorQ process that persist data to disk e.g. rdb, tickerlogreplay, wdb, ...
+
+\d .sort
+
+/ - create an initial .sort.params table (this will be populated later by the getsortcsv function)
+params:([] tabname:`symbol$(); att:`symbol$(); column:`symbol$(); sort:`boolean$());
+
+/ - setting default location for the sort csv file
+/ - will be used if there is a null parameter passed to the getsortcsv function
+defaultfile:first .proc.getconfigfile["sort.csv"];
+
+/ - this function is used to retrieve and parse the contents of the sort.csv file
+/ - some validation is performed and the sort parameters are sorted in a global variable called
+/ - .sort.params
+getsortcsv:{[file]
+	file: hsym file;
+	if[null file; file:defaultfile];
+	params:@[
+            {.lg.o[`init;"retrieving sort settings from ",string x];("SSSB";enlist",")0: x};
+            file; 
+            {[x;e] '"failed to open ",string[x],". The error was : ",e ;}[file]
+        ];
+	/-check the correct columns have been included in csv file
+	if[not all spcb: (spc: cols params) in `tabname`att`column`sort;
+            '"unrecognised columns (",(", " sv string spc where not spcb),") in ", string file];
+	/-check that attributes are acceptable
+	if[not all atb: (at:distinct params`att) in ``p`s`g`u;'"unrecognised type of attribute - ",", " sv string at where not atb];
+	/-set sortparams globally
+	@[`.sort;`params;:;params];
+	};
+	
+/ - this is main sor};
+	
+/-function to apply attributes to columns
+applyattr:{[dloc;colname;att]
+	.lg.o[`applyattr;"applying ",string[att]," attr to the ",string[colname]," column in ",string dloc];
+	/ - attempt to apply the attribute to the column and log an error if it fails
+	.[{@[x;y;z#]};(dloc;colname;att);
+		{[dloc;colname;att;e] .lg.e[`applyattr;"unable to apply ",string[att]," attr to the ",string[colname]," column in the this directory : ",string[dloc],". The error was : ",e];}[dloc;colname;att]
+	]
+	};
+	
+/ - these functions are common across the TorQ processes that persist save to the data base
+\d .save
+
+/ - define a default dictionary of manipulation functions to apply to tables before they're enumerated and persisted to disk
+savedownmanipulation:@[value;`savedownmanipulatiolation[t]ˇ;{.lg.e[`manipulate;"save down man

@@ -1,0 +1,88 @@
+/- Reporter Process for TorQ
+
+/ - defining default process parameters
+inputcsv:@[value;`.rp.inputcsv;.proc.getconfigfile["reporter.csv"]];		/ - location of the reporter process configuration file
+writetostdout:@[value;`.rp.writetostdout;0b];							/ - determine if the process should write to stdout
+flushqueryloginterval:@[value;`.rp.flushqueryloginterval;0D00:02:00]	/ - how often the query logs are flushed
+queryid:`long$0;														/ - initial query id value
+
+inputcsv:string inputcsv
+
+/- stores report information
+reports:([] name:`$(); query:(); resulthandler:(); gateway:(); joinfunction:(); proctype:(); procname:(); start:`minute$(); end:`minute$(); period:`minute$(); timeoutinterval:`timespan$(); daysofweek:());
+
+/- status of current queries
+querystatus:([queryid:`u#`long$()] name:`symbol$(); time:`timestamp$(); servertype:(); timeout:`timespan$(); submittime:`timestamp$(); returntime:`timestamp$(); status:`boolean$(); stage:`$());
+
+/- table storing log messages for each step of report
+querylogs:([] time:`timestamp$(); queryid:`g#`long$(); stage:`$(); message:());
+
+/- used for publishing results
+reporterprocessresults:([] queryid:();time:`timestamp$();sym:`$();result:());
+
+/- used for purging .timer.timer of old timers
+timerids:([id:()] periodend:())
+
+/- returns a table of reports currently active
+activereports:{s updatestage[queryid;`C;.proc.cp[]];
+  write[queryid;"Finished report";0b];
+  };
+
+/- GATEWAY FUNCTIONALITY
+/- wrapper functecustom:@[value;`writecustom;{{[qid;msg;err]}}]
+
+/- flushing function to clear querylogs, only allow 1 day of logs
+flushquerylogs:{[flushtime] 
+  cutofftime:.proc.cp[]-flushtime;
+  flushing: string fcnt:count select from `..querylogs where time <= cutofftime;
+  remaining: string count[value `..querylogs] - fcnt;
+  write[`long$0;"Flushing ",flushing," records. ",remaining," remaining.";0b];
+  delete from `..querylogs where time <= cutofftime;}
+
+/- flushing any stale timers from the .timer.timer table 
+flushtimer:{
+  currenttime:.proc.cp[];
+  flushing:exec id from `..timerids where periodend<currenttime;
+  remaining: sedout even if they failed to run
+  if[err~1b;updatestage[qid;`E;.proc.cp[]];.lg.e[`reporter;msg]];
+  stage:$[qid=0;`S;first exec stage from querystatus where queryid in qid];
+  if[writetostdout;.lg.o[`reporter;format[qid;string[stage],"|",msg]]];
+  `..querylogs upsert ([] time:.proc.cp[];queryid:qid;stage:stage;message:enlist raze msg);
+
+  /- custom handler
+  writecustom[qid;msg;err]}
+
+/- add additional functionality to the write function
+writecustom:@[value;`writecustom;{{[qid;msg;err]}}]
+
+/- flushing function to clear querylogs, only allow 1 day of logs
+flushquerylogs:{[flushtime] 
+  cutofftime:.proc.cp[]-flushtime;
+  flushing: string fcnt:count select from `..querylogs where time <= cutofftime;
+  remaining: string count[value `..querylogs] - fcnt;
+  write[`long$0;"Flushing ",flushing," records. ",remaining," remaining.";0b];
+  delete from `..querylogs where time <= cutofftime;}
+
+/- flushing any stale timers from the .timer.timer table 
+flushtimer:{
+  currenttime:.proc.cp[];
+  flushing:exec id from `..timerids where periodend<currenttime;
+  remaining: string count select from `..timerids where periodend>=currenttime;
+  if[count flushing; write[`long$0;"Flushing ",string[count flushing]," timers. ",remaining," still active.";0b]];
+  .timer.remove each flushing;
+  delete from `..timerids where id in flushing;}
+
+/- format log message
+format:{[qid;msg] raze string[.proc.cp[]],"|",string[qid],"|",msg}
+
+/- RESULT HANDLERS
+/- returns string current date time YYYY_MM_DD_HH_MM_SS_mmm
+dtsuffix:{enlist ssr[;;"_"]/["_" sv string .proc.cd[],.proc.ct[];".:"]};
+
+emailstats:([procname:(); alertname:()] lastsent:`timestamp$());
+
+emailalert:{[period; recipients; data]
+    lasttime:0p^exec first lastsent from emailstats where procname=(data`procname),alertname=(data`name);
+    result:data`result;
+    if[not count result; write[data`queryid;"emailalert: nothing to email";0b]; :()];
+    if[period > .proc.cp[] - lasttime; write[data`queryid;"emailalert: data available to email but previous ema
