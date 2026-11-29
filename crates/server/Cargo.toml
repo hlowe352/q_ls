@@ -4,6 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+# `cargo bench` runs only the criterion benches, so they get its flags.
+[lib]
+bench = false
+
+[[bin]]
+name = "q-ls"
+path = "src/main.rs"
+bench = false
+
 [dependencies]
 q-lexer = { path = "../lexer" }
 q-parser = { path = "../parser" }
@@ -16,6 +25,11 @@ ignore = { workspace = true }
 
 [dev-dependencies]
 q-test-support = { path = "../test-support" }
+criterion = { workspace = true }
+
+[[bench]]
+name = "features"
+harness = false
 
 [lints]
 workspace = true
