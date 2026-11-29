@@ -589,3 +589,53 @@ fn opening_a_file_in_another_repo_adds_its_root() {
     assert_eq!(s.wait_indexed(), "q-ls: indexed 1 .q files");
     wait_unresolved(&mut s, &use_a, &[]);
 }
+
+#[test]
+fn watched_changes_reload_config_and_republish() {
+    let ws = Workspace::new("reload", &[("a.q", "x:1")]);
+    let (mut s, _) = Server::start(Some(&ws.0));
+    s.wait_indexed();
+    let main = ws.uri("main.q");
+    let diags = s.open(&main, "dynName helper");
+    assert_eq!(
+        messages(&diags),
+        [
+            "unresolved reference `dynName`",
+            "unresolved reference `helper`"
+        ]
+    );
+    let changed = |s: &mut Server, path: &str, typ: u8| {
+        s.notify(
+            "workspace/didChangeWatchedFiles",
+            json!({ "changes": [{ "uri": ws.uri(path), "type": typ }] }),
+        );
+    };
+
+    // Each check takes the *next* publish for main.q, so an extra or wrong
+    // one fails it. A `.q-ls.json` below the root is not a config.
+    let next = |s: &mut Server| messages(&s.diagnostics(&main));
+    let unresolved = |names: &[&str]| -> Vec<String> {
+        names
+            .iter()
+            .map(|n| format!("unresolved reference `{n}`"))
+            .collect()
+    };
+    std::fs::create_dir_all(ws.0.join("sub")).unwrap();
+    ws.write("sub/.q-ls.json", r#"{"suppress_unresolved": ["helper"]}"#);
+    changed(&mut s, "sub/.q-ls.json", 1);
+    ws.write(".q-ls.json", r#"{"suppress_unresolved": ["dynName"]}"#);
+    changed(&mut s, ".q-ls.json", 1);
+    assert_eq!(next(&mut s), unresolved(&["helper"]));
+
+    // Saving the open file changes nothing, so publishes nothing; deleting
+    // the config restores `dynName`.
+    changed(&mut s, "main.q", 2);
+    std::fs::remove_file(ws.0.join(".q-ls.json")).unwrap();
+    changed(&mut s, ".q-ls.json", 3);
+    assert_eq!(next(&mut s), unresolved(&["dynName", "helper"]));
+
+    // A new file on disk resolves `helper` in the open document at once.
+    ws.write("lib.q", "helper:{x}");
+    changed(&mut s, "lib.q", 1);
+    assert_eq!(next(&mut s), unresolved(&["dynName"]));
+}

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -140,15 +140,26 @@ impl QLanguageServer {
         }
     }
 
+    /// Load `root`'s `.q-ls.json` into its config and log the status;
+    /// whether `root` is (still) a root.
+    async fn load_config(&self, root: &Path) -> bool {
+        let (config, status) = Config::load(root);
+        {
+            let mut st = self.state.write().await;
+            let Some(r) = st.roots.get_mut(root) else {
+                return false;
+            };
+            r.config = config;
+        }
+        self.client.log_message(MessageType::INFO, status).await;
+        true
+    }
+
     /// Load `.q-ls.json` from `root` and index its `.q` files in the
     /// background, then re-publish diagnostics for open documents. A scan
     /// that finishes after its root was removed is dropped.
     async fn index_workspace(&self, root: PathBuf) {
-        let (cfg, status) = Config::load(&root);
-        if let Some(r) = self.state.write().await.roots.get_mut(&root) {
-            r.config = cfg;
-        }
-        self.client.log_message(MessageType::INFO, status).await;
+        self.load_config(&root).await;
         let msg = format!("q-ls: indexing workspace at {}", root.display());
         self.client.log_message(MessageType::INFO, msg).await;
 
@@ -259,13 +270,15 @@ impl LanguageServer for QLanguageServer {
             .await;
 
         let watchers = DidChangeWatchedFilesRegistrationOptions {
-            watchers: vec![FileSystemWatcher {
-                glob_pattern: GlobPattern::String("**/*.q".to_string()),
-                kind: None,
-            }],
+            watchers: ["**/*.q", "**/.q-ls.json"]
+                .map(|glob| FileSystemWatcher {
+                    glob_pattern: GlobPattern::String(glob.to_string()),
+                    kind: None,
+                })
+                .into(),
         };
         let registration = Registration {
-            id: "watch-q-files".to_string(),
+            id: "watch-files".to_string(),
             method: "workspace/didChangeWatchedFiles".to_string(),
             register_options: serde_json::to_value(watchers).ok(),
         };
@@ -368,21 +381,46 @@ impl LanguageServer for QLanguageServer {
         }
     }
 
+    /// Disk changes: a root's `.q-ls.json` reloads that root's config; a
+    /// `.q` file under a root (and not open) is re-read or dropped. If
+    /// anything changed, open documents' diagnostics are re-published.
     async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
-        let mut st = self.state.write().await;
+        // An atomic save reports a file twice (deleted, created): each
+        // config loads once.
+        let mut configs = BTreeSet::new();
+        let mut files = Vec::new();
         for FileEvent { uri, typ } in params.changes {
-            if st.open.contains(&uri) || !st.rooted(&uri) {
-                continue;
-            }
-            if typ == FileChangeType::DELETED {
-                st.index.remove(&uri);
-            } else if let Some(text) = uri
-                .to_file_path()
-                .and_then(|p| std::fs::read_to_string(p).ok())
-            {
-                st.index.insert(uri, Document::new(text, 0));
+            match file_path(&uri) {
+                Some(path) if path.ends_with(".q-ls.json") => {
+                    configs.extend(path.parent().map(Path::to_path_buf));
+                }
+                Some(path) => files.push((uri, path, typ)),
+                None => {}
             }
         }
+        let mut changed = false;
+        for root in &configs {
+            changed |= self.load_config(root).await;
+        }
+        let batch = {
+            let mut st = self.state.write().await;
+            for (uri, path, typ) in files {
+                if st.open.contains(&uri) || !st.rooted(&uri) {
+                    continue;
+                }
+                if typ == FileChangeType::DELETED {
+                    changed |= st.index.remove(&uri).is_some();
+                } else if let Ok(text) = std::fs::read_to_string(path) {
+                    st.index.insert(uri, Document::new(text, 0));
+                    changed = true;
+                }
+            }
+            if !changed {
+                return;
+            }
+            st.publish_open()
+        };
+        Self::publish(&self.client, batch).await;
     }
 
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
