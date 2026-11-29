@@ -112,6 +112,8 @@ impl CompletedMarker {
 /// - outside one, a column-0 `\` line ends the script;
 /// - a `/` at line start or after whitespace comments to end of line;
 /// - `k)` / `p)` at line start make the rest of the line a `DslLine`;
+/// - a `\` straight after a token is the scan adverb (`x+\y`): only one at
+///   line start or after whitespace can begin a system command;
 /// - a `-` is a number's sign unless it follows a noun.
 fn lex(source: &str) -> Vec<LexedToken> {
     let mut tokens = Vec::new();
@@ -134,6 +136,13 @@ fn lex(source: &str) -> Vec<LexedToken> {
             Some((SyntaxKind::LineComment, line.len()))
         } else if line_start && (rest.starts_with("k)") || rest.starts_with("p)")) {
             Some((SyntaxKind::DslLine, line.len()))
+        } else if !line_start
+            && start == pos
+            && rest
+                .strip_prefix('\\')
+                .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_alphabetic()))
+        {
+            Some((SyntaxKind::Backslash, 1))
         } else {
             None
         };
