@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -11,21 +11,87 @@ use crate::config::Config;
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 
+/// An indexed root: a workspace folder's git root (or the folder, outside
+/// git), with its `.q-ls.json`.
+#[derive(Default)]
+struct Root {
+    config: Config,
+    /// The client's workspace folders in this root; empty for a root found
+    /// from an opened file, which stays until the server exits.
+    folders: HashSet<PathBuf>,
+}
+
 #[derive(Default)]
 struct State {
     /// Every known document. Open documents hold the editor's text and are
     /// never overwritten from disk while open.
     index: WorkspaceIndex,
     open: HashSet<Uri>,
-    root: Option<PathBuf>,
-    config: Config,
+    roots: BTreeMap<PathBuf, Root>,
 }
 
 impl State {
+    /// The innermost root containing `path`: of the roots that are its
+    /// prefixes, the greatest.
+    fn root_of(&self, path: &Path) -> Option<(&PathBuf, &Root)> {
+        self.roots.iter().rev().find(|(r, _)| path.starts_with(r))
+    }
+
+    /// Record `folder` (if any) under `root`; whether the root is new.
+    fn add_root(&mut self, root: PathBuf, folder: Option<PathBuf>) -> bool {
+        let new = !self.roots.contains_key(&root);
+        self.roots.entry(root).or_default().folders.extend(folder);
+        new
+    }
+
+    /// Forget the workspace folder `folder`. Once its root has no folders
+    /// left, drop the root and its files, except open ones and ones under
+    /// another root.
+    fn remove_folder(&mut self, folder: &Path) {
+        let Some(root) = self
+            .roots
+            .iter_mut()
+            .find_map(|(r, root)| root.folders.remove(folder).then(|| r.clone()))
+        else {
+            return;
+        };
+        if !self.roots[&root].folders.is_empty() {
+            return;
+        }
+        self.roots.remove(&root);
+        let gone: Vec<Uri> = self
+            .index
+            .files()
+            .map(|(uri, _)| uri)
+            .filter(|uri| !self.open.contains(*uri))
+            .filter(|uri| {
+                uri.to_file_path()
+                    .is_some_and(|p| p.starts_with(&root) && self.root_of(&p).is_none())
+            })
+            .cloned()
+            .collect();
+        for uri in gone {
+            self.index.remove(&uri);
+        }
+    }
+
+    /// Diagnostics for `uri`, with the config of the root containing it.
     fn diagnostics(&self, uri: &Uri) -> Option<(Uri, Vec<Diagnostic>, i32)> {
         let doc = self.index.get(uri)?;
-        let diags = crate::diagnostics::compute_diagnostics(doc, &self.index, &self.config);
+        let default = Config::default();
+        let config = uri
+            .to_file_path()
+            .and_then(|p| self.root_of(&p))
+            .map_or(&default, |(_, root)| &root.config);
+        let diags = crate::diagnostics::compute_diagnostics(doc, &self.index, config);
         Some((uri.clone(), diags, doc.version()))
+    }
+
+    fn publish_open(&self) -> Vec<(Uri, Vec<Diagnostic>, i32)> {
+        self.open
+            .iter()
+            .filter_map(|u| self.diagnostics(u))
+            .collect()
     }
 }
 
@@ -64,11 +130,23 @@ impl QLanguageServer {
         Ok(st.index.get(uri).and_then(|doc| f(doc, &st.index)))
     }
 
+    /// Track `folder` (or, for `None`, an opened file) under `root`, and
+    /// index the root if it is new.
+    async fn add_root(&self, root: PathBuf, folder: Option<PathBuf>) {
+        let new = self.state.write().await.add_root(root.clone(), folder);
+        if new {
+            self.index_workspace(root).await;
+        }
+    }
+
     /// Load `.q-ls.json` from `root` and index its `.q` files in the
-    /// background, then re-publish diagnostics for open documents.
+    /// background, then re-publish diagnostics for open documents. A scan
+    /// that finishes after its root was removed is dropped.
     async fn index_workspace(&self, root: PathBuf) {
         let (cfg, status) = Config::load(&root);
-        self.state.write().await.config = cfg;
+        if let Some(r) = self.state.write().await.roots.get_mut(&root) {
+            r.config = cfg;
+        }
         self.client.log_message(MessageType::INFO, status).await;
         let msg = format!("q-ls: indexing workspace at {}", root.display());
         self.client.log_message(MessageType::INFO, msg).await;
@@ -76,7 +154,8 @@ impl QLanguageServer {
         let state = Arc::clone(&self.state);
         let client = self.client.clone();
         tokio::spawn(async move {
-            let scan = tokio::task::spawn_blocking(move || collect_q_files(&root));
+            let dir = root.clone();
+            let scan = tokio::task::spawn_blocking(move || collect_q_files(&dir));
             let files = match scan.await {
                 Ok(files) => files,
                 Err(e) => {
@@ -86,14 +165,17 @@ impl QLanguageServer {
                 }
             };
             let n = files.len();
-            let batch: Vec<_> = {
+            let batch = {
                 let mut st = state.write().await;
+                if !st.roots.contains_key(&root) {
+                    return;
+                }
                 for (uri, doc) in files {
                     if !st.open.contains(&uri) {
                         st.index.insert(uri, doc);
                     }
                 }
-                st.open.iter().filter_map(|u| st.diagnostics(u)).collect()
+                st.publish_open()
             };
             let msg = format!("q-ls: indexed {n} .q files");
             client.log_message(MessageType::INFO, msg).await;
@@ -104,17 +186,19 @@ impl QLanguageServer {
 
 impl LanguageServer for QLanguageServer {
     async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
+        // Every workspace folder, else the deprecated `rootUri`. Each is
+        // indexed from its git root, so a client that sends a sub-folder (or
+        // Neovim sending the file's parent dir) still gets the full repo.
         #[allow(deprecated)]
-        let client_root = params
-            .workspace_folders
-            .as_ref()
-            .and_then(|folders| folders.first())
-            .map(|f| &f.uri)
-            .or(params.root_uri.as_ref())
-            .and_then(|u| u.to_file_path().map(std::borrow::Cow::into_owned));
-        // Upgrade to the nearest .git root so a client that sends a sub-folder
-        // (or Neovim sending the file's parent dir) still gets the full repo.
-        self.state.write().await.root = client_root.map(|p| find_git_root(&p).unwrap_or(p));
+        let folders: Vec<Uri> = match params.workspace_folders {
+            Some(folders) if !folders.is_empty() => folders.into_iter().map(|f| f.uri).collect(),
+            _ => params.root_uri.into_iter().collect(),
+        };
+        let mut st = self.state.write().await;
+        for folder in folders.iter().filter_map(file_path) {
+            st.add_root(root_for(&folder), Some(folder));
+        }
+        drop(st);
 
         let (token_types, token_modifiers) = crate::semantic::legend();
         Ok(InitializeResult {
@@ -150,8 +234,13 @@ impl LanguageServer for QLanguageServer {
                         },
                     ),
                 ),
-                // No `workspace` capability: only the first workspace folder
-                // is used, and folder changes are not handled.
+                workspace: Some(WorkspaceServerCapabilities {
+                    workspace_folders: Some(WorkspaceFoldersServerCapabilities {
+                        supported: Some(true),
+                        change_notifications: Some(OneOf::Left(true)),
+                    }),
+                    file_operations: None,
+                }),
                 ..Default::default()
             },
             server_info: Some(ServerInfo {
@@ -183,10 +272,11 @@ impl LanguageServer for QLanguageServer {
 
         // With no root from the client, did_open detects it from the first
         // opened file instead.
-        let root = self.state.read().await.root.clone();
-        if let Some(root) = root {
-            self.index_workspace(root).await;
-        } else {
+        let roots: Vec<PathBuf> = self.state.read().await.roots.keys().cloned().collect();
+        for root in &roots {
+            self.index_workspace(root.clone()).await;
+        }
+        if roots.is_empty() {
             self.client
                 .log_message(
                     MessageType::INFO,
@@ -204,29 +294,21 @@ impl LanguageServer for QLanguageServer {
         let doc = params.text_document;
         let uri = doc.uri;
 
-        // Fallback root: walk up from the opened file to its .git.
-        let needs_root = self.state.read().await.root.is_none();
-        if needs_root && let Some(path) = uri.to_file_path() {
+        // A file outside every root adds its git root.
+        let path = file_path(&uri);
+        let outside = match &path {
+            Some(p) => self.state.read().await.root_of(p).is_none(),
+            None => false,
+        };
+        if let Some(path) = path.filter(|_| outside) {
             if let Some(git_root) = find_git_root(&path) {
-                // Claim atomically so concurrent opens don't double-index.
-                let claimed = {
-                    let mut st = self.state.write().await;
-                    let free = st.root.is_none();
-                    if free {
-                        st.root = Some(git_root.clone());
-                    }
-                    free
-                };
-                if claimed {
-                    self.index_workspace(git_root).await;
-                }
+                self.add_root(git_root, None).await;
             } else {
-                self.client
-                    .log_message(
-                        MessageType::WARNING,
-                        "q-ls: no .git root found — cross-file features unavailable",
-                    )
-                    .await;
+                let msg = format!(
+                    "q-ls: no .git root found for {} — only open files resolve across files",
+                    path.display()
+                );
+                self.client.log_message(MessageType::WARNING, msg).await;
             }
         }
 
@@ -260,6 +342,21 @@ impl LanguageServer for QLanguageServer {
             .await
             .open
             .remove(&params.text_document.uri);
+    }
+
+    async fn did_change_workspace_folders(&self, params: DidChangeWorkspaceFoldersParams) {
+        let event = params.event;
+        for folder in event.added.iter().filter_map(|f| file_path(&f.uri)) {
+            self.add_root(root_for(&folder), Some(folder)).await;
+        }
+        let batch = {
+            let mut st = self.state.write().await;
+            for folder in event.removed.iter().filter_map(|f| file_path(&f.uri)) {
+                st.remove_folder(&folder);
+            }
+            st.publish_open()
+        };
+        Self::publish(&self.client, batch).await;
     }
 
     async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
@@ -365,6 +462,16 @@ impl LanguageServer for QLanguageServer {
 }
 
 /// Walk up from `path` to the nearest directory containing `.git`.
+fn file_path(uri: &Uri) -> Option<PathBuf> {
+    uri.to_file_path().map(std::borrow::Cow::into_owned)
+}
+
+/// The root indexed for workspace folder `folder`: its git root, else
+/// itself.
+fn root_for(folder: &Path) -> PathBuf {
+    find_git_root(folder).unwrap_or_else(|| folder.to_path_buf())
+}
+
 fn find_git_root(path: &Path) -> Option<PathBuf> {
     let start = if path.is_file() { path.parent()? } else { path };
     start
