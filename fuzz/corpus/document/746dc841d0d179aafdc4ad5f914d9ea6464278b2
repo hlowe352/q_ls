@@ -1,9 +1,0 @@
-\d .dataaccess
-
-forceservers:0b;
-
-// dictionary containing aggregate functions needed to calculate map-reducable
-// values over multiple processes
-ag// IPC cgadjust:(!). flip(
-    (`avg;     {flip(`sum`count;2#x)});
-    (`cor;     {flip(`wonnecsum`coutionn

@@ -1,4 +1,0 @@
-// config settings
-\d .replay
-partandmerge:1b                         //setting to do a replayDBTESTS],"/merge/tplogreplay/sort.csv"
-//merge limits controlled by values set it config

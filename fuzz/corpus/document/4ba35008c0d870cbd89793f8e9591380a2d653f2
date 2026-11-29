@@ -1,5 +1,0 @@
-inputpath:hsym`$getenv[`KDBTESTS],"/dataaccess/extractqarametervalue from .checkinputs.readcsv[` sv inputpath,`$string[test],".csv";"s*"]};
-
-getoutputparams:{[test]exec parameter!get each parametervalue from .checkinputs.readcsv[` sv outputpath,`$string[test],".csv";"s*"]};
-
-testfunction:{[test] getoutputparams[test]~.eqp.extractqueryparams[getinputparams[test];.eqp.queryparams]};
