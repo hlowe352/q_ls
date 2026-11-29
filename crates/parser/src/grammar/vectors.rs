@@ -177,7 +177,7 @@ fn clock(text: &str) -> Item {
 pub(super) fn misfits(items: &[Item]) -> (Ty, Vec<usize>) {
     // Untyped nulls decide nothing: the last other item decides.
     let Some(d) = items.iter().rposition(|i| i.form != Form::Null) else {
-        return (items[0].ty, Vec::new());
+        return (widen(items, Ty::Long), Vec::new());
     };
     let decider = items[d];
     let last = d + 1 == items.len();
@@ -231,5 +231,87 @@ fn fits(ty: Ty, item: Item) -> bool {
             Ty::Minute | Ty::Second => item.ty.is_clock() || item.ty == Long,
             Ty::Time => item.ty.is_clock() || matches!(item.ty, Long | Float),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Ty, item, misfits};
+    use crate::SyntaxKind;
+
+    /// `(vector, its type in q 4.1, or None where q signals)`: a case for each
+    /// branch of the rule, so it is tested without q (the q oracle covers
+    /// thousands more).
+    #[rustfmt::skip]
+    const CASES: &[(&str, Option<Ty>)] = &[
+        ("1 2j", Some(Ty::Long)),
+        ("1j 2", None),
+        ("1 2i", Some(Ty::Int)),
+        ("1 2h", Some(Ty::Short)),
+        ("1 2e", Some(Ty::Real)),
+        ("1 2.5", Some(Ty::Float)),
+        ("0n 1", Some(Ty::Float)),
+        ("1e5 2.5", Some(Ty::Float)),
+        ("1e5 2e", Some(Ty::Real)),
+        ("1e5 0D", None),
+        ("2020.01.02 2020.01m", Some(Ty::Month)),
+        ("2020.01.13 2020.01m", None),
+        ("2020.01.02 2020.01.02D12:00", Some(Ty::Timestamp)),
+        ("2020.01.02D12:00 2020.01.02", Some(Ty::Date)),
+        ("0D 5n", Some(Ty::Timespan)),
+        ("0D10:23 2020.01.02", None),
+        ("2020.01.02T12 2020.01m", Some(Ty::Month)),
+        ("2020.01.02T12 0D", None),
+        ("2001.12.25T12:44 2020.01.02", Some(Ty::Date)),
+        ("0Nz 1", None),
+        ("1 12:00", Some(Ty::Minute)),
+        ("1.5 12:00", None),
+        ("1.5 12:44:53.991", Some(Ty::Time)),
+        ("12:00 12:44:53", Some(Ty::Second)),
+        ("12:44:53 12:00", Some(Ty::Second)),
+        ("2020.01.02D12:00 12:00", Some(Ty::Timespan)),
+        ("2001.12.25T12:44 12:44:53", Some(Ty::Timespan)),
+        ("2020.01.02D 12:00", None),
+        ("12:30u 12:00", Some(Ty::Minute)),
+        ("12:30u 12:44:53", None),
+        ("12:44:53t 12:00", Some(Ty::Second)),
+        ("12:44:53v 12:00", Some(Ty::Second)),
+        ("12:44:53t 12:44:53.991", None),
+        ("12:44:53t 0N", Some(Ty::Second)),
+        ("12: 2020.01.02D12:00", Some(Ty::Timestamp)),
+        ("12:30: 12:00", Some(Ty::Minute)),
+        ("12:30: 12:44:53", None),
+        ("12:30:45: 12:44:53.991", Some(Ty::Time)),
+        ("12:30:45: 2020.01.02D12:00", None),
+        ("12:30:45v: 12:00", Some(Ty::Time)),
+        ("5p 0N", None),
+        ("0N 0N", Some(Ty::Long)),
+        ("0N 0n", Some(Ty::Float)),
+        ("0W 2020.01.02", Some(Ty::Date)),
+        ("-0W 2020.01.02", Some(Ty::Date)),
+        ("0W 0Ng", None),
+        ("0N 0Ng", Some(Ty::Guid)),
+        ("1 0Ng", None),
+        ("5u 12:00", None),
+    ];
+
+    #[test]
+    fn vector_types_match_q() {
+        for &(src, want) in CASES {
+            let vector = crate::parse(src)
+                .syntax()
+                .descendants()
+                .find(|n| n.kind() == SyntaxKind::VectorExpr);
+            let items: Vec<_> = vector
+                .expect(src)
+                .descendants_with_tokens()
+                .filter_map(rowan::NodeOrToken::into_token)
+                .filter(|t| !t.kind().is_trivia())
+                .map(|t| item(t.kind(), t.text()))
+                .collect();
+            let (ty, bad) = misfits(&items);
+            let got = bad.is_empty().then_some(ty);
+            assert_eq!(got, want, "{src}");
+        }
     }
 }
