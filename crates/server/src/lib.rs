@@ -21,6 +21,25 @@ mod workspace_index;
 
 pub use backend::QLanguageServer;
 
+/// Index `sources` as one workspace and compute every document's
+/// diagnostics, for the benchmarks (`benches/features.rs`); returns how many.
+#[doc(hidden)]
+#[must_use]
+pub fn diagnose_workspace(sources: &[String]) -> usize {
+    let mut workspace = workspace_index::WorkspaceIndex::default();
+    let uris: Vec<tower_lsp_server::ls_types::Uri> = (0..sources.len())
+        .map(|i| format!("file:///{i}.q").parse().unwrap())
+        .collect();
+    for (uri, text) in uris.iter().zip(sources) {
+        workspace.insert(uri.clone(), document::Document::new(text.clone(), 0));
+    }
+    let config = config::Config::default();
+    uris.iter()
+        .filter_map(|uri| workspace.get(uri))
+        .map(|doc| diagnostics::compute_diagnostics(doc, &workspace, &config).len())
+        .sum()
+}
+
 /// Run every editor feature over `text` at every token, for the fuzzer
 /// (`fuzz/fuzz_targets/document.rs`) to look for panics. `text` is opened,
 /// then changed by `edits` in one `didChange`, each `([start line, start
