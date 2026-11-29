@@ -3,9 +3,9 @@
 //! LSP Position uses UTF-16 code units for `character`. We keep the source as
 //! UTF-8, so column conversion walks chars within the relevant line.
 //!
-//! Line endings: `\n` and `\r\n` both terminate a line. The `\r` in `\r\n`
-//! belongs to the previous line for column counting; only the `\n` advances
-//! the line index.
+//! Line endings: `\n`, `\r\n` and a lone `\r` each end a line, as the LSP
+//! spec says, so positions agree with editors such as VS Code. (q itself
+//! treats a lone `\r` as text; the parser keeps that view.)
 
 use tower_lsp_server::ls_types::Position;
 
@@ -21,8 +21,9 @@ impl LineIndex {
     pub fn new(text: &str) -> Self {
         let mut starts = Vec::with_capacity(text.len() / 40 + 1);
         starts.push(0);
-        for (i, b) in text.bytes().enumerate() {
-            if b == b'\n' {
+        let bytes = text.as_bytes();
+        for (i, &b) in bytes.iter().enumerate() {
+            if b == b'\n' || (b == b'\r' && bytes.get(i + 1) != Some(&b'\n')) {
                 starts.push((i + 1) as u32);
             }
         }
@@ -44,11 +45,10 @@ impl LineIndex {
             .starts
             .get(line + 1)
             .map_or(self.len as usize, |&n| n as usize);
-        // Trim the line terminator, `\n` or `\r\n`; a lone `\r` is text.
-        let mut line_text = &text[line_start..line_end];
-        if let Some(line) = line_text.strip_suffix('\n') {
-            line_text = line.strip_suffix('\r').unwrap_or(line);
-        }
+        // Trim the line terminator: `\n`, `\r\n` or `\r`.
+        let line_text = &text[line_start..line_end];
+        let line_text = line_text.strip_suffix('\n').unwrap_or(line_text);
+        let line_text = line_text.strip_suffix('\r').unwrap_or(line_text);
 
         let target = pos.character as usize;
         let mut utf16 = 0usize;
@@ -84,8 +84,7 @@ mod tests {
 
     #[test]
     fn ascii_round_trip() {
-        // A lone `\r` is an ordinary character, also at end of file.
-        for text in ["abc\ndef\nghi", "a\r", "a\rb"] {
+        for text in ["abc\ndef\nghi", "a\r", "a\rb", "a\r\rb\r"] {
             let li = LineIndex::new(text);
             for off in 0..=text.len() {
                 let pos = li.position(text, off);
@@ -128,6 +127,17 @@ mod tests {
         // Start of line 1 is byte 5 (after \r\n).
         assert_eq!(li.offset(text, Position::new(1, 0)), 5);
         assert_eq!(li.position(text, 5), Position::new(1, 0));
+    }
+
+    #[test]
+    fn lone_cr_ends_a_line() {
+        let text = "ab\rcd\r\r\ne";
+        let li = LineIndex::new(text);
+        assert_eq!(li.position(text, 3), Position::new(1, 0));
+        assert_eq!(li.offset(text, Position::new(1, 0)), 3);
+        // Line 2 is empty: `\r\n` ends it.
+        assert_eq!(li.offset(text, Position::new(2, 9)), 6);
+        assert_eq!(li.position(text, 8), Position::new(3, 0));
     }
 
     #[test]

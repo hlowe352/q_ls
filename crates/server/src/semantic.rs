@@ -65,17 +65,10 @@ pub fn semantic_tokens(doc: &Document) -> Vec<SemanticToken> {
         let off: usize = tok.text_range().start().into();
         let text = tok.text();
         let mut line_off = off;
-        for line in text.split_inclusive('\n') {
-            // Trim the trailing `\n` (and `\r`) so we don't include them in
-            // the token length — they belong between lines.
-            let mut visible_len = line.len();
-            if visible_len > 0 && line.as_bytes()[visible_len - 1] == b'\n' {
-                visible_len -= 1;
-            }
-            if visible_len > 0 && line.as_bytes()[visible_len - 1] == b'\r' {
-                visible_len -= 1;
-            }
-            let visible = &line[..visible_len];
+        // Lines end as in `LineIndex`: at `\n`, `\r\n` or a lone `\r`. The
+        // line ends belong between lines, not to the token.
+        for line in text.split_inclusive(['\n', '\r']) {
+            let visible = line.trim_end_matches(['\r', '\n']);
 
             #[allow(clippy::cast_possible_truncation)]
             let length: u32 = visible.chars().map(|c| c.len_utf16() as u32).sum();
@@ -192,25 +185,7 @@ mod tests {
     fn multi_line_comment_block_split_per_line() {
         // q block comment: `/` opens, `\` closes, body lines in between.
         let src = "/\nblock\nstuff\n\\\na:1";
-        let doc = Document::new(src.to_string(), 0);
-        let toks = semantic_tokens(&doc);
-
-        // Reconstruct absolute (line, start_col, length) for each comment
-        // token from the delta encoding so we can spec-check each one.
-        let mut line: u32 = 0;
-        let mut col: u32 = 0;
-        let mut comment_spans: Vec<(u32, u32, u32)> = Vec::new();
-        for t in &toks {
-            line += t.delta_line;
-            col = if t.delta_line == 0 {
-                col + t.delta_start
-            } else {
-                t.delta_start
-            };
-            if t.token_type == TYPE_COMMENT {
-                comment_spans.push((line, col, t.length));
-            }
-        }
+        let comment_spans = spans(src, TYPE_COMMENT);
         // 4 visible lines: "/", "block", "stuff", "\\".
         assert_eq!(comment_spans.len(), 4, "got: {comment_spans:?}");
         // LSP forbids tokens that cross a newline — every token's end-col
@@ -225,6 +200,31 @@ mod tests {
                 "token at line {ln} col {start} len {length} runs past line end ({line_utf16})"
             );
         }
+    }
+
+    /// The absolute `(line, start, length)` of each token of type `ty`,
+    /// decoded from the delta encoding.
+    fn spans(src: &str, ty: u32) -> Vec<(u32, u32, u32)> {
+        let (mut line, mut col, mut out) = (0, 0, Vec::new());
+        for t in semantic_tokens(&Document::new(src.to_string(), 0)) {
+            line += t.delta_line;
+            col = if t.delta_line == 0 {
+                col + t.delta_start
+            } else {
+                t.delta_start
+            };
+            if t.token_type == ty {
+                out.push((line, col, t.length));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_lone_cr_splits_a_token() {
+        // LSP lines end at a lone `\r` too, though q reads it as text.
+        assert_eq!(spans("x:\"a\rb\"", TYPE_STRING), [(0, 2, 2), (1, 0, 2)]);
+        assert_eq!(spans("x:\"a\r\nb\"", TYPE_STRING), [(0, 2, 2), (1, 0, 2)]);
     }
 
     #[test]
