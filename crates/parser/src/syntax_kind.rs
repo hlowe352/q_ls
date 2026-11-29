@@ -12,11 +12,12 @@ macro_rules! syntax_kinds {
             /// the parser re-injects to keep the CST lossless.
             Whitespace,
             $($(#[$doc])* $node,)*
-            #[doc(hidden)]
-            __LAST,
         }
 
         impl SyntaxKind {
+            /// Every kind, in declaration order, so `ALL[k as usize] == k`.
+            const ALL: &[Self] = &[$(Self::$tok,)* Self::Whitespace, $(Self::$node,)*];
+
             /// Map a lexer token to the corresponding [`SyntaxKind`].
             #[must_use]
             pub fn from_token(token: q_lexer::Token) -> Self {
@@ -150,13 +151,7 @@ impl rowan::Language for QLang {
     type Kind = SyntaxKind;
 
     fn kind_from_raw(raw: rowan::SyntaxKind) -> SyntaxKind {
-        assert!(
-            raw.0 < SyntaxKind::__LAST as u16,
-            "raw SyntaxKind value out of bounds"
-        );
-        // SAFETY: `SyntaxKind` is `repr(u16)` with contiguous discriminants
-        // below `__LAST`, which we just checked.
-        unsafe { std::mem::transmute::<u16, SyntaxKind>(raw.0) }
+        SyntaxKind::ALL[usize::from(raw.0)]
     }
 
     fn kind_to_raw(kind: SyntaxKind) -> rowan::SyntaxKind {
@@ -170,3 +165,16 @@ pub type SyntaxNode = rowan::SyntaxNode<QLang>;
 pub type SyntaxToken = rowan::SyntaxToken<QLang>;
 /// A lossless syntax element (either a node or a token) parameterised over the q language.
 pub type SyntaxElement = rowan::SyntaxElement<QLang>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rowan::Language;
+
+    #[test]
+    fn raw_round_trip() {
+        for &kind in SyntaxKind::ALL {
+            assert_eq!(QLang::kind_from_raw(QLang::kind_to_raw(kind)), kind);
+        }
+    }
+}
