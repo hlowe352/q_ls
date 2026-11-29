@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -385,28 +385,34 @@ impl LanguageServer for QLanguageServer {
     /// `.q` file under a root (and not open) is re-read or dropped. If
     /// anything changed, open documents' diagnostics are re-published.
     async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
-        let is_config =
-            |e: &FileEvent| file_path(&e.uri).is_some_and(|p| p.ends_with(".q-ls.json"));
-        let (configs, files): (Vec<_>, Vec<_>) = params.changes.into_iter().partition(is_config);
-        let mut changed = false;
-        for event in configs {
-            if let Some(root) = file_path(&event.uri).as_deref().and_then(Path::parent) {
-                changed |= self.load_config(root).await;
+        // An atomic save reports a file twice (deleted, created): each
+        // config loads once.
+        let mut configs = BTreeSet::new();
+        let mut files = Vec::new();
+        for FileEvent { uri, typ } in params.changes {
+            match file_path(&uri) {
+                Some(path) if path.ends_with(".q-ls.json") => {
+                    configs.extend(path.parent().map(Path::to_path_buf));
+                }
+                Some(path) => files.push((uri, path, typ)),
+                None => {}
             }
+        }
+        let mut changed = false;
+        for root in &configs {
+            changed |= self.load_config(root).await;
         }
         let batch = {
             let mut st = self.state.write().await;
-            for FileEvent { uri, typ } in files {
+            for (uri, path, typ) in files {
                 if st.open.contains(&uri) || !st.rooted(&uri) {
                     continue;
                 }
-                changed = true;
                 if typ == FileChangeType::DELETED {
-                    st.index.remove(&uri);
-                } else if let Some(text) =
-                    file_path(&uri).and_then(|p| std::fs::read_to_string(p).ok())
-                {
+                    changed |= st.index.remove(&uri).is_some();
+                } else if let Ok(text) = std::fs::read_to_string(path) {
                     st.index.insert(uri, Document::new(text, 0));
+                    changed = true;
                 }
             }
             if !changed {
