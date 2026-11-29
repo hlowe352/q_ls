@@ -276,7 +276,13 @@ impl Parser {
     /// Text of the current (non-trivia) token.
     #[must_use]
     pub fn current_text(&self) -> Option<&str> {
-        self.non_trivia_idx(0).map(|i| self.tokens[i].text.as_str())
+        self.nth_text(0)
+    }
+
+    /// Text of the `n`th non-trivia token from the current one.
+    #[must_use]
+    pub fn nth_text(&self, n: usize) -> Option<&str> {
+        self.non_trivia_idx(n).map(|i| self.tokens[i].text.as_str())
     }
 
     #[must_use]

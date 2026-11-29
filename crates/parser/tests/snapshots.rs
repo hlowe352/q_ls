@@ -283,6 +283,8 @@ const SHAPES: &[(&str, &[&str], &[&str])] = &[
     ("([a:1;b:2])", &["DictExpr"], &["TableExpr", "TableKeys"]),
     ("([k:1 2] v:3 4)", &["TableExpr", "TableKeys"], &["DictExpr"]),
     ("([]a:1 2)", &["TableExpr"], &["DictExpr", "TableKeys"]),
+    // An item ending in `:` only starts a vector, so `1` is not a vector.
+    ("1 12:", &["ApplyExpr"], &["VectorExpr"]),
     // A verb-valued argument or right operand composes (checked against q).
     ("g f+", &["Composition", "InfixProjection"], &["ApplyExpr"]),
     ("x+y+", &["Composition", "InfixProjection"], &["BinExpr"]),

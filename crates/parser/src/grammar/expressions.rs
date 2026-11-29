@@ -145,10 +145,7 @@ fn atom(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
         // qSQL keywords in expression position: select/exec/update/delete
         Ident if super::qsql::at_qsql_keyword(p) => return noun(super::qsql::parse_qsql(p)),
         // Adjacent scalar literals on one line form a vector (`1 2 3`).
-        k if is_scalar_literal(k)
-            && p.nth(1).is_some_and(is_scalar_literal)
-            && !p.has_newline_after_current() =>
-        {
+        k if is_scalar_literal(k) && joins_vector(p, 1) && !p.has_newline_after_current() => {
             return noun(parse_vector(p));
         }
         _ => {}
@@ -207,15 +204,22 @@ fn atom(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
     Some((m.complete(p, node), verb))
 }
 
-/// `1 2 3`: run of same-line scalar literals. Leading trivia is emitted
-/// before opening the node so its range starts at the first literal. As in
-/// q, only the last item may carry a type letter (`1 2j`, not `1j 2`), and
-/// a number cannot follow a time (`12:00 1`).
+/// Can the `n`th token continue a vector? A scalar literal, unless it ends
+/// in `:` (`12:`, `0D12:`): as in q, such an item only starts one, so
+/// `1 12:` applies `1` to `12:`.
+fn joins_vector(p: &Parser, n: usize) -> bool {
+    p.nth(n).is_some_and(is_scalar_literal) && !p.nth_text(n).is_some_and(|t| t.ends_with(':'))
+}
+
+/// `1 2 3`: a scalar literal and the same-line items that [join](joins_vector)
+/// it. Leading trivia is emitted before opening the node so its range starts
+/// at the first literal. As in q, only the last item may carry a type letter
+/// (`1 2j`, not `1j 2`), and a number cannot follow a time (`12:00 1`).
 fn parse_vector(p: &mut Parser) -> CompletedMarker {
     p.eat_trivia();
     let m = p.start();
     let (mut suffixed, mut seen_time) = (None, false);
-    while p.current().is_some_and(is_scalar_literal) && !p.has_preceding_newline() {
+    loop {
         if let Some(i) = suffixed.take() {
             p.error_since("only a vector's last item may have a type letter", i);
         }
@@ -234,6 +238,9 @@ fn parse_vector(p: &mut Parser) -> CompletedMarker {
         }
         seen_time |= !number;
         suffixed = typed.then_some(i);
+        if !joins_vector(p, 0) || p.has_preceding_newline() {
+            break;
+        }
     }
     m.complete(p, VectorExpr)
 }
