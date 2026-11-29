@@ -6,3 +6,6 @@ license.workspace = true
 
 [dependencies]
 logos = { workspace = true }
+
+[lints]
+workspace = true

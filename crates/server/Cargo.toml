@@ -16,3 +16,6 @@ ignore = { workspace = true }
 
 [dev-dependencies]
 q-test-support = { path = "../test-support" }
+
+[lints]
+workspace = true
