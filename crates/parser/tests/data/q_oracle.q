@@ -265,6 +265,32 @@ f\x
 +\x
 x \y
 "s"\x
+/ q reserves builtin names: assigning one is `'assign`; a select names one `x`
+count:1
+sums:0+\x
+f:{sum:x}
+count::1
+count,:1
+count+:1
+if:1
+from:1
+by:1
+.q.count:1
+x.count:1
+Count:1
+count1:1
+count[1]:2
+(count;a):1 2
+{[count] count}
+`count set 1
+count:
+(count):1
+select and[a] by and from t
+select count by x from t
+select avg by a from t
+select if by if from t
+select x.count by count from t
+/ A `\` outside column 0 is the scan adverb, whatever precedes it
 x+ \y
 x+	\y
 x+\\y

@@ -47,8 +47,8 @@ vim.lsp.enable('q_ls')
 Each workspace folder is indexed from the git root containing it, as is an
 opened file outside them all; names resolve across every root, so code split
 over several repos works together. `.gitignore` / `.ignore` apply, and hidden
-directories are skipped. An optional `.q-ls.json` in a root, read when the
-root is added, lists names defined only at run time, so they don't warn as
+directories are skipped. An optional `.q-ls.json` in a root (reloaded when it
+changes) lists names defined only at run time, so they don't warn as
 unresolved in that root's files:
 
 ```json

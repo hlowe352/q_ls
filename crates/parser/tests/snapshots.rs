@@ -181,7 +181,7 @@ fn diagnostics() {
             .collect();
         assert_eq!(spans, [*verb], "{src:?}: {:?}", p.errors);
     }
-    for (src, item) in BAD_VECTORS {
+    for (src, item) in BAD_VECTORS.iter().chain(BUILTIN_ASSIGNS) {
         let p = parse(src);
         let spans: Vec<_> = p
             .errors
@@ -260,6 +260,13 @@ const BAD_VECTORS: &[(&str, &str)] = &[
     ("1j 2", "1j"), ("0Ni 1", "0Ni"), ("1e 2", "1e"), ("1.5 2f 3", "2f"),
     ("12:00 1", "1"), ("0D 1", "1"), ("2000.01.01 1", "1"),
     ("1 -1 -344.11f 5999", "-344.11f"), ("2003.06.01 2034.05.01 2333", "2333"),
+];
+
+/// Assignments q rejects with `'assign`: the target is a builtin (q 4.1).
+#[rustfmt::skip]
+const BUILTIN_ASSIGNS: &[(&str, &str)] = &[
+    ("if:42", "if"), ("count:1", "count"), ("f:{sum:x}", "sum"), ("count::1", "count"),
+    ("count+:1", "count"), ("\\d .ns\nsums:0+\\x", "sums"),
 ];
 
 /// Number-like words q rejects as literals: each is one error token.

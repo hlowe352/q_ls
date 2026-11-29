@@ -16,7 +16,7 @@
 //!
 //! The only prefix forms are `'x` (signal) and `:x` (return).
 
-use crate::parser::{CompletedMarker, Parser};
+use crate::parser::{CompletedMarker, ParseError, Parser};
 // Glob import: grammar code names dozens of kinds; `SyntaxKind::` everywhere buries the logic.
 #[allow(clippy::enum_glob_use)]
 use crate::syntax_kind::SyntaxKind::{self, *};
@@ -427,4 +427,23 @@ fn is_adverb(kind: SyntaxKind) -> bool {
         kind,
         Slash | Backslash | Each | EachPrior | EachRight | EachLeft
     )
+}
+
+/// q refuses to assign a reserved name (`count:1`, `{sum:x}`, `count,:1`
+/// signal `'assign`), though it can be indexed into (`count[1]:2`) or be a
+/// parameter: such an assignment gets an error covering its target.
+pub(crate) fn reserved_assignment(bin: &crate::SyntaxNode) -> Option<ParseError> {
+    let mut elems = bin.children_with_tokens().filter(|e| !e.kind().is_trivia());
+    let target = elems
+        .next()?
+        .into_node()
+        .filter(|t| t.kind() == IdentExpr)?;
+    let assigns = matches!(elems.next()?.kind(), Colon | ColonColon | CompoundAssign);
+    let name = crate::first_token(&target)
+        .filter(|n| assigns && super::keywords::is_reserved(n.text()))?;
+    Some(ParseError {
+        message: format!("`{}` is reserved in q: it cannot be assigned", name.text()),
+        offset: name.text_range().start().into(),
+        len: name.text().len(),
+    })
 }
