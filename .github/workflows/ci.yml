@@ -61,6 +61,13 @@ jobs:
           check_name: test results (${{ matrix.os }})
           require_tests: true
           include_time_in_summary: true
+          # Its annotations would land on the suite name, not the file:
+          # nextest's JUnit names no file. The next step places them.
+          skip_annotations: true
+
+      - name: annotate failing tests
+        if: ${{ failure() && hashFiles('target/nextest/ci/junit.xml') != '' }}
+        run: python3 .github/scripts/annotate_failures.py target/nextest/ci/junit.xml
 
       - name: cargo doc
         run: cargo doc --workspace --no-deps
@@ -102,7 +109,7 @@ jobs:
 
       # Main first, so the tree ends at the PR (GitHub's merge of it into
       # main) for diff-cover. The nextest config is the PR's, since main may
-      # not have it yet. A test failure marks that side's coverage partial.
+      # not have it yet. The comment says if either side's tests failed.
       - name: coverage of main and of the PR
         run: |
           cp .config/nextest.toml "$RUNNER_TEMP/nextest.toml"

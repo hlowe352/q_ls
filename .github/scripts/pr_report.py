@@ -90,7 +90,7 @@ def coverage_section(base_dir, head_dir, diff_cover):
         if uncovered:
             diff += "\n\nUncovered changed lines:\n" + "\n".join(uncovered)
     partial = [
-        f"> [!WARNING]\n> Tests failed on {side}, so its coverage and test list are partial."
+        f"> [!WARNING]\n> Tests failed on {side}."
         for side, d in (("main", base_dir), ("this PR", head_dir))
         if (d / "failed").exists()
     ]
