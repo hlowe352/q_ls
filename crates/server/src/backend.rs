@@ -12,13 +12,15 @@ use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 
 /// An indexed root: a workspace folder's git root (or the folder, outside
-/// git), with its `.q-ls.json`.
+/// git), with its `.q-ls.json`. A closed file stays indexed only while a
+/// root contains it.
 #[derive(Default)]
 struct Root {
     config: Config,
-    /// The client's workspace folders in this root; empty for a root found
-    /// from an opened file, which stays until the server exits.
+    /// The client's workspace folders in this root.
     folders: HashSet<PathBuf>,
+    /// Found from an opened file: kept when its folders go.
+    opened: bool,
 }
 
 #[derive(Default)]
@@ -32,42 +34,41 @@ struct State {
 
 impl State {
     /// The innermost root containing `path`: of the roots that are its
-    /// prefixes, the greatest.
-    fn root_of(&self, path: &Path) -> Option<(&PathBuf, &Root)> {
-        self.roots.iter().rev().find(|(r, _)| path.starts_with(r))
+    /// prefixes, the greatest. (A file left by a removed nested root, kept
+    /// for the root around it, takes that root's config.)
+    fn root_of(&self, path: &Path) -> Option<&Root> {
+        self.roots
+            .iter()
+            .rev()
+            .find_map(|(r, root)| path.starts_with(r).then_some(root))
     }
 
-    /// Record `folder` (if any) under `root`; whether the root is new.
+    fn rooted(&self, uri: &Uri) -> bool {
+        uri.to_file_path()
+            .is_some_and(|p| self.root_of(&p).is_some())
+    }
+
+    /// Record `folder` under `root`, or with `None` an opened file; whether
+    /// the root is new.
     fn add_root(&mut self, root: PathBuf, folder: Option<PathBuf>) -> bool {
         let new = !self.roots.contains_key(&root);
-        self.roots.entry(root).or_default().folders.extend(folder);
+        let entry = self.roots.entry(root).or_default();
+        entry.opened |= folder.is_none();
+        entry.folders.extend(folder);
         new
     }
 
-    /// Forget the workspace folder `folder`. Once its root has no folders
-    /// left, drop the root and its files, except open ones and ones under
-    /// another root.
+    /// Forget the workspace folder `folder`, and its root once nothing
+    /// keeps it, with the closed files no root contains any more.
     fn remove_folder(&mut self, folder: &Path) {
-        let Some(root) = self
-            .roots
-            .iter_mut()
-            .find_map(|(r, root)| root.folders.remove(folder).then(|| r.clone()))
-        else {
-            return;
-        };
-        if !self.roots[&root].folders.is_empty() {
-            return;
-        }
-        self.roots.remove(&root);
+        self.roots.retain(|_, root| {
+            !(root.folders.remove(folder) && root.folders.is_empty() && !root.opened)
+        });
         let gone: Vec<Uri> = self
             .index
             .files()
             .map(|(uri, _)| uri)
-            .filter(|uri| !self.open.contains(*uri))
-            .filter(|uri| {
-                uri.to_file_path()
-                    .is_some_and(|p| p.starts_with(&root) && self.root_of(&p).is_none())
-            })
+            .filter(|uri| !self.open.contains(*uri) && !self.rooted(uri))
             .cloned()
             .collect();
         for uri in gone {
@@ -82,7 +83,7 @@ impl State {
         let config = uri
             .to_file_path()
             .and_then(|p| self.root_of(&p))
-            .map_or(&default, |(_, root)| &root.config);
+            .map_or(&default, |root| &root.config);
         let diags = crate::diagnostics::compute_diagnostics(doc, &self.index, config);
         Some((uri.clone(), diags, doc.version()))
     }
@@ -186,10 +187,10 @@ impl QLanguageServer {
 
 impl LanguageServer for QLanguageServer {
     async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
-        // Every workspace folder, else the deprecated `rootUri`. Each is
-        // indexed from its git root, so a client that sends a sub-folder (or
-        // Neovim sending the file's parent dir) still gets the full repo.
-        #[allow(deprecated)]
+        // Every workspace folder, else `rootUri`. Each is indexed from its
+        // git root, so a client that sends a sub-folder (or Neovim sending
+        // the file's parent dir) still gets the full repo.
+        #[allow(deprecated)] // `root_uri`: older clients send only it.
         let folders: Vec<Uri> = match params.workspace_folders {
             Some(folders) if !folders.is_empty() => folders.into_iter().map(|f| f.uri).collect(),
             _ => params.root_uri.into_iter().collect(),
@@ -295,21 +296,19 @@ impl LanguageServer for QLanguageServer {
         let uri = doc.uri;
 
         // A file outside every root adds its git root.
-        let path = file_path(&uri);
-        let outside = match &path {
-            Some(p) => self.state.read().await.root_of(p).is_none(),
-            None => false,
-        };
-        if let Some(path) = path.filter(|_| outside) {
-            if let Some(git_root) = find_git_root(&path) {
-                self.add_root(git_root, None).await;
-            } else {
-                let msg = format!(
-                    "q-ls: no .git root found for {} — only open files resolve across files",
-                    path.display()
-                );
-                self.client.log_message(MessageType::WARNING, msg).await;
+        match file_path(&uri) {
+            Some(path) if self.state.read().await.root_of(&path).is_none() => {
+                if let Some(git_root) = find_git_root(&path) {
+                    self.add_root(git_root, None).await;
+                } else {
+                    let msg = format!(
+                        "q-ls: no .git root found for {}: it is indexed only while open",
+                        path.display()
+                    );
+                    self.client.log_message(MessageType::INFO, msg).await;
+                }
             }
+            _ => {}
         }
 
         {
@@ -335,34 +334,44 @@ impl LanguageServer for QLanguageServer {
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
-        // The last editor text stays indexed until the file watcher reports
-        // a change on disk.
-        self.state
-            .write()
-            .await
-            .open
-            .remove(&params.text_document.uri);
-    }
-
-    async fn did_change_workspace_folders(&self, params: DidChangeWorkspaceFoldersParams) {
-        let event = params.event;
-        for folder in event.added.iter().filter_map(|f| file_path(&f.uri)) {
-            self.add_root(root_for(&folder), Some(folder)).await;
-        }
+        // Under a root, the last editor text stays indexed until the file
+        // watcher reports a change on disk; outside every root, it goes.
+        let uri = params.text_document.uri;
         let batch = {
             let mut st = self.state.write().await;
-            for folder in event.removed.iter().filter_map(|f| file_path(&f.uri)) {
-                st.remove_folder(&folder);
+            st.open.remove(&uri);
+            if st.rooted(&uri) {
+                return;
             }
+            st.index.remove(&uri);
             st.publish_open()
         };
         Self::publish(&self.client, batch).await;
     }
 
+    async fn did_change_workspace_folders(&self, params: DidChangeWorkspaceFoldersParams) {
+        // Removals first, so a folder both removed and added stays. An
+        // added root re-publishes once it is indexed.
+        let event = params.event;
+        if !event.removed.is_empty() {
+            let batch = {
+                let mut st = self.state.write().await;
+                for folder in event.removed.iter().filter_map(|f| file_path(&f.uri)) {
+                    st.remove_folder(&folder);
+                }
+                st.publish_open()
+            };
+            Self::publish(&self.client, batch).await;
+        }
+        for folder in event.added.iter().filter_map(|f| file_path(&f.uri)) {
+            self.add_root(root_for(&folder), Some(folder)).await;
+        }
+    }
+
     async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
         let mut st = self.state.write().await;
         for FileEvent { uri, typ } in params.changes {
-            if st.open.contains(&uri) {
+            if st.open.contains(&uri) || !st.rooted(&uri) {
                 continue;
             }
             if typ == FileChangeType::DELETED {
@@ -461,7 +470,6 @@ impl LanguageServer for QLanguageServer {
     }
 }
 
-/// Walk up from `path` to the nearest directory containing `.git`.
 fn file_path(uri: &Uri) -> Option<PathBuf> {
     uri.to_file_path().map(std::borrow::Cow::into_owned)
 }
@@ -472,6 +480,7 @@ fn root_for(folder: &Path) -> PathBuf {
     find_git_root(folder).unwrap_or_else(|| folder.to_path_buf())
 }
 
+/// Walk up from `path` to the nearest directory containing `.git`.
 fn find_git_root(path: &Path) -> Option<PathBuf> {
     let start = if path.is_file() { path.parent()? } else { path };
     start
@@ -499,6 +508,30 @@ fn collect_q_files(root: &Path) -> Vec<(Uri, Document)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A root stays while a folder or an opened file keeps it; closed files
+    /// go with the last root containing them.
+    #[test]
+    fn roots_and_their_files() {
+        let path = |p: &str| PathBuf::from(p);
+        let file = |p: &str| -> Uri { format!("file://{p}").parse().unwrap() };
+        let mut st = State::default();
+        assert!(st.add_root(path("/r"), Some(path("/r/a"))));
+        assert!(!st.add_root(path("/r"), Some(path("/r/b"))));
+        st.index
+            .insert(file("/r/x.q"), Document::new("x:1".into(), 0));
+        st.remove_folder(&path("/r/a"));
+        assert!(st.rooted(&file("/r/x.q")), "/r/b still keeps /r");
+        st.remove_folder(&path("/r/b"));
+        assert!(st.roots.is_empty() && st.index.get(&file("/r/x.q")).is_none());
+
+        // Found from an opened file: kept when a folder in it goes.
+        assert!(st.add_root(path("/s"), None));
+        assert!(!st.add_root(path("/s"), Some(path("/s/sub"))));
+        st.remove_folder(&path("/s/sub"));
+        assert!(st.rooted(&file("/s/y.q")));
+        assert!(st.root_of(&path("/s-other/y.q")).is_none());
+    }
 
     #[test]
     fn collect_q_files_honours_ignores_and_finds_git_root() {

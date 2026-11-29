@@ -487,7 +487,7 @@ fn file_outside_any_git_repo_warns_and_still_works() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Unresolved-name messages in diagnostics for `uri` that match `want`.
+/// Wait for diagnostics for `uri` whose unresolved names are exactly `want`.
 fn wait_unresolved(s: &mut Server, uri: &str, want: &[&str]) {
     let want: Vec<String> = want
         .iter()
@@ -562,10 +562,30 @@ fn workspace_folders_can_be_added_and_removed() {
     );
     wait_unresolved(&mut s, &use_a, &[]);
 
-    // Removed: b.q's names go, but the open file from it stays indexed.
+    // Removed: b.q's names go, but the open file from it stays indexed...
     s.notify(
         "workspace/didChangeWorkspaceFolders",
         folders(&[], &[&ws_b.0]),
     );
     wait_unresolved(&mut s, &use_a, &["helperB"]);
+    // ...until it is closed, now outside every root.
+    s.notify(
+        "textDocument/didClose",
+        json!({ "textDocument": { "uri": ws_b.uri("open.q") } }),
+    );
+    wait_unresolved(&mut s, &use_a, &["helperB", "openB"]);
+}
+
+#[test]
+fn opening_a_file_in_another_repo_adds_its_root() {
+    let ws_a = Workspace::new("open-a", &[("a.q", "x:1")]);
+    let ws_b = Workspace::new("open-b", &[("b.q", "helperB:{x}")]);
+    let (mut s, _) = Server::start(Some(&ws_a.0));
+    s.wait_indexed();
+    let use_a = ws_a.uri("use.q");
+    let diags = s.open(&use_a, "helperB 1");
+    assert_eq!(messages(&diags), ["unresolved reference `helperB`"]);
+    s.open(&ws_b.uri("other.q"), "y:1");
+    assert_eq!(s.wait_indexed(), "q-ls: indexed 1 .q files");
+    wait_unresolved(&mut s, &use_a, &[]);
 }
