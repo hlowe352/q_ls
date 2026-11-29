@@ -150,13 +150,8 @@ impl LanguageServer for QLanguageServer {
                         },
                     ),
                 ),
-                workspace: Some(WorkspaceServerCapabilities {
-                    workspace_folders: Some(WorkspaceFoldersServerCapabilities {
-                        supported: Some(true),
-                        change_notifications: Some(OneOf::Left(true)),
-                    }),
-                    file_operations: None,
-                }),
+                // No `workspace` capability: only the first workspace folder
+                // is used, and folder changes are not handled.
                 ..Default::default()
             },
             server_info: Some(ServerInfo {
