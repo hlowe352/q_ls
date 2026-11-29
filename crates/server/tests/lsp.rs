@@ -59,6 +59,22 @@ struct Server {
 impl Server {
     /// Start the server and complete the `initialize` handshake.
     fn start(root: Option<&Path>) -> (Self, Value) {
+        let root_uri = root.map_or(Value::Null, |r| json!(uri(r)));
+        Self::start_with(json!({ "processId": null, "rootUri": root_uri, "capabilities": {} }))
+    }
+
+    /// Start the server with workspace folders `roots`.
+    fn start_folders(roots: &[&Path]) -> (Self, Value) {
+        let folders: Vec<Value> = roots
+            .iter()
+            .map(|r| json!({ "uri": uri(r), "name": "f" }))
+            .collect();
+        Self::start_with(
+            json!({ "processId": null, "workspaceFolders": folders, "capabilities": {} }),
+        )
+    }
+
+    fn start_with(init_params: Value) -> (Self, Value) {
         let mut child = Command::new(env!("CARGO_BIN_EXE_q-ls"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -98,11 +114,7 @@ impl Server {
             notes: Vec::new(),
             next_id: 0,
         };
-        let root_uri = root.map_or(Value::Null, |r| json!(uri(r)));
-        let init = server.request(
-            "initialize",
-            json!({ "processId": null, "rootUri": root_uri, "capabilities": {} }),
-        );
+        let init = server.request("initialize", init_params);
         server.notify("initialized", json!({}));
         (server, init)
     }
@@ -265,9 +277,11 @@ fn initialize_and_index_respect_ignore_files() {
     ] {
         assert!(!caps[cap].is_null(), "missing {cap}: {caps}");
     }
-    // Only the first workspace folder is used, so no multi-folder support
-    // (or folder-change notifications) is advertised.
-    assert!(caps["workspace"].is_null(), "{caps}");
+    let folders = &caps["workspace"]["workspaceFolders"];
+    assert_eq!(
+        folders,
+        &json!({ "supported": true, "changeNotifications": true })
+    );
     assert_eq!(s.wait_indexed(), "q-ls: indexed 2 .q files");
     // The `**/*.q` file watcher was registered.
     assert!(
@@ -471,4 +485,107 @@ fn file_outside_any_git_repo_warns_and_still_works() {
     });
     assert_eq!(messages(&d), ["unresolved reference `ghost`"]);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Wait for diagnostics for `uri` whose unresolved names are exactly `want`.
+fn wait_unresolved(s: &mut Server, uri: &str, want: &[&str]) {
+    let want: Vec<String> = want
+        .iter()
+        .map(|n| format!("unresolved reference `{n}`"))
+        .collect();
+    s.wait_for("textDocument/publishDiagnostics", |p| {
+        p["uri"] == uri && messages(p) == want
+    });
+}
+
+#[test]
+fn every_workspace_folder_is_a_root_with_its_own_config() {
+    let ws_a = Workspace::new("multi-a", &[("a.q", "x:1")]);
+    let ws_b = Workspace::new(
+        "multi-b",
+        &[
+            ("b.q", "helperB:{x}"),
+            (".q-ls.json", r#"{"suppress_unresolved": ["dynB"]}"#),
+        ],
+    );
+    let (mut s, _) = Server::start_folders(&[&ws_a.0, &ws_b.0]);
+    s.wait_indexed();
+    s.wait_indexed();
+
+    // `helperB` resolves from a.q; b.q's suppression applies to b.q only.
+    let (use_a, use_b) = (ws_a.uri("use.q"), ws_b.uri("use.q"));
+    let diags = s.open(&use_a, "helperB 1\ndynB");
+    assert_eq!(messages(&diags), ["unresolved reference `dynB`"]);
+    let diags = s.open(&use_b, "helperB dynB ghost");
+    assert_eq!(messages(&diags), ["unresolved reference `ghost`"]);
+    let def = s.at("definition", &use_a, 0, 0, json!({}));
+    assert_eq!(def[0]["uri"], ws_b.uri("b.q"), "{def}");
+}
+
+#[test]
+fn workspace_folders_can_be_added_and_removed() {
+    let ws_a = Workspace::new("change-a", &[("a.q", "x:1")]);
+    let ws_b = Workspace::new("change-b", &[("b.q", "helperB:{x}")]);
+    let (mut s, _) = Server::start_folders(&[&ws_a.0]);
+    s.wait_indexed();
+    let use_a = ws_a.uri("use.q");
+    let diags = s.open(&use_a, "helperB openB");
+    assert_eq!(
+        messages(&diags),
+        [
+            "unresolved reference `helperB`",
+            "unresolved reference `openB`"
+        ]
+    );
+
+    let folders = |added: &[&Path], removed: &[&Path]| {
+        let list = |ps: &[&Path]| {
+            ps.iter()
+                .map(|p| json!({ "uri": uri(p), "name": "b" }))
+                .collect::<Vec<_>>()
+        };
+        json!({ "event": { "added": list(added), "removed": list(removed) } })
+    };
+    s.notify(
+        "workspace/didChangeWorkspaceFolders",
+        folders(&[&ws_b.0], &[]),
+    );
+    s.wait_indexed();
+    wait_unresolved(&mut s, &use_a, &["openB"]);
+    s.open(&ws_b.uri("open.q"), "openB:1");
+    s.notify(
+        "textDocument/didChange",
+        json!({
+            "textDocument": { "uri": use_a, "version": 2 },
+            "contentChanges": [{ "text": "helperB openB" }],
+        }),
+    );
+    wait_unresolved(&mut s, &use_a, &[]);
+
+    // Removed: b.q's names go, but the open file from it stays indexed...
+    s.notify(
+        "workspace/didChangeWorkspaceFolders",
+        folders(&[], &[&ws_b.0]),
+    );
+    wait_unresolved(&mut s, &use_a, &["helperB"]);
+    // ...until it is closed, now outside every root.
+    s.notify(
+        "textDocument/didClose",
+        json!({ "textDocument": { "uri": ws_b.uri("open.q") } }),
+    );
+    wait_unresolved(&mut s, &use_a, &["helperB", "openB"]);
+}
+
+#[test]
+fn opening_a_file_in_another_repo_adds_its_root() {
+    let ws_a = Workspace::new("open-a", &[("a.q", "x:1")]);
+    let ws_b = Workspace::new("open-b", &[("b.q", "helperB:{x}")]);
+    let (mut s, _) = Server::start(Some(&ws_a.0));
+    s.wait_indexed();
+    let use_a = ws_a.uri("use.q");
+    let diags = s.open(&use_a, "helperB 1");
+    assert_eq!(messages(&diags), ["unresolved reference `helperB`"]);
+    s.open(&ws_b.uri("other.q"), "y:1");
+    assert_eq!(s.wait_indexed(), "q-ls: indexed 1 .q files");
+    wait_unresolved(&mut s, &use_a, &[]);
 }

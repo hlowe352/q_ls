@@ -44,10 +44,12 @@ vim.lsp.config('q_ls', { cmd = { 'q-ls' }, filetypes = { 'q' }, root_markers = {
 vim.lsp.enable('q_ls')
 ```
 
-The workspace is the git root containing the editor's folder (or the first
-opened file). `.gitignore` / `.ignore` apply, and hidden directories are
-skipped. An optional `.q-ls.json` there, read at startup, lists names defined
-only at run time, so they don't warn as unresolved:
+Each workspace folder is indexed from the git root containing it, as is an
+opened file outside them all; names resolve across every root, so code split
+over several repos works together. `.gitignore` / `.ignore` apply, and hidden
+directories are skipped. An optional `.q-ls.json` in a root, read when the
+root is added, lists names defined only at run time, so they don't warn as
+unresolved in that root's files:
 
 ```json
 { "suppress_unresolved": [".proc.proctype"] }
