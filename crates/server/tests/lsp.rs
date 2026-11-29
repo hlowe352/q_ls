@@ -611,7 +611,11 @@ fn watched_changes_reload_config_and_republish() {
         );
     };
 
-    // Writing the config suppresses `dynName`; deleting it restores it.
+    // Writing the config suppresses `dynName`; deleting it restores it. A
+    // `.q-ls.json` below the root is not a config.
+    std::fs::create_dir_all(ws.0.join("sub")).unwrap();
+    ws.write("sub/.q-ls.json", r#"{"suppress_unresolved": ["helper"]}"#);
+    changed(&mut s, "sub/.q-ls.json", 1);
     ws.write(".q-ls.json", r#"{"suppress_unresolved": ["dynName"]}"#);
     changed(&mut s, ".q-ls.json", 1);
     wait_unresolved(&mut s, &main, &["helper"]);

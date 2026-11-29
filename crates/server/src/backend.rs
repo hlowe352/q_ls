@@ -140,15 +140,26 @@ impl QLanguageServer {
         }
     }
 
+    /// Load `root`'s `.q-ls.json` into its config and log the status;
+    /// whether `root` is (still) a root.
+    async fn load_config(&self, root: &Path) -> bool {
+        let (config, status) = Config::load(root);
+        {
+            let mut st = self.state.write().await;
+            let Some(r) = st.roots.get_mut(root) else {
+                return false;
+            };
+            r.config = config;
+        }
+        self.client.log_message(MessageType::INFO, status).await;
+        true
+    }
+
     /// Load `.q-ls.json` from `root` and index its `.q` files in the
     /// background, then re-publish diagnostics for open documents. A scan
     /// that finishes after its root was removed is dropped.
     async fn index_workspace(&self, root: PathBuf) {
-        let (cfg, status) = Config::load(&root);
-        if let Some(r) = self.state.write().await.roots.get_mut(&root) {
-            r.config = cfg;
-        }
-        self.client.log_message(MessageType::INFO, status).await;
+        self.load_config(&root).await;
         let msg = format!("q-ls: indexing workspace at {}", root.display());
         self.client.log_message(MessageType::INFO, msg).await;
 
@@ -267,7 +278,7 @@ impl LanguageServer for QLanguageServer {
                 .into(),
         };
         let registration = Registration {
-            id: "watch-q-files".to_string(),
+            id: "watch-files".to_string(),
             method: "workspace/didChangeWatchedFiles".to_string(),
             register_options: serde_json::to_value(watchers).ok(),
         };
@@ -371,40 +382,38 @@ impl LanguageServer for QLanguageServer {
     }
 
     /// Disk changes: a root's `.q-ls.json` reloads that root's config; a
-    /// `.q` file under a root (and not open) is re-read or dropped. Open
-    /// documents' diagnostics are then re-published.
+    /// `.q` file under a root (and not open) is re-read or dropped. If
+    /// anything changed, open documents' diagnostics are re-published.
     async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
-        let mut statuses = Vec::new();
+        let is_config =
+            |e: &FileEvent| file_path(&e.uri).is_some_and(|p| p.ends_with(".q-ls.json"));
+        let (configs, files): (Vec<_>, Vec<_>) = params.changes.into_iter().partition(is_config);
+        let mut changed = false;
+        for event in configs {
+            if let Some(root) = file_path(&event.uri).as_deref().and_then(Path::parent) {
+                changed |= self.load_config(root).await;
+            }
+        }
         let batch = {
             let mut st = self.state.write().await;
-            for FileEvent { uri, typ } in params.changes {
-                let Some(path) = file_path(&uri) else {
-                    continue;
-                };
-                if path.file_name().is_some_and(|n| n == ".q-ls.json") {
-                    if let Some(dir) = path.parent()
-                        && let Some(root) = st.roots.get_mut(dir)
-                    {
-                        let (config, status) = Config::load(dir);
-                        root.config = config;
-                        statuses.push(status);
-                    }
-                    continue;
-                }
+            for FileEvent { uri, typ } in files {
                 if st.open.contains(&uri) || !st.rooted(&uri) {
                     continue;
                 }
+                changed = true;
                 if typ == FileChangeType::DELETED {
                     st.index.remove(&uri);
-                } else if let Ok(text) = std::fs::read_to_string(&path) {
+                } else if let Some(text) =
+                    file_path(&uri).and_then(|p| std::fs::read_to_string(p).ok())
+                {
                     st.index.insert(uri, Document::new(text, 0));
                 }
             }
+            if !changed {
+                return;
+            }
             st.publish_open()
         };
-        for status in statuses {
-            self.client.log_message(MessageType::INFO, status).await;
-        }
         Self::publish(&self.client, batch).await;
     }
 
