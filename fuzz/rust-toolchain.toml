@@ -1,0 +1,6 @@
+# cargo-fuzz needs nightly. Pinned so local runs and CI build the same;
+# bump with the repo's stable pin (../rust-toolchain.toml), to a nightly
+# dated after that stable release.
+[toolchain]
+channel = "nightly-2026-11-10"
+profile = "minimal"

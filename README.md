@@ -27,7 +27,7 @@ Optional tools:
 - a q 4.1 binary (`$Q_BIN`, else `~/.kx/bin/q`): two test suites compare the
   parser's trees and the binder's global definitions against real q, and are
   skipped without it
-- a nightly toolchain and `cargo-fuzz`: the fuzz targets in `fuzz/`
+- `cargo-fuzz`: the fuzz targets in `fuzz/`, built with the nightly pinned in `fuzz/rust-toolchain.toml`
 - `cargo-llvm-cov`: coverage
 
 `cargo run -p q-parser --example print_tree -- file.q` prints a file's syntax
