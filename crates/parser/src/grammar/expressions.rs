@@ -431,31 +431,19 @@ fn is_adverb(kind: SyntaxKind) -> bool {
 
 /// q refuses to assign a reserved name (`count:1`, `{sum:x}`, `count,:1`
 /// signal `'assign`), though it can be indexed into (`count[1]:2`) or be a
-/// parameter. Each such assignment under `root` gives an error covering
-/// its target.
-pub(crate) fn builtin_assignments(root: &crate::SyntaxNode) -> Vec<ParseError> {
-    root.descendants()
-        .filter(|n| n.kind() == BinExpr)
-        .filter_map(|bin| {
-            let elems: Vec<_> = bin
-                .children_with_tokens()
-                .filter(|e| !e.kind().is_trivia())
-                .collect();
-            let [target, op, _] = elems.as_slice() else {
-                return None;
-            };
-            let name = target
-                .as_node()
-                .filter(|t| t.kind() == IdentExpr)
-                .and_then(crate::first_token)?;
-            let assigns = matches!(op.kind(), Colon | ColonColon | CompoundAssign);
-            (assigns && name.kind() == Ident && super::keywords::is_reserved(name.text())).then(
-                || ParseError {
-                    message: format!("`{}` is a q builtin: it cannot be assigned", name.text()),
-                    offset: name.text_range().start().into(),
-                    len: name.text().len(),
-                },
-            )
-        })
-        .collect()
+/// parameter: such an assignment gets an error covering its target.
+pub(crate) fn reserved_assignment(bin: &crate::SyntaxNode) -> Option<ParseError> {
+    let mut elems = bin.children_with_tokens().filter(|e| !e.kind().is_trivia());
+    let target = elems
+        .next()?
+        .into_node()
+        .filter(|t| t.kind() == IdentExpr)?;
+    let assigns = matches!(elems.next()?.kind(), Colon | ColonColon | CompoundAssign);
+    let name = crate::first_token(&target)
+        .filter(|n| assigns && super::keywords::is_reserved(n.text()))?;
+    Some(ParseError {
+        message: format!("`{}` is reserved in q: it cannot be assigned", name.text()),
+        offset: name.text_range().start().into(),
+        len: name.text().len(),
+    })
 }

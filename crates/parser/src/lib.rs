@@ -44,9 +44,7 @@ pub fn parse(source: &str) -> Parse {
 
     let (events, mut errors) = p.finish();
     let green = sink::build(events);
-    let root = SyntaxNode::new_root(green.clone());
-    errors.extend(grammar::qsql::name_clashes(&root));
-    errors.extend(grammar::expressions::builtin_assignments(&root));
+    grammar::validate(&SyntaxNode::new_root(green.clone()), &mut errors);
     errors.sort_by_key(|e| e.offset);
     Parse { green, errors }
 }

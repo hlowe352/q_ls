@@ -106,34 +106,28 @@ fn comma_separated(p: &mut Parser, stop_at_kw: bool) {
 }
 
 /// q rejects a `select` whose column and group share a name ("dup names
-/// for cols/groups"). Each select in the tree under `root` with such a group
-/// gives an error covering that group.
-pub(crate) fn name_clashes(root: &SyntaxNode) -> Vec<ParseError> {
-    let mut errors = Vec::new();
-    for select in root
-        .descendants()
-        .filter(|n| n.kind() == SyntaxKind::SelectExpr)
-    {
-        let list = |n: &SyntaxNode| n.children().find(|c| c.kind() == SyntaxKind::ColumnList);
-        let Some(groups) = select.children().find(|c| c.kind() == SyntaxKind::ByClause) else {
-            continue;
-        };
-        let columns: Vec<String> = list(&select).map_or_else(Vec::new, |l| names(&l));
-        let Some(groups) = list(&groups) else {
-            continue;
-        };
-        for (group, name) in groups.children().zip(names(&groups)) {
-            if columns.contains(&name) {
-                let start = first_offset(&group);
-                errors.push(ParseError {
-                    message: format!("`{name}` names both a column and a group"),
-                    offset: start,
-                    len: usize::from(group.text_range().end()) - start,
-                });
-            }
+/// for cols/groups"): such a group gets an error covering it.
+pub(crate) fn name_clash(select: &SyntaxNode, errors: &mut Vec<ParseError>) {
+    let list = |n: &SyntaxNode| n.children().find(|c| c.kind() == SyntaxKind::ColumnList);
+    let Some(groups) = select
+        .children()
+        .find(|c| c.kind() == SyntaxKind::ByClause)
+        .as_ref()
+        .and_then(list)
+    else {
+        return;
+    };
+    let columns: Vec<String> = list(select).map_or_else(Vec::new, |l| names(&l));
+    for (group, name) in groups.children().zip(names(&groups)) {
+        if columns.contains(&name) {
+            let start = first_offset(&group);
+            errors.push(ParseError {
+                message: format!("`{name}` names both a column and a group"),
+                offset: start,
+                len: usize::from(group.text_range().end()) - start,
+            });
         }
     }
-    errors
 }
 
 /// The names q gives the items of a column list: each item's
@@ -170,10 +164,8 @@ fn column_name(node: &SyntaxNode) -> String {
         K::IdentExpr | K::Namespace => {
             let text = first_token(node).map_or_else(String::new, |t| t.text().to_string());
             let name = text.rsplit('.').next().unwrap_or_default();
-            // The virtual column, and builtins (`parse` replaces them by
-            // their values; the control words stay names).
-            let value = name == "i"
-                || (super::keywords::is_reserved(&text) && !matches!(name, "do" | "if" | "while"));
+            // The virtual column, or a reserved name `parse` replaces by its value.
+            let value = name == "i" || super::keywords::has_value(&text);
             if value { "x".into() } else { name.into() }
         }
         K::BinExpr if is_assign(node) => {
