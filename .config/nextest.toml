@@ -1,5 +1,4 @@
-# `cargo nextest run --profile ci` (ci.yml): run every test, and write JUnit
-# XML to target/nextest/ci/junit.xml for the PR's test results check.
+# CI profile: JUnit XML for the test results check and the PR comment.
 [profile.ci]
 fail-fast = false
 

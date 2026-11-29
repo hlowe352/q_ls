@@ -54,31 +54,25 @@ jobs:
 
       # A fork PR's token can't write checks.
       - name: test results
-        if: ${{ !cancelled() && !github.event.pull_request.head.repo.fork }}
+        if: ${{ !cancelled() && !github.event.pull_request.head.repo.fork && hashFiles('target/nextest/ci/junit.xml') != '' }}
         uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
         with:
           report_paths: target/nextest/ci/junit.xml
           check_name: test results (${{ matrix.os }})
-          require_tests: true
-          include_time_in_summary: true
-          # Its annotations would land on the suite name, not the file:
-          # nextest's JUnit names no file. The next step places them.
+          # They'd land on the suite name: nextest's JUnit names no file.
           skip_annotations: true
 
       - name: annotate failing tests
         if: ${{ failure() && hashFiles('target/nextest/ci/junit.xml') != '' }}
-        run: python3 .github/scripts/annotate_failures.py target/nextest/ci/junit.xml
+        run: python3 .github/scripts/ci_report.py failures target/nextest/ci/junit.xml
 
       - name: cargo doc
         run: cargo doc --workspace --no-deps
         env:
           RUSTDOCFLAGS: "-D warnings"
 
-  # One sticky comment on the PR: line coverage per crate on main and on the
-  # PR, the coverage of the changed lines (diff-cover, which also annotates
-  # uncovered ones in the diff), and the tests added and removed. It informs
-  # review; it is not a gate. Benchmarks stay local: shared runners are too
-  # noisy to time.
+  # Coverage and test changes against main, as one sticky PR comment. Not a
+  # gate. Benchmarks stay local: shared runners are too noisy to time.
   pr-report:
     name: coverage and test changes
     # A fork PR's token can't comment.
@@ -107,9 +101,8 @@ jobs:
         with:
           tool: cargo-llvm-cov@0.9.2,cargo-nextest@0.9.152
 
-      # Main first, so the tree ends at the PR (GitHub's merge of it into
-      # main) for diff-cover. The nextest config is the PR's, since main may
-      # not have it yet. Failing tests are listed from each side's JUnit.
+      # Main first, then the PR's merge commit, which diff-cover compares with
+      # main. The nextest config is the PR's: main may not have one.
       - name: coverage of main and of the PR
         run: |
           cp .config/nextest.toml "$RUNNER_TEMP/nextest.toml"
@@ -122,18 +115,17 @@ jobs:
             cargo llvm-cov report --json --summary-only --output-path "$RUNNER_TEMP/$1/cov.json"
             cp target/nextest/ci/junit.xml "$RUNNER_TEMP/$1/"
           }
-          head=$(git rev-parse HEAD)
           git checkout -q "$BASE"
           measure base
-          git checkout -q "$head"
+          git checkout -q -
           measure head
           cargo llvm-cov report --lcov --output-path "$RUNNER_TEMP/head/lcov.info"
 
-      - name: report
+      - name: diff-cover and PR comment
         run: |
           pipx run --spec diff-cover==11.0.5 diff-cover "$RUNNER_TEMP/head/lcov.info" \
             --compare-branch="$BASE" --format "json:$RUNNER_TEMP/diff-cover.json"
-          python3 .github/scripts/pr_report.py "$RUNNER_TEMP/base" "$RUNNER_TEMP/head" \
+          python3 .github/scripts/ci_report.py pr "$RUNNER_TEMP/base" "$RUNNER_TEMP/head" \
             "$RUNNER_TEMP/diff-cover.json" "$RUNNER_TEMP/report.md"
 
       - uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
