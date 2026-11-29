@@ -3,7 +3,6 @@ name = "q-ls"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-rust-version.workspace = true
 
 [dependencies]
 q-lexer = { path = "../lexer" }
