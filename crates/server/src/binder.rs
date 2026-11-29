@@ -111,8 +111,8 @@ pub struct Bindings {
     names: Vec<Name>,
     /// Definition offsets of each symbol, sorted.
     defs: HashMap<Symbol, Vec<u32>>,
-    /// Definitions whose value is a dictionary or keyed-table literal.
-    dictionaries: HashSet<u32>,
+    /// Definitions whose value dot notation certainly signals on.
+    dot_signals: HashSet<u32>,
 }
 
 impl Bindings {
@@ -151,10 +151,10 @@ impl Bindings {
             .copied()
     }
 
-    /// Does the definition at `offset` assign a dictionary or keyed-table
-    /// literal (`d:([a:1])`, `` `d set ([k:1] v:2) ``)?
-    pub fn holds_dictionary(&self, offset: u32) -> bool {
-        self.dictionaries.contains(&offset)
+    /// Does the definition at `offset` assign a value q's dot notation
+    /// signals on ([`signals_on_dot`]: `d:([a:1])`, `` `d set 1!t ``)?
+    pub fn dot_signals(&self, offset: u32) -> bool {
+        self.dot_signals.contains(&offset)
     }
 
     /// Globals defined in this document, with their definition offsets.
@@ -199,8 +199,8 @@ struct Builder {
     targets: HashMap<u32, Role>,
     /// Offsets of top-level `name::` targets, which are root globals.
     root: HashSet<u32>,
-    /// Offsets of assignment targets whose value is a dictionary literal.
-    dictionaries: HashSet<u32>,
+    /// Offsets of assignment targets whose value dot notation signals on.
+    dot_signals: HashSet<u32>,
 }
 
 impl Builder {
@@ -240,8 +240,10 @@ impl Builder {
                 }
                 SyntaxKind::LiteralExpr => {
                     if let Some((token, role)) = named_symbol(&node) {
-                        if node.parent().is_some_and(|bin| assigns_dictionary(&bin)) {
-                            self.dictionaries.insert(token.text_range().start().into());
+                        // `set` replaces the value; `upsert` and `insert` add rows.
+                        let set = node.parent().filter(|bin| verb_is(bin, "set"));
+                        if set.is_some_and(|bin| assigns_dot_signal(&bin)) {
+                            self.dot_signals.insert(token.text_range().start().into());
                         }
                         self.push(token, true, role, lambda, &ns);
                     }
@@ -298,7 +300,11 @@ impl Builder {
         let declares =
             root || (op.kind() == SyntaxKind::Colon && lhs.kind() != SyntaxKind::IndexExpr);
         let role = if declares { Role::Declare } else { Role::Amend };
-        let dictionary = assigns_dictionary(bin);
+        // Only a whole new value counts: not `t,:row` or `d[k]:v`.
+        let replaces = matches!(op.kind(), SyntaxKind::Colon | SyntaxKind::ColonColon)
+            && !pattern
+            && lhs.kind() != SyntaxKind::IndexExpr;
+        let dot_signals = replaces && assigns_dot_signal(bin);
         let targets: Vec<SyntaxToken> = if pattern {
             lhs.children()
                 .filter_map(|entry| tokens(&entry).find(is_ident_token))
@@ -317,8 +323,8 @@ impl Builder {
             if root {
                 self.root.insert(off);
             }
-            if dictionary {
-                self.dictionaries.insert(off);
+            if dot_signals {
+                self.dot_signals.insert(off);
             }
             self.targets.insert(off, role);
         }
@@ -361,8 +367,8 @@ impl Builder {
                 None if self.root.contains(&start) => Symbol::Global(SmolStr::new(text)),
                 None => Symbol::Global(qualify(text, &p.ns)),
             };
-            if p.role != Role::Use && self.dictionaries.contains(&start) {
-                out.dictionaries.insert(range.start().into());
+            if p.role != Role::Use && self.dot_signals.contains(&start) {
+                out.dot_signals.insert(range.start().into());
             }
             if p.role != Role::Use {
                 out.defs
@@ -428,14 +434,57 @@ fn is_literal_entry(bin: &SyntaxNode) -> bool {
     }
 }
 
-/// Is `bin`'s right side a dictionary or keyed-table literal?
-fn assigns_dictionary(bin: &SyntaxNode) -> bool {
+/// Does dot notation certainly signal on `bin`'s right side?
+fn assigns_dot_signal(bin: &SyntaxNode) -> bool {
+    bin.kind() == SyntaxKind::BinExpr && bin.children().nth(1).is_some_and(|v| signals_on_dot(&v))
+}
+
+/// Does q 4.1's dot notation certainly signal on `value`? It reads only
+/// tables and namespaces (dictionaries of general lists), so it signals on
+/// a keyed table (`([k:1] v:2)`, `select … by …`, `1!t`) and on a
+/// dictionary of atoms of one type, which q joins into a simple vector
+/// (`([a:1;b:2])`, `` `a`b!1 2 ``; see [`q_parser::joins_to_vector`]).
+/// Anything computed is unknown, so it doesn't.
+fn signals_on_dot(value: &SyntaxNode) -> bool {
+    let has = |kind| value.children().any(|c| c.kind() == kind);
+    match value.kind() {
+        SyntaxKind::TableExpr => has(SyntaxKind::TableKeys),
+        SyntaxKind::SelectExpr => has(SyntaxKind::ByClause),
+        SyntaxKind::DictExpr => q_parser::joins_to_vector(value),
+        // `n!t` keys the first `n` columns; `0!t` unkeys.
+        SyntaxKind::BinExpr if is_bang(value) => {
+            match value.first_child().as_ref().and_then(integer_literal) {
+                Some(n) => n > 0,
+                None => value
+                    .children()
+                    .nth(1)
+                    .is_some_and(|v| q_parser::joins_to_vector(&v)),
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Is `bin`'s verb the name `verb` (`` `d set x ``)?
+fn verb_is(bin: &SyntaxNode, verb: &str) -> bool {
     bin.kind() == SyntaxKind::BinExpr
-        && bin.children().nth(1).is_some_and(|v| {
-            v.kind() == SyntaxKind::DictExpr
-                || (v.kind() == SyntaxKind::TableExpr
-                    && v.children().any(|c| c.kind() == SyntaxKind::TableKeys))
-        })
+        && bin
+            .children_with_tokens()
+            .filter_map(SyntaxElement::into_token)
+            .any(|t| t.kind() == SyntaxKind::Ident && t.text() == verb)
+}
+
+/// Is `bin`'s verb `!`?
+fn is_bang(bin: &SyntaxNode) -> bool {
+    bin.children_with_tokens()
+        .any(|t| t.kind() == SyntaxKind::Bang)
+}
+
+/// The value of an integer literal (`2`, `-1`, `1j`), if `node` is one.
+fn integer_literal(node: &SyntaxNode) -> Option<i64> {
+    let token = q_parser::first_token(node)
+        .filter(|t| node.kind() == SyntaxKind::LiteralExpr && t.kind() == SyntaxKind::Integer)?;
+    token.text().trim_end_matches(['h', 'i', 'j']).parse().ok()
 }
 
 /// A backtick symbol naming a global, with its role: the table of a qSQL

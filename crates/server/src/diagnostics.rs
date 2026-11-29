@@ -120,8 +120,9 @@ fn unresolved_reference_warnings<'a>(
 }
 
 /// Warn on `d.k` where every definition of the global `d` it reads holds a
-/// dictionary or keyed-table literal (`d:([a:1])`, `d:([k:1] v:2)`): q's dot
-/// notation reads only tables and namespaces, so it signals.
+/// value q's dot notation certainly signals on: a keyed table or a
+/// dictionary of atoms (`d:([a:1])`, `d:1!t`; see `binder::signals_on_dot`).
+/// It reads only tables and namespaces.
 fn dictionary_dot_warnings<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
@@ -137,14 +138,14 @@ fn dictionary_dot_warnings<'a>(
         }
         let here = bindings.defs(&target);
         let elsewhere = workspace.resolve_global(owner).into_iter().flatten();
-        let dictionary = here.iter().all(|&off| bindings.holds_dictionary(off))
+        let signals = here.iter().all(|&off| bindings.dot_signals(off))
             && elsewhere
                 .into_iter()
-                .all(|(uri, off)| workspace.get(uri).is_some_and(|d| d.bindings().holds_dictionary(*off)));
+                .all(|(uri, off)| workspace.get(uri).is_some_and(|d| d.bindings().dot_signals(*off)));
         let shown = &doc.text()[spelled];
-        dictionary.then(|| {
+        signals.then(|| {
             let message = format!(
-                "`{shown}` is a dictionary or keyed table: dot notation reads only tables and namespaces"
+                "`{shown}` is a keyed table or a dictionary of atoms: dot notation reads only tables and namespaces"
             );
             diagnostic(doc, name.range.start().into(), name.range.len().into(), DiagnosticSeverity::WARNING, message)
         })
@@ -204,8 +205,8 @@ mod tests {
         ("loadf:loadf0[0b]   /load a file if it hasn't been loaded", &["loadf0"]), // not comment words
     ];
 
-    /// Dot notation on a global defined only as a dictionary or keyed-table
-    /// literal signals in q 4.1; on a table or namespace it reads.
+    /// Dot notation on a global defined only as a keyed table or a
+    /// dictionary of atoms signals in q 4.1; on a table or namespace it reads.
     #[rustfmt::skip]
     const DICT_DOT: &[(&str, &[&str])] = &[
         ("d:([a:1;b:2]); d.a", &["d.a"]),
@@ -217,19 +218,53 @@ mod tests {
         ("d:get`:f; d.a", &[]),                             // value unknown
         ("d.x:1; d.x", &[]),                                // namespace member
         ("([a:1;b:2])", &[]),                               // keys are not names
+        ("d:([a:1 2;b:3 4]); d.a", &[]),                    // general list: q reads
+        ("d:`a`b!1 2; d.a", &["d.a"]),
+        ("d:`a`b!(1;0N); d.a", &["d.a"]),
+        ("d:`a`b!(1;0n); d.a", &[]),                        // mixed types
+        ("d:([a:1;b:2i]); d.a", &[]),
+        ("d:([a:1;b:1+1]); d.a", &[]),                      // computed: unknown
+        ("d:([a:1]); d.a", &["d.a"]),
+        ("k:1!t; k.a", &["k.a"]),
+        ("k:0!t; k.a", &[]),
+        ("k:`a xkey t; k.a", &[]),                          // xkey not tracked
+        ("k:select a by b from t; k.a", &["k.a"]),
+        ("e:exec a by b from t; e.a", &[]),                 // keys and values unknown
+        ("`d set `a`b!1 2; d.a", &["d.a"]),
+        ("`t upsert ([a:5;b:6]); t.a", &[]),                // a row, not t's value
+        ("`t insert ([a:5;b:6]); t.a", &[]),
+        ("t,:([a:5;b:6]); t.a", &[]),
+        ("n[`k]:([a:5;b:6]); n.x", &[]),
+        ("f:{d::([a:1])}; d.a", &["d.a"]),                  // `::` replaces the global
     ];
+
+    /// The text of each dot-notation warning on `doc`.
+    fn dot_warnings<'a>(doc: &'a Document, workspace: &WorkspaceIndex) -> Vec<&'a str> {
+        compute_diagnostics(doc, workspace, &Config::default())
+            .iter()
+            .filter(|d| d.message.contains("dot notation reads only"))
+            .map(|d| &doc.text()[doc.offset_of(d.range.start)..doc.offset_of(d.range.end)])
+            .collect()
+    }
 
     #[test]
     fn dictionary_dot() {
         for (src, warns) in DICT_DOT {
             let doc = Document::new((*src).to_string(), 0);
-            let diags = compute_diagnostics(&doc, &WorkspaceIndex::default(), &Config::default());
-            let flagged: Vec<&str> = diags
-                .iter()
-                .filter(|d| d.message.contains("is a dictionary or keyed table"))
-                .map(|d| &src[doc.offset_of(d.range.start)..doc.offset_of(d.range.end)])
-                .collect();
-            assert_eq!(flagged, *warns, "source {src:?}: {diags:?}");
+            let flagged = dot_warnings(&doc, &WorkspaceIndex::default());
+            assert_eq!(flagged, *warns, "source {src:?}");
+        }
+    }
+
+    /// Every definition counts, in any file: `d` warns only if the other
+    /// file's definition signals too.
+    #[test]
+    fn dictionary_dot_across_files() {
+        use crate::workspace_index::tests::{index, uri};
+        for (other, warns) in [("d:([a:1;b:2])", &["d.a"][..]), ("d:([]a:1 2)", &[])] {
+            let workspace = index(&[("a.q", other), ("b.q", "d:([a:1]); d.a")]);
+            let doc = workspace.get(&uri("b.q")).expect("b.q");
+            assert_eq!(dot_warnings(doc, &workspace), warns, "other file {other:?}");
         }
     }
 

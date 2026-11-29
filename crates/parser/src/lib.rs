@@ -23,6 +23,7 @@ mod parser;
 mod sink;
 mod syntax_kind;
 
+pub use grammar::joins_to_vector;
 pub use grammar::keywords::RESERVED;
 pub use parser::ParseError;
 pub use rowan::{TextRange, TextSize};

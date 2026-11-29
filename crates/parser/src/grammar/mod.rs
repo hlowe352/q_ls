@@ -3,6 +3,8 @@ pub mod keywords;
 pub mod qsql;
 mod vectors;
 
+pub use vectors::joins_to_vector;
+
 use crate::parser::{ParseError, Parser};
 use crate::syntax_kind::{SyntaxKind, SyntaxNode};
 
