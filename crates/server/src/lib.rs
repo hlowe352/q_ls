@@ -69,7 +69,7 @@ pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
             completion::complete(doc, pos, &workspace);
         }
         references::find_references(doc, pos, true, &uri, &workspace);
-        rename::prepare_rename(doc, pos);
+        rename::prepare_rename(doc, pos, &workspace);
         rename::rename(doc, pos, "renamed", &uri, &workspace);
     }
 }

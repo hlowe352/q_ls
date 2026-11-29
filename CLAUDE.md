@@ -18,14 +18,14 @@ cargo test --workspace --all-targets
 
 - `crates/lexer` (`q-lexer`, logos) → `crates/parser` (`q-parser`, lossless rowan CST) → `crates/server` (`q-ls`, tower-lsp-server; `lib.rs` holds the modules, `main.rs` serves them). `crates/test-support` (`q-test-support`) runs a real q for the oracle tests; `fuzz/` is a separate workspace with the fuzz targets.
 - Parser: `Parser::new` lexes with line context (comments, the `\` terminator, `k)`/`p)` lines, number signs); grammar rules emit `Event`s; `sink::build` builds the tree.
-- Server: `WorkspaceIndex` stores every document (open editor text wins over disk); indexing walks the git root with the `ignore` crate. `binder::Bindings` is the only place names get meaning (a role and a symbol per name token); features look up the cursor's name with `name_at` and never classify tokens themselves. Each LSP feature is one module (`goto_def`, `references`, `rename`, `hover`, `completion`, `semantic`, `symbols`, `diagnostics`).
+- Server: `WorkspaceIndex` stores every document (open editor text wins over disk); indexing walks the git root with the `ignore` crate. `binder::Bindings` is the only place names get meaning (a role and a symbol per name token); features look up the cursor's name with `name_at`, what it reads with `WorkspaceIndex::target` (`t` of `t.c`), and never classify tokens themselves. Each LSP feature is one module (`goto_def`, `references`, `rename`, `hover`, `completion`, `semantic`, `symbols`, `diagnostics`).
 - A new LSP feature needs: its module; its capability and handler in `backend.rs`; a call in `q_ls::exercise` (`lib.rs`, so it is fuzzed); a request in `tests/lsp.rs`'s `every_request_is_routed`.
 - A new node kind goes in `syntax_kind.rs` and needs a case in `q_oracle.rs`'s `to_q`; without one, statements containing it silently drop out of the oracle.
 - Offsets: `TextSize`/`u32` in the CST and stored definition sites, `usize` bytes in `Document`, `ParseError` and features, LSP `Position` (UTF-16) only via `Document::offset_of`/`position_of`.
 
 # q semantics
 
-Check behaviour against a real q 4.1 (`q script.q -q`) before changing it: intuition about q edge cases is often wrong, and `parse` shows structure only (run a form with `value` to see what it does). The rules are documented where they are implemented: comments, the terminator and number signs in `parser.rs` (`lex`); literal tokens in `lexer/src/token.rs`; expressions, vectors and compositions in `grammar/expressions.rs`; names and namespaces in `binder.rs`; dot notation in `diagnostics.rs`. The ones easiest to get wrong:
+Check behaviour against a real q 4.1 (`q script.q -q`) before changing it: intuition about q edge cases is often wrong, and `parse` shows structure only (run a form with `value` to see what it does). The rules are documented where they are implemented: comments, the terminator and number signs in `parser.rs` (`lex`); literal tokens in `lexer/src/token.rs`; expressions, vectors and compositions in `grammar/expressions.rs`; names, namespaces and what dot notation reads in `binder.rs`; where it signals in `diagnostics.rs`. The ones easiest to get wrong:
 
 - Right to left with no precedence and no prefix verbs (`-x` is an error). Never add precedence.
 - No closures. A name is local iff it is a parameter or the target of a plain `name:` in that lambda.

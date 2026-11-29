@@ -323,8 +323,8 @@ impl LanguageServer for QLanguageServer {
         &self,
         params: TextDocumentPositionParams,
     ) -> Result<Option<PrepareRenameResponse>> {
-        self.with_doc(&params.text_document.uri, |doc, _| {
-            crate::rename::prepare_rename(doc, params.position)
+        self.with_doc(&params.text_document.uri, |doc, ws| {
+            crate::rename::prepare_rename(doc, params.position, ws)
         })
         .await
     }
