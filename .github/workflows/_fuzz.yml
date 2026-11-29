@@ -49,10 +49,13 @@ jobs:
           workspaces: fuzz
 
       - name: install cargo-fuzz
-        # Pinned, with its own lockfile. The rust-cache step above caches
-        # ~/.cargo/bin between runs.
-        working-directory: fuzz
-        run: cargo install cargo-fuzz --version 0.13.1 --locked
+        # Pinned, with its own lockfile, and built with the repo's stable:
+        # on nightly, rustix's Linux backend uses `rustc_*` attributes and
+        # fails to build. Only the fuzz targets need nightly. The rust-cache
+        # step above caches ~/.cargo/bin between runs.
+        run: |
+          rustup toolchain install
+          cargo install cargo-fuzz --version 0.13.1 --locked
 
       # Keep the corpus between runs so each one builds on the last: restore
       # the newest, and save even when the run finds a crash or times out.
