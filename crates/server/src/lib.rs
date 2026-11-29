@@ -22,17 +22,30 @@ mod workspace_index;
 pub use backend::QLanguageServer;
 
 /// Run every editor feature over `text` at every token, for the fuzzer
-/// (`fuzz/fuzz_targets/document.rs`) to look for panics. `text` is open in
-/// a workspace that also holds a copy of it in another file, so cross-file
-/// paths run too, and each token boundary must map to an editor position
-/// and back.
+/// (`fuzz/fuzz_targets/document.rs`) to look for panics. `text` is opened,
+/// then changed by `edits` in one `didChange`, each `([start line, start
+/// character, end line, end character], replacement)` in editor (UTF-16)
+/// positions. A copy of the result is open in another file, so cross-file
+/// paths run too, and each token boundary must map to an editor
+/// position and back.
 #[doc(hidden)]
-pub fn exercise(text: &str) {
-    use tower_lsp_server::ls_types::Uri;
+pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
+    use tower_lsp_server::ls_types::{Position, Range, TextDocumentContentChangeEvent, Uri};
     let [uri, other]: [Uri; 2] = ["file:///fuzz.q", "file:///other.q"].map(|u| u.parse().unwrap());
+    let mut doc = document::Document::new(text.to_string(), 0);
+    let changes = edits
+        .iter()
+        .map(|&([sl, sc, el, ec], new)| TextDocumentContentChangeEvent {
+            range: Some(Range::new(Position::new(sl, sc), Position::new(el, ec))),
+            range_length: None,
+            text: new.to_string(),
+        })
+        .collect();
+    doc.apply_changes(changes, 1);
+    let len = doc.text().len();
     let mut workspace = workspace_index::WorkspaceIndex::default();
-    workspace.insert(other, document::Document::new(text.to_string(), 0));
-    workspace.insert(uri.clone(), document::Document::new(text.to_string(), 0));
+    workspace.insert(other, document::Document::new(doc.text().to_string(), 0));
+    workspace.insert(uri.clone(), doc);
     let doc = workspace.get(&uri).unwrap();
     diagnostics::compute_diagnostics(doc, &workspace, &config::Config::default());
     semantic::semantic_tokens(doc);
@@ -40,7 +53,7 @@ pub fn exercise(text: &str) {
     let tokens = syntax::tokens(&doc.parse().syntax()).filter(|t| !t.kind().is_trivia());
     for offset in tokens
         .map(|t| usize::from(t.text_range().start()))
-        .chain([text.len()])
+        .chain([len])
     {
         let pos = doc.position_of(offset);
         assert_eq!(
