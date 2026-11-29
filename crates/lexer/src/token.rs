@@ -11,9 +11,13 @@ use logos::Logos;
 #[derive(Logos, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[logos(skip r"[ \t]+")] // skip horizontal whitespace only
 #[logos(subpattern ymd = r"[0-9]{4}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])")]
-// Time after `D`/`T`: a bare hour (`D0`), or `hh:mm:ss.fff` cut short after
-// any colon (`D12:`, `D12:30`).
-#[logos(subpattern hms = r"([0-9]{1,2}|[0-9]{2}:([0-5][0-9](:([0-5][0-9](\.[0-9]*)?)?)?)?)?")]
+// Time after `D` (nanoseconds) or `T` (milliseconds): a bare hour (`D0`),
+// or `hh:mm:ss.fff` cut short (`D12:30`). q reads fixed-width fields, so a
+// trailing `:` may follow only a whole field: the hour, the seconds, or a
+// fraction at full precision (`D12:`, `D12:30:45:`, `T12:30:45.123:`, but
+// not `D12:30:` or `D12:30:45.5:`). q also takes a bare `T:`.
+#[logos(subpattern hmsn = r"([0-9]{1,2}|[0-9]{2}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]{0,8}|\.[0-9]{9,}:?)?)?)?)?")]
+#[logos(subpattern hmsm = r"(:|[0-9]{1,2}|[0-9]{2}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]{0,2}|\.[0-9]{3,}:?)?)?)?)?")]
 pub enum Token {
     // -----------------------------------------------------------------------
     // Literals
@@ -36,7 +40,7 @@ pub enum Token {
     Float,
 
     /// Timestamp literal: `2024.01.15D12:30:00.000000000`, `2024.01.15D`, `0p`, `0Np`
-    #[regex(r"(?&ymd)D(?&hms)|[0-9]+p|0[NWnw]p")]
+    #[regex(r"(?&ymd)D(?&hmsn)|[0-9]+p|0[NWnw]p")]
     Timestamp,
 
     /// Date literal: `2024.01.15`, `0Nd`
@@ -52,11 +56,11 @@ pub enum Token {
     Guid,
 
     /// Timespan literal: `1D`, `0D00`, `0D12:30:00.000000000`, `5n`, `0Nn`
-    #[regex(r"[0-9]+D(?&hms)|[0-9]+n|0[NWnw]n")]
+    #[regex(r"[0-9]+D(?&hmsn)|[0-9]+n|0[NWnw]n")]
     Timespan,
 
     /// Datetime literal: `2024.01.15T12:30:00.000`, `0Nz`
-    #[regex(r"(?&ymd)T(?&hms)|0[NWnw]z")]
+    #[regex(r"(?&ymd)T(?&hmsm)|0[NWnw]z")]
     Datetime,
 
     /// Minute literal: `12:30`, `12:` and `12:30:` (a trailing colon ends a
@@ -64,12 +68,14 @@ pub enum Token {
     #[regex(r"[0-9]{2,}:([0-5][0-9]:?)?u?|[0-9]+u|0[NWnw]u")]
     Minute,
 
-    /// Second literal: `12:30:45`, `12:30:45:`, `5v`, `0Nv`
-    #[regex(r"[0-9]{2,}:[0-5][0-9]:[0-5][0-9]:?v?|[0-9]+v|0[NWnw]v")]
+    /// Second literal: `12:30:45`, `12:30:45:`, `12:30:45:v`, `12:30:45v:`,
+    /// `5v`, `0Nv`
+    #[regex(r"[0-9]{2,}:[0-5][0-9]:[0-5][0-9](:?v?|v:)|[0-9]+v|0[NWnw]v")]
     Second,
 
-    /// Time literal: `12:30:45.678`, `12:30:45t`, `5t`, `0Nt`
-    #[regex(r"[0-9]{2,}:[0-5][0-9]:[0-5][0-9](\.[0-9]*t?|t)|[0-9]+t|0[NWnw]t")]
+    /// Time literal: `12:30:45.678`, `12:30:45t`, `5t`, `0Nt`; a trailing `:`
+    /// after `t` or exactly three decimals (`12:30:45.678:`)
+    #[regex(r"[0-9]{2,}:[0-5][0-9]:[0-5][0-9](\.[0-9]*t?|t:?|\.[0-9]{3}:)|[0-9]+t|0[NWnw]t")]
     Time,
 
     /// Byte literal: `0x2A` (atom), `0x`, `0x2A3B` (list)
@@ -255,8 +261,13 @@ pub enum Token {
     // Error (unrecognized input)
     // -----------------------------------------------------------------------
     /// Unrecognised input, including number-like words that are no literal
-    /// (`2b`, `1.5i`). Lowest priority, so only wins as the longest match.
-    #[regex(r"\.?[0-9]([0-9A-Za-z.]|e[-+][0-9]|[0-9]:[0-9A-Za-z])*", priority = 0)]
+    /// (`2b`, `1.5i`), and a literal q doesn't let a `:` follow (`1.5:`,
+    /// `0D12:30:`). Lowest priority, so only wins as the longest match: `12:`
+    /// stays a minute and `1:` a file verb.
+    #[regex(
+        r"\.?[0-9]([0-9A-Za-z.]|e[-+][0-9]|[0-9]:[0-9A-Za-z])*:?",
+        priority = 0
+    )]
     Error,
 }
 
@@ -434,6 +445,35 @@ mod tests {
     ("12:30:45:", "Second"),
     ("100D12:", "Timespan"),
     ("2000.01.01D12:", "Timestamp"),
+    // A trailing `:` only after a whole time field (q 4.1).
+    ("0D12:30:45:", "Timespan"),
+    ("0D12:30:45.123456789:", "Timespan"),
+    ("2000.01.01D12:30:45:", "Timestamp"),
+    ("2000.01.01T12:30:45:", "Datetime"),
+    ("2000.01.01T12:30:45.123:", "Datetime"),
+    ("2000.01.01T:", "Datetime"),
+    ("12:30:45v:", "Second"),
+    ("12:30:45:v", "Second"),
+    ("12:30:45t:", "Time"),
+    ("12:30:45.123:", "Time"),
+    ("0D12:30:", "Error"),
+    ("0D1:", "Error"),
+    ("0D:", "Error"),
+    ("0D12:30:45.5:", "Error"),
+    ("2000.01.01D12:30:", "Error"),
+    ("2000.01.01T12:30:", "Error"),
+    ("12:30:45.12:", "Error"),
+    ("12:30u:", "Error"),
+    // Only a time can end in `:`; `0:`, `1:` and `2:` are file verbs.
+    ("2000.01.01:", "Error"),
+    ("2000.01m:", "Error"),
+    ("1.5:", "Error"),
+    ("1b:", "Error"),
+    ("0Ng:", "Error"),
+    ("5p:", "Error"),
+    ("0x01:", "Error"),
+    ("3:", "Error"),
+    ("2000.01.01 :", "Date Colon"),
     ("10: x", "Minute Ident"),
     ("0:x", "FileOp0 Ident"),
     // Number-like words that are no literal are one error token.
