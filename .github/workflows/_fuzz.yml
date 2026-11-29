@@ -35,7 +35,7 @@ jobs:
         target: [parse, document]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The nightly pinned in fuzz/rust-toolchain.toml, the same as locally,
       # and one cache per target and sanitizer: their builds differ.
@@ -55,7 +55,7 @@ jobs:
 
       # Keep the corpus between runs so each one builds on the last: restore
       # the newest, and save even when the run finds a crash or times out.
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: fuzz/corpus/${{ matrix.target }}
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
@@ -74,7 +74,7 @@ jobs:
           mkdir -p corpus/$TARGET
           cargo fuzz run -s $SANITIZER $TARGET corpus/$TARGET ../crates/parser/tests/data/real_q -- -max_total_time=$MAX_TIME -timeout=10 -max_len=4096
 
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         if: always()
         with:
           path: fuzz/corpus/${{ matrix.target }}
@@ -82,7 +82,7 @@ jobs:
 
       - name: upload crashes
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.artifact_name }}-${{ matrix.target }}
           path: fuzz/artifacts/

@@ -1,0 +1,12 @@
+# Update PRs for the actions the workflows use, and for the ones the local
+# rust-setup action uses. Third-party actions are pinned to commit SHAs;
+# Dependabot bumps the SHA and its version comment together.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: ["/", "/.github/actions/rust-setup"]
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
