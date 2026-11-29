@@ -15,6 +15,10 @@ on:
         description: "Job-level timeout in minutes (safety net above max_total_time)"
         type: number
         required: true
+      sanitizer:
+        description: "cargo-fuzz sanitizer: address, or none for about 6x the executions (our crates forbid unsafe)"
+        type: string
+        required: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -35,10 +39,10 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@nightly
 
-      # One cache per target: their dependency sets differ.
+      # One cache per target and sanitizer: their builds differ.
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.target }}-${{ inputs.sanitizer }}
           workspaces: fuzz
 
       - name: install cargo-fuzz
@@ -59,13 +63,14 @@ jobs:
         env:
           MAX_TIME: ${{ inputs.max_total_time }}
           TARGET: ${{ matrix.target }}
+          SANITIZER: ${{ inputs.sanitizer }}
         # New inputs go to the first corpus directory, so the real q fixtures
         # come second as read-only seeds; `-max_len` truncates the large ones
         # to keep executions fast. `+nightly` overrides the repo's pinned
         # stable (rust-toolchain.toml).
         run: |
           mkdir -p fuzz/corpus/$TARGET
-          cargo +nightly fuzz run $TARGET fuzz/corpus/$TARGET crates/parser/tests/data/real_q -- -max_total_time=$MAX_TIME -timeout=10 -max_len=4096
+          cargo +nightly fuzz run -s $SANITIZER $TARGET fuzz/corpus/$TARGET crates/parser/tests/data/real_q -- -max_total_time=$MAX_TIME -timeout=10 -max_len=4096
 
       - uses: actions/cache/save@v4
         if: always()
