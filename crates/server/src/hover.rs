@@ -74,6 +74,7 @@ mod tests {
     #[rustfmt::skip]
     const CASES: &[(&str, Option<&str>)] = &[
         ("«count x", Some("**count** - Count elements")),             // builtin doc
+        ("«setenv", Some("**setenv** - Set env variable")),           // every reserved name has one
         ("a «: 1", Some("**`:`** - Assign (dyadic) / Identity (monadic)")),
         ("read0 `«:f.txt", None),                                     // `:` of a symbol isn't an operator
         ("f:1; «f", Some("**`f`**")),
