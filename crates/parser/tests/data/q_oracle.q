@@ -265,3 +265,9 @@ f\x
 +\x
 x \y
 "s"\x
+x+ \y
+x+	\y
+x+\\y
+x+ \l f
+x \l f
+x,\:y

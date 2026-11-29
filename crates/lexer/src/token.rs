@@ -242,7 +242,8 @@ pub enum Token {
     #[regex(r"\\[a-zA-Z][^\r\n]*")]
     SystemCmd,
 
-    /// Backslash — scan adverb (bare `\` not followed by a letter or `\`)
+    /// Backslash — scan adverb (bare `\` not followed by a letter or `\`;
+    /// the parser's `lex` also makes any `\` outside column 0 one)
     #[token("\\")]
     Backslash,
 
