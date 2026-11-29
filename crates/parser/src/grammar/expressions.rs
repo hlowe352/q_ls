@@ -58,15 +58,6 @@ pub(crate) fn with_qsql_flags<T>(
 /// Continue an expression after its first term `lhs` (a verb if `verb`),
 /// which began at token index `start`. Returns whether it is verb-valued.
 fn rest(p: &mut Parser, lhs: CompletedMarker, verb: bool, start: usize) -> bool {
-    // A `\cmd` on the same line as an expression (`f\x`) is most likely a
-    // mistyped scan; system commands only start a line.
-    while p.at(SystemCmd) && !at_boundary(p) {
-        let text = p.current_text().unwrap_or("\\...").to_string();
-        p.error(format!(
-            "unexpected `{text}`; did you mean a scan adverb? \
-             Use `(f\\) x` or `f\\[x]` for scan-apply"
-        ));
-    }
     if at_boundary(p) {
         return verb;
     }
