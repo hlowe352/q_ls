@@ -1,43 +1,42 @@
 # q-ls
 
-A high-performance language server for q/kdb+ 4.1.
+A language server for q/kdb+ 4.1: diagnostics (parse errors, code q rejects
+such as `-x` or `1j 2`, unresolved names, dot notation on dictionaries,
+unindented closing brackets), go to definition, references, rename, hover,
+completion, semantic tokens and document symbols, across every `.q` file in the
+workspace.
 
-## Features
+## Layout
 
-- **Diagnostics** - Real-time syntax error reporting
-- **Completion** - Built-in functions, keywords, and document identifiers
-- **Hover** - Documentation for operators and built-in functions
-- **Go to Definition** - Navigate to variable assignments
-- **Document Symbols** - Outline view of assignments and functions
+- `crates/lexer`: tokenizer (logos)
+- `crates/parser`: lossless syntax tree (rowan)
+- `crates/server`: the `q-ls` server (tower-lsp-server)
+- `crates/test-support`, `fuzz/`: test tooling
 
-## Architecture
+## Build and test
 
-- **Lexer** (`crates/lexer`) - Fast tokenization via `logos`
-- **Parser** (`crates/parser`) - Lossless CST via `rowan` (inspired by rust-analyzer)
-- **Server** (`crates/server`) - LSP protocol via `tower-lsp`
-
-All operators use q's right-to-left evaluation semantics. The parser produces a
-lossless concrete syntax tree that preserves whitespace and comments, enabling
-accurate source mapping for diagnostics and navigation.
-
-## Building
-
-```
-cargo build --release
+```sh
+cargo build --release                   # target/release/q-ls
+cargo install --path crates/server      # puts q-ls on your PATH
+cargo test --workspace --all-targets
 ```
 
-The binary is at `target/release/q-ls`.
+`rustup` installs the pinned toolchain (`rust-toolchain.toml`) on first build.
+Optional tools:
 
-## Running Tests
+- a q 4.1 binary (`$Q_BIN`, else `~/.kx/bin/q`): two test suites compare the
+  parser's trees and the binder's global definitions against real q, and are
+  skipped without it
+- a nightly toolchain and `cargo-fuzz`: the fuzz targets in `fuzz/`
+- `cargo-llvm-cov`: coverage
 
-```
-cargo test --all
-```
+`cargo run -p q-parser --example print_tree -- file.q` prints a file's syntax
+tree. `CLAUDE.md` describes the conventions, what each test suite covers, and
+where a change's tests go.
 
 ## Usage
 
-The language server communicates over stdio. Configure your editor's LSP client
-to launch the `q-ls` binary. Neovim (0.11+):
+The server speaks LSP over stdio. Neovim 0.11+:
 
 ```lua
 vim.filetype.add({ extension = { q = 'q' } })
@@ -45,13 +44,11 @@ vim.lsp.config('q_ls', { cmd = { 'q-ls' }, filetypes = { 'q' }, root_markers = {
 vim.lsp.enable('q_ls')
 ```
 
-## q/kdb+ 4.1 Coverage
+The workspace is the git root containing the editor's folder (or the first
+opened file). `.gitignore` / `.ignore` apply, and hidden directories are
+skipped. An optional `.q-ls.json` there, read at startup, lists names defined
+only at run time, so they don't warn as unresolved:
 
-- All q data types (integer, float, boolean, string, symbol, date, time, timestamp)
-- Lambda expressions with explicit and implicit parameters
-- qSQL (select, exec, update, delete with by/from/where clauses)
-- Adverbs (each, over, scan, prior, each-right, each-left)
-- System commands
-- Namespaces (dotted identifiers)
-- Control flow ($[cond;true;false])
-- Tables and dictionaries
+```json
+{ "suppress_unresolved": [".proc.proctype"] }
+```
