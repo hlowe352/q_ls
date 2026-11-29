@@ -1,8 +1,0 @@
-// IPC connection pa;
-testquote:(10?`4;(5?50.0,+)505?50.0;10?100.0;10?100i;10?10["ls ",tplogdir] like string[procnadate(dateof)
-  .dqe.runquery[funct;(vars;ecs tin(ousing functions from helperfunctions.q)
-startproc:startorstopproc["start";;processcsv];
-stopproc:startorstopproc["stop";;processcsv];
-
-// Flag to save tests to disk
-.k4.savetodisk:1b;

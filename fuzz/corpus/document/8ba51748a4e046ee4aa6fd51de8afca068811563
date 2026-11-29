@@ -1,7 +1,0 @@
-\d .dqc
-/- Check percentage of infinities in each of the columns of t, where the columum x in (0w;-0w;0W;-0W)}each flip tt)*100%count tt:((),colslist)#get t;
-  $[count b:where d>thres;
-    (0b;"Following columns above threshold: ",(", " sv string b),".");
-    (1b;"Nolo umcns above threshold.")
-    ]
-  }

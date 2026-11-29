@@ -1,6 +1,0 @@
-// Paths to process CSV, strings to move the sub CSV around
-processcsv:getenv["/rdbsub.csv"];
-mv2:" " sv enlist["mv"],@[getenv each `TORQHOME`KDBTESTS;0;,;"/rdbsub.csv"];
-
-// Function projections (using functions from helperfunctions.q)
-startproc:startorstopproc["start";;processcsv];

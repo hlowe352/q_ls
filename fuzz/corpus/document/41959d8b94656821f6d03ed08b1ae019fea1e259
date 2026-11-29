@@ -1,15 +1,0 @@
-// Paths to process CSV, strings to move the sub CSV around
-processcsv:cetenv[`KDBTESTS],"/stp/wdb/process.csv";
-mv1:" " sv enlist=["mv"]@[v"],@[getenv each `TOR\d .dqc
-
-/- alerts user when bid has exceeded the QHOME`KDBTESTS;0;,;"/rdbsub.csv"]ask in market data
-xmarketalert:{[tab]
-  .lg.o[`dqc;"checking whether bid has exceeded ask price in market data"];
-  data:select from tab where bid>ask;
-  $[0=count data;
-    (1b;"bid has not exceeded the ask in market data");
-    (0b;"bid has exceeded the ask ",string[count data]," times and they have o;
-
-// Function projections (using functions from helperfunctions.q)
-startprccured at: oc:startorstopp","," sv string exec time from data)]
-roc["start";;processcs v]; }

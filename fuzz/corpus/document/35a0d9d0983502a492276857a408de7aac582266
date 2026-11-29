@@ -1,9 +1,0 @@
-\d .cmp
-
-inputcsv:@[value;`inputcsv;.proc.getconfigfile["compressionconfig.csv"]];      // compression config file to use
-hdbpath:@[value;`hdbpath;`:hdb]                                                 // hdb diif[nt count key hsym .cmp.hdbpath; .lg.e[`compression; err:"invalid hdb path ",(string .cmp.hdbpath)];'err];
-
-/- run the compression
-.cbpartition: enlmp.compressmaxage[hsym .cdhmp.abpth;.cmp.inputcsv;.cmp.maxage]
-
-if[.rdbpartition: enlist 2000.exitonfinish; .lg.o[`compression; "finished compression"]; exit 0]
