@@ -1,5 +1,6 @@
-//! Running a real q for the oracle tests (`q_oracle`, `binding_oracle`).
-//! Tests are skipped when no q binary is found.
+//! Running a real q for the oracle tests (`q_oracle`, `binding_oracle`),
+//! which are skipped when no q binary is found; and the real q fixtures
+//! the benchmarks run over.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -39,4 +40,23 @@ pub fn run_q(q: &Path, script: &str) -> Result<String, String> {
         Some(body) => Ok(body.to_string()),
         None => Err(format!("{stdout}{}", String::from_utf8_lossy(&out.stderr))),
     }
+}
+
+/// The real q fixtures (`crates/parser/tests/data/real_q`), by file name.
+///
+/// # Panics
+///
+/// If the fixtures can't be read.
+#[must_use]
+pub fn real_q() -> Vec<String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../parser/tests/data/real_q");
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    paths.sort();
+    paths
+        .iter()
+        .map(|p| std::fs::read_to_string(p).unwrap())
+        .collect()
 }

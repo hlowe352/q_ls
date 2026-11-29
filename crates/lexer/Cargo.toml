@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+# `cargo bench` runs only the criterion benches, so they get its flags.
+[lib]
+bench = false
+
 [dependencies]
 logos = { workspace = true }
 
