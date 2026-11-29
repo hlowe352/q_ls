@@ -240,7 +240,9 @@ impl Builder {
                 }
                 SyntaxKind::LiteralExpr => {
                     if let Some((token, role)) = named_symbol(&node) {
-                        if node.parent().is_some_and(|bin| assigns_dot_signal(&bin)) {
+                        // `set` replaces the value; `upsert` and `insert` add rows.
+                        let set = node.parent().filter(|bin| verb_is(bin, "set"));
+                        if set.is_some_and(|bin| assigns_dot_signal(&bin)) {
                             self.dot_signals.insert(token.text_range().start().into());
                         }
                         self.push(token, true, role, lambda, &ns);
@@ -298,7 +300,11 @@ impl Builder {
         let declares =
             root || (op.kind() == SyntaxKind::Colon && lhs.kind() != SyntaxKind::IndexExpr);
         let role = if declares { Role::Declare } else { Role::Amend };
-        let dot_signals = assigns_dot_signal(bin);
+        // Only a whole new value counts: not `t,:row` or `d[k]:v`.
+        let replaces = matches!(op.kind(), SyntaxKind::Colon | SyntaxKind::ColonColon)
+            && !pattern
+            && lhs.kind() != SyntaxKind::IndexExpr;
+        let dot_signals = replaces && assigns_dot_signal(bin);
         let targets: Vec<SyntaxToken> = if pattern {
             lhs.children()
                 .filter_map(|entry| tokens(&entry).find(is_ident_token))
@@ -458,6 +464,15 @@ fn signals_on_dot(value: &SyntaxNode) -> bool {
         }
         _ => false,
     }
+}
+
+/// Is `bin`'s verb the name `verb` (`` `d set x ``)?
+fn verb_is(bin: &SyntaxNode, verb: &str) -> bool {
+    bin.kind() == SyntaxKind::BinExpr
+        && bin
+            .children_with_tokens()
+            .filter_map(SyntaxElement::into_token)
+            .any(|t| t.kind() == SyntaxKind::Ident && t.text() == verb)
 }
 
 /// Is `bin`'s verb `!`?

@@ -229,8 +229,13 @@ mod tests {
         ("k:0!t; k.a", &[]),
         ("k:`a xkey t; k.a", &[]),                          // xkey not tracked
         ("k:select a by b from t; k.a", &["k.a"]),
-        ("e:exec a by b from t; e.a", &[]),                 // general list
+        ("e:exec a by b from t; e.a", &[]),                 // keys and values unknown
         ("`d set `a`b!1 2; d.a", &["d.a"]),
+        ("`t upsert ([a:5;b:6]); t.a", &[]),                // a row, not t's value
+        ("`t insert ([a:5;b:6]); t.a", &[]),
+        ("t,:([a:5;b:6]); t.a", &[]),
+        ("n[`k]:([a:5;b:6]); n.x", &[]),
+        ("f:{d::([a:1])}; d.a", &["d.a"]),                  // `::` replaces the global
     ];
 
     #[test]
