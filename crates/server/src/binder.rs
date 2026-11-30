@@ -24,7 +24,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use q_parser::ast::{Assign, Binary, Call, Lambda, Literal, Table};
+use q_parser::ast::{Assign, Binary, Call, Lambda, Literal, Table, unparen};
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 use smol_str::SmolStr;
 
@@ -407,17 +407,16 @@ fn is_name(node: &SyntaxNode, token: &SyntaxToken) -> bool {
 /// (`([a:1;b:2])`, `` `a`b!1 2 ``; see [`q_parser::joins_to_vector`]).
 /// Anything computed is unknown, so it doesn't.
 fn signals_on_dot(value: &SyntaxNode) -> bool {
-    if let Some(table) = Table::cast(value.clone()) {
-        return table.is_keyed();
-    }
     match value.kind() {
+        SyntaxKind::TableExpr => Table::cast(value.clone()).is_some_and(|t| t.is_keyed()),
         SyntaxKind::SelectExpr => value.children().any(|c| c.kind() == SyntaxKind::ByClause),
         SyntaxKind::DictExpr => q_parser::joins_to_vector(value),
         _ => Binary::cast(value.clone())
             .filter(|b| b.verb().is_some_and(|v| v.kind() == SyntaxKind::Bang))
             .is_some_and(|b| {
+                let left = b.left().map(|l| unparen(&l));
                 // `n!t` keys the first `n` columns; `0!t` unkeys.
-                match b.left().and_then(Literal::cast).and_then(|l| l.integer()) {
+                match left.and_then(Literal::cast).and_then(|l| l.integer()) {
                     Some(n) => n > 0,
                     None => b.right().is_some_and(|r| q_parser::joins_to_vector(&r)),
                 }

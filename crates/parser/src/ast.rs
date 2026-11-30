@@ -114,14 +114,19 @@ impl Binary {
 
 /// `target:value`, `target::value` or `target op: value`.
 #[derive(Clone, Debug)]
-pub struct Assign(Binary);
+pub struct Assign(Binary, K);
 
 impl Assign {
     #[must_use]
     pub fn cast(node: SyntaxNode) -> Option<Self> {
         let bin = Binary::cast(node)?;
         let op = bin.verb()?.kind();
-        matches!(op, K::Colon | K::ColonColon | K::CompoundAssign).then_some(Self(bin))
+        matches!(op, K::Colon | K::ColonColon | K::CompoundAssign).then_some(Self(bin, op))
+    }
+
+    #[must_use]
+    pub fn syntax(&self) -> &SyntaxNode {
+        self.0.syntax()
     }
 
     /// A name, an item (`x[i]`) or a pattern (`(a;b)`).
@@ -133,7 +138,7 @@ impl Assign {
     /// `Colon`, `ColonColon` or `CompoundAssign`.
     #[must_use]
     pub fn op(&self) -> K {
-        self.0.verb().map_or(K::Colon, |t| t.kind())
+        self.1
     }
 
     #[must_use]
@@ -148,8 +153,9 @@ impl Assign {
             .is_some_and(|t| matches!(t.kind(), K::ListExpr | K::ParenExpr))
     }
 
-    /// Does it give one name a whole new value: `:` or `::` to a name, not
-    /// to an item (`x[i]:v`), a pattern, or with an operator (`x+:1`)?
+    /// Does it give its target a whole new value: `:` or `::` to a name,
+    /// not to an item (`x[i]:v`), a pattern, or with an operator (`x+:1`)?
+    /// An entry ([`Assign::is_entry`]) passes too: it names, not assigns.
     #[must_use]
     pub fn replaces(&self) -> bool {
         self.op() != K::CompoundAssign
@@ -161,35 +167,30 @@ impl Assign {
     /// `([a:1])`, rather than an assignment? Its name is not a variable.
     #[must_use]
     pub fn is_entry(&self) -> bool {
+        // Up through wrappers, as `entry_value` reads down: `([(a:1)])`.
         let owner = self
-            .0
             .syntax()
-            .parent()
-            .filter(|s| self.op() == K::Colon && s.kind() == K::ExprStmt)
-            .and_then(|s| s.parent());
-        owner.is_some_and(|o| match o.kind() {
-            K::TableExpr => true,
-            K::ArgList => o
-                .parent()
-                .is_some_and(|p| matches!(p.kind(), K::TableKeys | K::DictExpr)),
-            _ => false,
-        })
+            .ancestors()
+            .skip(1)
+            .find(|a| !matches!(a.kind(), K::ExprStmt | K::ParenExpr));
+        self.1 == K::Colon
+            && owner.is_some_and(|o| match o.kind() {
+                K::TableExpr => true,
+                K::ArgList => o
+                    .parent()
+                    .is_some_and(|p| matches!(p.kind(), K::TableKeys | K::DictExpr)),
+                _ => false,
+            })
     }
 }
 
 impl Call {
-    /// What is called, without parentheses: `f` of `(f)[1]`; `None` for a
-    /// token (`+[a]`).
+    /// What is called, without parentheses: `f` of `(f)[1]`.
     #[must_use]
     pub fn callee(&self) -> Option<SyntaxNode> {
-        let first = self
-            .0
-            .children_with_tokens()
-            .find(|e| !e.kind().is_trivia())?;
-        Some(unparen(&first.into_node()?))
+        self.0.first_child().map(|c| unparen(&c))
     }
 
-    /// The arguments ([`slots`]); empty with no argument list.
     #[must_use]
     pub fn args(&self) -> Vec<Option<SyntaxNode>> {
         arg_list(&self.0)
@@ -331,6 +332,9 @@ mod tests {
         ("([k:1] v:2)", K::Colon, "1", true, true),
         ("([]c:1)", K::Colon, "1", true, true),
         ("f[a:1]", K::Colon, "1", true, false),
+        ("([(a:1);b:2])", K::Colon, "1", true, true),
+        ("([] (c:1))", K::Colon, "1", true, true),
+        ("([] f (c:1))", K::Colon, "1", true, false),
     ];
 
     #[test]

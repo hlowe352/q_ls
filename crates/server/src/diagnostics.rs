@@ -227,6 +227,7 @@ mod tests {
         ("d:([a:1]); d.a", &["d.a"]),
         ("k:1!t; k.a", &["k.a"]),
         ("k:0!t; k.a", &[]),
+        ("k:(1)!t; k.a", &["k.a"]),
         ("k:`a xkey t; k.a", &[]),                          // xkey not tracked
         ("k:select a by b from t; k.a", &["k.a"]),
         ("e:exec a by b from t; e.a", &[]),                 // keys and values unknown
