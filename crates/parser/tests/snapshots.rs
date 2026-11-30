@@ -204,6 +204,9 @@ fn diagnostics() {
         ("select a by\n  / note\n  a from t", "a"),    // past a comment
         ("select a,:b by a from t", "a"),              // `,:` separates columns
         ("select (a):b by a from t", "a"),             // a parenthesised name
+        ("select f[a] by a from t", "a"),              // a call's last argument
+        ("select ([] c:a) by a from t", "a"),          // a table's last column
+        ("select ([c:a]) by a from t", "a"),           // a dictionary's last entry
     ] {
         let p = parse(src);
         let spans: Vec<_> = p

@@ -136,10 +136,8 @@ fn fixture_statements() -> Vec<String> {
                         .is_some_and(|p| matches!(p.kind(), K::Root | K::Lambda))
             });
             for stmt in statements {
-                let Some(first) = q_parser::first_token(&stmt) else {
-                    continue;
-                };
-                let start: usize = first.text_range().start().into();
+                let first = q_parser::first_token(&stmt).map(|t| t.text_range());
+                let start: usize = first.unwrap_or(stmt.text_range()).start().into();
                 let src = &text[start..usize::from(stmt.text_range().end())];
                 if src.len() <= MAX_LEN && q_parser::parse(src).errors.is_empty() {
                     out.insert(src.to_string());
@@ -166,9 +164,7 @@ fn parentheses_are_transparent() {
                 "{variant:?} doesn't parse"
             );
             checked += 1;
-            if meaning(&variant) != want {
-                failures.push(variant);
-            }
+            failures.extend((meaning(&variant) != want).then_some(variant));
         }
     }
     assert!(

@@ -85,25 +85,22 @@ fn render_dir(dir: &Path) -> String {
 #[test]
 fn snapshots() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let update = std::env::var("UPDATE_SNAPSHOTS").is_ok_and(|v| v == "1");
     for dir in ["real_q", "corpus"] {
         let got = render_dir(&root.join("../parser/tests/data").join(dir));
         let path = root.join("tests/snapshots").join(format!("{dir}.txt"));
-        if std::env::var("UPDATE_SNAPSHOTS").is_ok_and(|v| v == "1") {
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if update {
             std::fs::write(&path, &got).unwrap();
-            continue;
         }
         let want = std::fs::read_to_string(&path).unwrap_or_default();
         let (got, want): (Vec<_>, Vec<_>) = (got.lines().collect(), want.lines().collect());
-        if let Some(i) = (0..got.len().max(want.len())).find(|&i| got.get(i) != want.get(i)) {
-            let file = got[..i.min(got.len())]
-                .iter()
-                .rfind(|l| l.starts_with("== "));
-            panic!(
-                "{dir} changed in {file:?} (UPDATE_SNAPSHOTS=1 to accept, then review the git diff):\n  got  {:?}\n  want {:?}",
-                got.get(i),
-                want.get(i)
-            );
-        }
+        // The first differing line, with the file it is in.
+        let first = (0..got.len().max(want.len())).find(|&i| got.get(i) != want.get(i));
+        let file = |i| got.iter().take(i).rfind(|l| l.starts_with("== "));
+        let diff = first.map(|i| (file(i), got.get(i), want.get(i)));
+        assert_eq!(
+            diff, None,
+            "{dir} changed: (file, got, want); UPDATE_SNAPSHOTS=1 accepts"
+        );
     }
 }

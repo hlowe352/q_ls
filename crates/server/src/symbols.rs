@@ -53,13 +53,10 @@ fn symbols(doc: &Document, assign: &Assign) -> Vec<DocumentSymbol> {
         )
     };
     // Without leading trivia, which rowan gives the node.
-    let Some(start) = q_parser::first_token(assign.syntax()) else {
-        return Vec::new();
-    };
-    let whole = q_parser::TextRange::new(
-        start.text_range().start(),
-        assign.syntax().text_range().end(),
-    );
+    let node = assign.syntax().text_range();
+    let start =
+        q_parser::first_token(assign.syntax()).map_or(node.start(), |t| t.text_range().start());
+    let whole = q_parser::TextRange::new(start, node.end());
     let declared: Vec<_> = assign
         .targets()
         .into_iter()

@@ -28,21 +28,16 @@ pub fn outer(node: &SyntaxNode) -> Option<SyntaxNode> {
 }
 
 /// The entries of `[a;b]` or `(a;b)`, each without its `ExprStmt`; `None`
-/// where one is empty (`f[1;;2]`, `(1;)`). `f[]` has one empty entry.
+/// where one is empty (`f[1;;2]`, `(1;)`). `f[]` has one empty entry. Only
+/// statements are entries: not a table's keys (`[k:1]` of `([k:1] v:2)`).
 #[must_use]
 pub fn slots(node: &SyntaxNode) -> Vec<Option<SyntaxNode>> {
-    entries(node.children_with_tokens())
-}
-
-/// [`slots`] of a node's children `elems`.
-fn entries(elems: impl Iterator<Item = SyntaxElement>) -> Vec<Option<SyntaxNode>> {
     let (mut out, mut entry) = (Vec::new(), None);
-    for e in elems {
+    for e in node.children_with_tokens() {
         match e {
             SyntaxElement::Token(t) if t.kind() == K::Semi => out.push(entry.take()),
             SyntaxElement::Node(n) if n.kind() == K::ExprStmt => entry = n.first_child(),
-            SyntaxElement::Node(n) => entry = Some(n),
-            SyntaxElement::Token(_) => {}
+            _ => {}
         }
     }
     out.push(entry);
@@ -337,11 +332,7 @@ impl Table {
     /// Its value columns ([`slots`]), after any keys.
     #[must_use]
     pub fn columns(&self) -> Vec<Option<SyntaxNode>> {
-        entries(
-            self.0
-                .children_with_tokens()
-                .filter(|e| e.kind() != K::TableKeys),
-        )
+        slots(&self.0)
     }
 }
 
@@ -381,7 +372,7 @@ mod tests {
             .syntax()
             .descendants()
             .find_map(cast)
-            .unwrap_or_else(|| panic!("no such node in {src:?}"))
+            .expect(src)
     }
 
     fn text(node: Option<SyntaxNode>) -> String {
