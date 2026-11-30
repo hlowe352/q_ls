@@ -44,8 +44,14 @@ pub fn entry_value(entry: &SyntaxNode) -> SyntaxNode {
         .unwrap_or(entry)
 }
 
-macro_rules! view {
-    ($(#[$doc:meta])* $name:ident: $($kind:ident)|+) => {
+/// The [`slots`] of `node`'s `[…]`, empty without one.
+fn arg_list(node: &SyntaxNode) -> Vec<Option<SyntaxNode>> {
+    let list = node.children().find(|c| c.kind() == K::ArgList);
+    list.map_or_else(Vec::new, |l| slots(&l))
+}
+
+macro_rules! views {
+    ($($(#[$doc:meta])* $name:ident: $($kind:ident)|+;)*) => {$(
         $(#[$doc])*
         #[derive(Clone, Debug)]
         pub struct $name(SyntaxNode);
@@ -61,13 +67,23 @@ macro_rules! view {
                 &self.0
             }
         }
-    };
+    )*};
 }
 
-view!(
+views! {
     /// `left verb right`: `a+b`, `` `t set x ``, `a f/ b`, and assignments.
-    Binary: BinExpr
-);
+    Binary: BinExpr;
+    /// `f[a;b]`: a function call, or indexing.
+    Call: IndexExpr;
+    /// `{[a;b] …}` or `{x+y}`.
+    Lambda: Lambda;
+    /// A literal: `1`, `2020.01.02`, `"x"`, `` `a`b ``, `` `:f ``.
+    Literal: LiteralExpr | FileSymbolExpr;
+    /// `([a:1;b:2])`.
+    Dict: DictExpr;
+    /// `([] a:1 2)` or keyed, `([k:1 2] v:3 4)`.
+    Table: TableExpr;
+}
 
 impl Binary {
     /// The `i`th part: left, verb, right.
@@ -108,11 +124,6 @@ impl Assign {
         matches!(op, K::Colon | K::ColonColon | K::CompoundAssign).then_some(Self(bin))
     }
 
-    #[must_use]
-    pub fn syntax(&self) -> &SyntaxNode {
-        self.0.syntax()
-    }
-
     /// A name, an item (`x[i]`) or a pattern (`(a;b)`).
     #[must_use]
     pub fn target(&self) -> Option<SyntaxNode> {
@@ -151,6 +162,7 @@ impl Assign {
     #[must_use]
     pub fn is_entry(&self) -> bool {
         let owner = self
+            .0
             .syntax()
             .parent()
             .filter(|s| self.op() == K::Colon && s.kind() == K::ExprStmt)
@@ -164,11 +176,6 @@ impl Assign {
         })
     }
 }
-
-view!(
-    /// `f[a;b]`: a function call, or indexing.
-    Call: IndexExpr
-);
 
 impl Call {
     /// What is called, without parentheses: `f` of `(f)[1]`; `None` for a
@@ -185,17 +192,9 @@ impl Call {
     /// The arguments ([`slots`]); empty with no argument list.
     #[must_use]
     pub fn args(&self) -> Vec<Option<SyntaxNode>> {
-        self.0
-            .children()
-            .find(|c| c.kind() == K::ArgList)
-            .map_or_else(Vec::new, |a| slots(&a))
+        arg_list(&self.0)
     }
 }
-
-view!(
-    /// `{[a;b] …}` or `{x+y}`.
-    Lambda: Lambda
-);
 
 impl Lambda {
     /// The names of its signature, or `None` without one (`{x+y}`).
@@ -211,11 +210,6 @@ impl Lambda {
     }
 }
 
-view!(
-    /// A literal: `1`, `2020.01.02`, `"x"`, `` `a`b ``, `` `:f ``.
-    Literal: LiteralExpr | FileSymbolExpr
-);
-
 impl Literal {
     #[must_use]
     pub fn token(&self) -> Option<SyntaxToken> {
@@ -230,26 +224,13 @@ impl Literal {
     }
 }
 
-view!(
-    /// `([a:1;b:2])`.
-    Dict: DictExpr
-);
-
 impl Dict {
     /// Its entries (`a:1`), `None` where one is empty.
     #[must_use]
     pub fn entries(&self) -> Vec<Option<SyntaxNode>> {
-        self.0
-            .children()
-            .find(|c| c.kind() == K::ArgList)
-            .map_or_else(Vec::new, |a| slots(&a))
+        arg_list(&self.0)
     }
 }
-
-view!(
-    /// `([] a:1 2)` or keyed, `([k:1 2] v:3 4)`.
-    Table: TableExpr
-);
 
 impl Table {
     #[must_use]

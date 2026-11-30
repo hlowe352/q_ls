@@ -1,6 +1,7 @@
 use crate::binder::Role;
 use crate::document::Document;
 use crate::syntax::tokens;
+use q_parser::ast::{Assign, unparen};
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken};
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
@@ -57,7 +58,7 @@ fn symbol_for_assign(doc: &Document, bin: &SyntaxNode) -> Option<DocumentSymbol>
 
 /// The name `bin` declares (`name:`, or a top-level `name::`), if any.
 fn declared_name(doc: &Document, bin: &SyntaxNode) -> Option<SyntaxToken> {
-    let token = tokens(&bin.first_child()?)
+    let token = tokens(&Assign::cast(bin.clone())?.target()?)
         .find(|t| matches!(t.kind(), SyntaxKind::Ident | SyntaxKind::DottedIdent))?;
     doc.bindings()
         .name_at(token.text_range().start().into())
@@ -65,33 +66,15 @@ fn declared_name(doc: &Document, bin: &SyntaxNode) -> Option<SyntaxToken> {
         .then_some(token)
 }
 
-/// If the `BinExpr`'s RHS *is* a lambda (possibly wrapped in trivially
-/// transparent shapes), return that lambda.
-///
-/// "Transparent" wrappers are nodes where the lambda is the value of the
-/// expression: an `ExprStmt` wrapper inside a `ParenExpr`, the `ParenExpr`
-/// itself, or an `AdverbExpr` (`{…}/`). Crucially, `ApplyExpr` / `ArgList` /
-/// `IndexExpr` are *not* transparent — passing a lambda as an argument
-/// (`f:g[{x+1}]`) does not make `f` a function.
+/// The lambda `bin` assigns, through parentheses and iterators
+/// (`f:({x}/)`); not one passed as an argument (`f:g[{x+1}]`).
 fn find_rhs_lambda(bin: &SyntaxNode) -> Option<SyntaxNode> {
-    // Skip LHS; the RHS is the next child node.
-    let mut iter = bin.children();
-    let _lhs = iter.next();
-    let rhs = iter.next()?;
-    peel_to_lambda(rhs)
-}
-
-fn peel_to_lambda(node: SyntaxNode) -> Option<SyntaxNode> {
-    let mut cur = node;
+    let mut value = Assign::cast(bin.clone())?.value()?;
     loop {
-        match cur.kind() {
-            SyntaxKind::Lambda => return Some(cur),
-            // ParenExpr wraps its inner expression in an ExprStmt — peel
-            // both. AdverbExpr is a thin wrapper around its operand.
-            SyntaxKind::ParenExpr | SyntaxKind::ExprStmt | SyntaxKind::AdverbExpr => {
-                let next = cur.children().next()?;
-                cur = next;
-            }
+        value = unparen(&value);
+        match value.kind() {
+            SyntaxKind::Lambda => return Some(value),
+            SyntaxKind::AdverbExpr => value = value.first_child()?,
             _ => return None,
         }
     }

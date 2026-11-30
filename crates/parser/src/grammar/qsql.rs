@@ -1,5 +1,5 @@
 use super::expressions::{at_separator, expr, with_qsql_flags};
-use crate::ast::{Assign, Call, Dict, Table, entry_value, slots};
+use crate::ast::{Assign, Call, Dict, Table, entry_value, slots, unparen};
 use crate::first_token;
 use crate::parser::{CompletedMarker, ParseError, Parser, QsqlStop};
 use crate::syntax_kind::{SyntaxElement, SyntaxKind, SyntaxNode};
@@ -174,6 +174,7 @@ fn names(list: &SyntaxNode) -> Vec<String> {
 fn column_name(node: &SyntaxNode) -> String {
     use SyntaxKind as K;
     let by = |n: Option<SyntaxNode>| n.map_or_else(|| "x".to_string(), |n| column_name(&n));
+    let node = &unparen(node);
     match node.kind() {
         K::IdentExpr | K::Namespace => {
             let text = first_token(node).map_or_else(String::new, |t| t.text().to_string());
@@ -185,7 +186,6 @@ fn column_name(node: &SyntaxNode) -> String {
         K::BinExpr if Assign::cast(node.clone()).is_some_and(|a| a.op() == K::Colon) => {
             first_token(node).map_or_else(|| "x".into(), |t| t.text().into())
         }
-        K::ExprStmt | K::ParenExpr => by(node.first_child()),
         K::TableExpr => by(Table::cast(node.clone())
             .and_then(|t| t.columns().last())
             .map(|e| entry_value(&e))),
