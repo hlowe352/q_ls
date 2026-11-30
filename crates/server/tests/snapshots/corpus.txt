@@ -6,7 +6,7 @@
 == assignment__assignment_passthrough__1.q
 1:3 d a
 --
-a Variable 1:3-1:6
+a Variable 1:3-1:6 1:3-1:4
 == assignment__assignment_through_parameter__2.q
 1:3 u a
 --
@@ -22,12 +22,12 @@ a Variable 1:3-1:6
 == assignment__simple_assignment__0.q
 1:1 d a
 --
-a Variable 1:1-1:4
+a Variable 1:1-1:4 1:1-1:2
 == assignment__view__5.q
 1:1 d a
 1:4 u b
 --
-a Variable 1:1-1:5
+a Variable 1:1-1:5 1:1-1:2
 == comments__Almost_multiline_comment__12.q
 2:5 u a
 --
@@ -72,8 +72,8 @@ a Variable 1:1-1:5
 1:1 d f
 2:1 d g
 --
-f Variable 1:1-1:4
-g Variable 2:1-2:4
+f Variable 1:1-1:4 1:1-1:2
+g Variable 2:1-2:4 2:1-2:2
 == comments__some_expression_with_trailing_comment__1.q
 --
 == datetime__0_time_in_days__8.q
@@ -201,7 +201,7 @@ g Variable 2:1-2:4
 == infix__Assignment_an_operator__14.q
 1:1 d a
 --
-a Variable 1:1-1:4
+a Variable 1:1-1:4 1:1-1:2
 == infix__Chaining_function_application_without_spacing__10.q
 1:3 u f
 1:5 u a
@@ -313,7 +313,7 @@ a Variable 1:1-1:4
 1:1 d a
 1:14 u a
 --
-a Variable 1:1-1:15
+a Variable 1:1-1:15 1:1-1:2
 == minus_sign_tests__Minus_sign_and_infix__17.q
 1:7 u a
 --
@@ -383,7 +383,7 @@ a Variable 1:1-1:15
 1:1 d x
 3:3 u x@2
 --
-x Function 1:1-3:5
+x Function 1:1-3:5 1:1-1:2
 == nullInfty__infinity_date__23.q
 --
 == nullInfty__infinity_datetime__24.q
@@ -492,15 +492,15 @@ x Function 1:1-3:5
 1:7 d b
 1:12 u b
 --
-a Variable 1:2-1:6
-b Variable 1:7-1:11
+a Variable 1:2-1:6 1:2-1:3
+b Variable 1:7-1:11 1:7-1:8
 == progn__fake_progn_with_cond__9.q
 1:3 u x
 1:8 d x
 1:12 u x
 2:2 u x
 --
-x Variable 1:8-1:11
+x Variable 1:8-1:11 1:8-1:9
 == progn__multiline_progn__1.q
 --
 == progn__number_list_through_empty_lines__comments_and_a_normal_comment__7.q

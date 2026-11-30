@@ -34,8 +34,8 @@ const CASES: &[&str] = &[
 ];
 
 /// Can `node` be wrapped in parentheses without changing q's reading of
-/// it? Every expression, except a verb (`$[…]` is a conditional, `($)[…]` a
-/// cast), a control word (`if[…]`), and an item of vector notation (`(1) 2`
+/// it? Every expression, except a verb (`-x` is an error, `(-)x` applies
+/// minus), a control word (`if[…]`), and an item of vector notation (`(1) 2`
 /// applies `1`).
 fn wrappable(node: &SyntaxNode) -> bool {
     let control =
@@ -63,16 +63,24 @@ fn wrappable(node: &SyntaxNode) -> bool {
 }
 
 /// What the binder and document symbols make of `src`, without positions:
-/// each name's role and symbol (a local by name only) and dot-signal mark,
-/// then each symbol's name and kind.
+/// each name's role, symbol (a local by name and which lambda) and
+/// dot-signal mark, then each symbol's name and kind.
 fn meaning(src: &str) -> String {
     let doc = Document::new(src.to_string(), 0);
     let bindings = doc.bindings();
-    let mut out = String::new();
+    let (mut out, mut lambdas) = (String::new(), Vec::new());
     for name in bindings.names() {
         let symbol = match &name.symbol {
             Symbol::Global(q) => q.to_string(),
-            Symbol::Local { name, .. } => format!("{name}@local"),
+            // A lambda is named by its offset, which wrapping moves: number
+            // lambdas in order of first appearance instead.
+            Symbol::Local { lambda, name } => {
+                let n = lambdas.iter().position(|l| l == lambda).unwrap_or_else(|| {
+                    lambdas.push(*lambda);
+                    lambdas.len() - 1
+                });
+                format!("{name}@{n}")
+            }
         };
         let dot = bindings.dot_signals(name.range.start().into());
         let _ = writeln!(out, "{:?} {symbol} {dot}", name.role);
@@ -144,7 +152,7 @@ fn fixture_statements() -> Vec<String> {
 
 #[test]
 fn parentheses_are_transparent() {
-    let mut failures = Vec::new();
+    let (mut failures, mut checked) = (Vec::new(), 0);
     let sources = CASES
         .iter()
         .map(ToString::to_string)
@@ -152,11 +160,21 @@ fn parentheses_are_transparent() {
     for src in sources {
         let want = meaning(&src);
         for variant in variants(&src) {
-            if q_parser::parse(&variant).errors.is_empty() && meaning(&variant) != want {
+            // A wrap q reads differently would parse differently: none may.
+            assert!(
+                q_parser::parse(&variant).errors.is_empty(),
+                "{variant:?} doesn't parse"
+            );
+            checked += 1;
+            if meaning(&variant) != want {
                 failures.push(variant);
             }
         }
     }
+    assert!(
+        checked > 40_000,
+        "only {checked} variants: fixtures or `wrappable` shrank"
+    );
     let shown: Vec<&String> = failures.iter().take(20).collect();
     assert!(
         failures.is_empty(),

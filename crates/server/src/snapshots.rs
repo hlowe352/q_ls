@@ -45,20 +45,22 @@ fn render(doc: &Document) -> String {
     out
 }
 
-/// `syms` as an indented tree: name, kind, range.
+/// `syms` as an indented tree: name, kind, range, selection range.
 fn tree(out: &mut String, syms: &[DocumentSymbol], depth: usize) {
     for s in syms {
-        let r = s.range;
+        let at =
+            |p: tower_lsp_server::ls_types::Position| format!("{}:{}", p.line + 1, p.character + 1);
+        let (r, sel) = (s.range, s.selection_range);
         let _ = writeln!(
             out,
-            "{:depth$}{} {:?} {}:{}-{}:{}",
+            "{:depth$}{} {:?} {}-{} {}-{}",
             "",
             s.name,
             s.kind,
-            r.start.line + 1,
-            r.start.character + 1,
-            r.end.line + 1,
-            r.end.character + 1,
+            at(r.start),
+            at(r.end),
+            at(sel.start),
+            at(sel.end),
         );
         tree(out, s.children.as_deref().unwrap_or_default(), depth + 2);
     }
@@ -86,7 +88,7 @@ fn snapshots() {
     for dir in ["real_q", "corpus"] {
         let got = render_dir(&root.join("../parser/tests/data").join(dir));
         let path = root.join("tests/snapshots").join(format!("{dir}.txt"));
-        if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+        if std::env::var("UPDATE_SNAPSHOTS").is_ok_and(|v| v == "1") {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &got).unwrap();
             continue;
