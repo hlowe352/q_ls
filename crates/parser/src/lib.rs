@@ -18,6 +18,7 @@
 //! - `sink` — converts events into a rowan `GreenNode`
 //! - `syntax_kind` — all token + node kind discriminants
 
+pub mod ast;
 mod grammar;
 mod parser;
 mod sink;

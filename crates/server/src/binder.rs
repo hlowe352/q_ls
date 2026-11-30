@@ -24,7 +24,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
+use q_parser::ast::{
+    self, Apply, Assign, Binary, Call, Dict, Lambda, Literal, Select, Table, Target, unparen,
+};
+use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 use smol_str::SmolStr;
 
 use crate::builtins::is_builtin;
@@ -168,13 +171,13 @@ impl Bindings {
 
 /// A lambda's local names, known once its whole body is walked.
 #[derive(Default)]
-struct Lambda {
+struct Scope {
     start: u32,
     implicit: bool,
     locals: HashSet<SmolStr>,
 }
 
-impl Lambda {
+impl Scope {
     fn has_local(&self, name: &str) -> bool {
         self.locals.contains(name) || (self.implicit && matches!(name, "x" | "y" | "z"))
     }
@@ -193,7 +196,7 @@ struct Pending {
 
 #[derive(Default)]
 struct Builder {
-    lambdas: Vec<Lambda>,
+    lambdas: Vec<Scope>,
     pending: Vec<Pending>,
     /// Assignment targets, by token offset, with their role.
     targets: HashMap<u32, Role>,
@@ -239,10 +242,8 @@ impl Builder {
                     }
                 }
                 SyntaxKind::LiteralExpr => {
-                    if let Some((token, role)) = named_symbol(&node) {
-                        // `set` replaces the value; `upsert` and `insert` add rows.
-                        let set = node.parent().filter(|bin| verb_is(bin, "set"));
-                        if set.is_some_and(|bin| assigns_dot_signal(&bin)) {
+                    if let Some((token, role, set)) = named_symbol(&node) {
+                        if set.is_some_and(|v| signals_on_dot(&v)) {
                             self.dot_signals.insert(token.text_range().start().into());
                         }
                         self.push(token, true, role, lambda, &ns);
@@ -259,63 +260,36 @@ impl Builder {
     /// Open a lambda scope, recording its parameters.
     fn lambda(&mut self, node: &SyntaxNode, ns: &SmolStr) -> usize {
         let idx = self.lambdas.len();
-        let params = node.children().find(|c| c.kind() == SyntaxKind::ParamList);
-        let mut lambda = Lambda {
+        let params = Lambda::cast(node.clone()).and_then(|l| l.params());
+        let mut scope = Scope {
             start: node.text_range().start().into(),
             implicit: params.is_none(),
-            ..Lambda::default()
+            ..Scope::default()
         };
-        for token in params.iter().flat_map(SyntaxNode::children_with_tokens) {
-            if let Some(t) = token.into_token().filter(|t| t.kind() == SyntaxKind::Ident) {
-                lambda.locals.insert(SmolStr::new(t.text()));
-                self.push(t, false, Role::Param, Some(idx), ns);
-            }
+        for t in params.into_iter().flatten() {
+            scope.locals.insert(SmolStr::new(t.text()));
+            self.push(t, false, Role::Param, Some(idx), ns);
         }
-        self.lambdas.push(lambda);
+        self.lambdas.push(scope);
         idx
     }
 
     /// Record the targets of an assignment `BinExpr`; plain `name:` in a
     /// lambda makes the name one of its locals.
     fn assignment(&mut self, bin: &SyntaxNode, lambda: Option<usize>) {
-        if is_literal_entry(bin) {
-            return;
-        }
-        let Some(op) = bin
-            .children_with_tokens()
-            .filter_map(SyntaxElement::into_token)
-            .find(|t| {
-                matches!(
-                    t.kind(),
-                    SyntaxKind::Colon | SyntaxKind::ColonColon | SyntaxKind::CompoundAssign
-                )
-            })
-        else {
+        let Some(assign) = Assign::cast(bin.clone()).filter(|a| !a.is_entry()) else {
             return;
         };
-        let Some(lhs) = bin.first_child() else { return };
-        let pattern = matches!(lhs.kind(), SyntaxKind::ListExpr | SyntaxKind::ParenExpr);
+        let op = assign.op();
         // A top-level `name::` declares a root global whatever `\d` says.
-        let root = op.kind() == SyntaxKind::ColonColon && lambda.is_none();
-        let declares =
-            root || (op.kind() == SyntaxKind::Colon && lhs.kind() != SyntaxKind::IndexExpr);
-        let role = if declares { Role::Declare } else { Role::Amend };
-        // Only a whole new value counts: not `t,:row` or `d[k]:v`.
-        let replaces = matches!(op.kind(), SyntaxKind::Colon | SyntaxKind::ColonColon)
-            && !pattern
-            && lhs.kind() != SyntaxKind::IndexExpr;
-        let dot_signals = replaces && assigns_dot_signal(bin);
-        let targets: Vec<SyntaxToken> = if pattern {
-            lhs.children()
-                .filter_map(|entry| tokens(&entry).find(is_ident_token))
-                .collect()
-        } else {
-            first_token(&lhs)
-                .filter(is_ident_token)
-                .into_iter()
-                .collect()
-        };
-        for t in targets {
+        let root = op == SyntaxKind::ColonColon && lambda.is_none();
+        let dot_signals = assign.replaces() && assign.value().is_some_and(|v| signals_on_dot(&v));
+        for Target { name: t, item } in assign.targets() {
+            // Declaring decides scope (`a:` and `(a;b):` make locals in a
+            // lambda; `a[i]:` changes an item of an existing `a`), a
+            // different rule from `Assign::replaces` (dot signals).
+            let declares = root || (op == SyntaxKind::Colon && !item);
+            let role = if declares { Role::Declare } else { Role::Amend };
             let off = t.text_range().start().into();
             if let Some(idx) = lambda.filter(|_| declares && !t.text().contains('.')) {
                 self.lambdas[idx].locals.insert(SmolStr::new(t.text()));
@@ -396,47 +370,15 @@ impl Builder {
     }
 }
 
-fn is_ident_token(t: &SyntaxToken) -> bool {
-    matches!(t.kind(), SyntaxKind::Ident | SyntaxKind::DottedIdent)
-}
-
 /// Is `token`, the first token of `node`, a name (not a builtin, qSQL
 /// column, or table-constructor column)?
 fn is_name(node: &SyntaxNode, token: &SyntaxToken) -> bool {
-    is_ident_token(token)
+    ast::is_name(token)
         && !is_builtin(token.text())
         && !in_row_context(node)
-        && !node
-            .parent()
-            .is_some_and(|bin| is_literal_entry(&bin) && bin.first_child().as_ref() == Some(node))
-}
-
-/// Is `bin` a column or key `name:value` of a table or dictionary literal
-/// (`([k:1] v:2)`, `([a:1])`)? Those names are not variables.
-fn is_literal_entry(bin: &SyntaxNode) -> bool {
-    let colon = bin
-        .children_with_tokens()
-        .any(|t| t.kind() == SyntaxKind::Colon);
-    let Some(owner) = bin
-        .parent()
-        .filter(|_| colon)
-        .filter(|s| s.kind() == SyntaxKind::ExprStmt)
-        .and_then(|s| s.parent())
-    else {
-        return false;
-    };
-    match owner.kind() {
-        SyntaxKind::TableExpr => true,
-        SyntaxKind::ArgList => owner
-            .parent()
-            .is_some_and(|p| matches!(p.kind(), SyntaxKind::TableKeys | SyntaxKind::DictExpr)),
-        _ => false,
-    }
-}
-
-/// Does dot notation certainly signal on `bin`'s right side?
-fn assigns_dot_signal(bin: &SyntaxNode) -> bool {
-    bin.kind() == SyntaxKind::BinExpr && bin.children().nth(1).is_some_and(|v| signals_on_dot(&v))
+        && !ast::outer(node)
+            .and_then(Assign::cast)
+            .is_some_and(|a| a.is_entry() && a.target().as_ref() == Some(node))
 }
 
 /// Does q 4.1's dot notation certainly signal on `value`? It reads only
@@ -446,77 +388,62 @@ fn assigns_dot_signal(bin: &SyntaxNode) -> bool {
 /// (`([a:1;b:2])`, `` `a`b!1 2 ``; see [`q_parser::joins_to_vector`]).
 /// Anything computed is unknown, so it doesn't.
 fn signals_on_dot(value: &SyntaxNode) -> bool {
-    let has = |kind| value.children().any(|c| c.kind() == kind);
-    match value.kind() {
-        SyntaxKind::TableExpr => has(SyntaxKind::TableKeys),
-        SyntaxKind::SelectExpr => has(SyntaxKind::ByClause),
-        SyntaxKind::DictExpr => q_parser::joins_to_vector(value),
-        // `n!t` keys the first `n` columns; `0!t` unkeys.
-        SyntaxKind::BinExpr if is_bang(value) => {
-            match value.first_child().as_ref().and_then(integer_literal) {
-                Some(n) => n > 0,
-                None => value
-                    .children()
-                    .nth(1)
-                    .is_some_and(|v| q_parser::joins_to_vector(&v)),
-            }
-        }
-        _ => false,
+    let value = unparen(value);
+    if let Some(table) = Table::cast(value.clone()) {
+        return table.is_keyed();
     }
-}
-
-/// Is `bin`'s verb the name `verb` (`` `d set x ``)?
-fn verb_is(bin: &SyntaxNode, verb: &str) -> bool {
-    bin.kind() == SyntaxKind::BinExpr
-        && bin
-            .children_with_tokens()
-            .filter_map(SyntaxElement::into_token)
-            .any(|t| t.kind() == SyntaxKind::Ident && t.text() == verb)
-}
-
-/// Is `bin`'s verb `!`?
-fn is_bang(bin: &SyntaxNode) -> bool {
-    bin.children_with_tokens()
-        .any(|t| t.kind() == SyntaxKind::Bang)
-}
-
-/// The value of an integer literal (`2`, `-1`, `1j`), if `node` is one.
-fn integer_literal(node: &SyntaxNode) -> Option<i64> {
-    let token = q_parser::first_token(node)
-        .filter(|t| node.kind() == SyntaxKind::LiteralExpr && t.kind() == SyntaxKind::Integer)?;
-    token.text().trim_end_matches(['h', 'i', 'j']).parse().ok()
+    if let Some(select) = Select::cast(value.clone()) {
+        return select.is_grouped();
+    }
+    if Dict::cast(value.clone()).is_some() {
+        return q_parser::joins_to_vector(&value);
+    }
+    Binary::cast(value)
+        .filter(|b| b.verb().is_some_and(|v| v.kind() == SyntaxKind::Bang))
+        .is_some_and(|b| {
+            let left = b.left().map(|l| unparen(&l));
+            // `n!t` keys the first `n` columns; `0!t` unkeys.
+            match left.and_then(Literal::cast).and_then(|l| l.integer()) {
+                Some(n) => n > 0,
+                None => b.right().is_some_and(|r| q_parser::joins_to_vector(&r)),
+            }
+        })
 }
 
 /// A backtick symbol naming a global, with its role: the table of a qSQL
 /// `from` (a use), or the first argument of `set`, `upsert` or `insert`,
-/// which assign it (`` `t upsert x ``, `` set[`a;1] ``).
-fn named_symbol(lit: &SyntaxNode) -> Option<(SyntaxToken, Role)> {
+/// which assign it (`` `t upsert x ``, `` set[`a;1] ``). For `set`, which
+/// replaces the value (`upsert` and `insert` add rows), also the value.
+fn named_symbol(lit: &SyntaxNode) -> Option<(SyntaxToken, Role, Option<SyntaxNode>)> {
     // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q.
     let token = first_token(lit).filter(|t| {
         t.kind() == SyntaxKind::Symbol && t.text().len() > 1 && !t.text()[1..].contains('`')
     })?;
-    let parent = lit.parent()?;
-    let verb = match parent.kind() {
-        SyntaxKind::FromClause => return Some((token, Role::Use)),
-        // `` `t verb x ``
-        SyntaxKind::BinExpr if parent.first_child().as_ref() == Some(lit) => parent
-            .children_with_tokens()
-            .filter_map(SyntaxElement::into_token)
-            .find(|t| t.kind() == SyntaxKind::Ident)?,
-        // `verb[`t;x]`
-        SyntaxKind::ExprStmt => {
-            let args = parent.parent().filter(|a| {
-                a.kind() == SyntaxKind::ArgList && a.children().next().as_ref() == Some(&parent)
-            })?;
-            first_token(
-                &args
-                    .parent()
-                    .filter(|c| c.kind() == SyntaxKind::IndexExpr)?,
-            )?
+    let (verb, value) = match ast::outer(lit)? {
+        around if around.kind() == SyntaxKind::FromClause => return Some((token, Role::Use, None)),
+        // `` `t verb x ``, `` (`t) verb x ``
+        around if around.kind() == SyntaxKind::BinExpr => {
+            let bin = Binary::cast(around)
+                .filter(|b| b.left().map(|l| unparen(&l)).as_ref() == Some(lit))?;
+            (bin.verb()?.into_token()?, bin.right())
         }
-        _ => return None,
+        // `` verb[`t;x] ``, with `verb` a name: not `(set 1)[`t]`
+        _ => {
+            let (call, 0) = Call::of_arg(lit)? else {
+                return None;
+            };
+            let callee = call
+                .callee()
+                .filter(|c| c.kind() == SyntaxKind::IdentExpr)?;
+            (
+                first_token(&callee)?,
+                call.args().into_iter().nth(1).flatten(),
+            )
+        }
     };
-    matches!(verb.text(), "set" | "upsert" | "insert").then_some((token, Role::Amend))
+    let set = verb.text() == "set";
+    (set || matches!(verb.text(), "upsert" | "insert"))
+        .then(|| (token, Role::Amend, value.filter(|_| set)))
 }
 
 /// The namespace `node` switches to: `\d .ns` / `\d .`, or
@@ -528,9 +455,9 @@ fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
             t.text().strip_prefix("\\d")?.to_string()
         }
         SyntaxKind::ApplyExpr => {
-            let mut kids = node.children();
-            let f = first_token(&kids.next()?)?;
-            let arg = first_token(&kids.next()?)?;
+            let apply = Apply::cast(node.clone())?;
+            let f = first_token(&apply.callee()?)?;
+            let arg = Literal::cast(apply.arg()?)?.token()?;
             if f.text() != "system" || arg.kind() != SyntaxKind::String {
                 return None;
             }

@@ -1,128 +1,111 @@
 use crate::binder::Role;
 use crate::document::Document;
-use crate::syntax::tokens;
-use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken};
+use q_parser::ast::{Assign, unparen};
+use q_parser::{SyntaxKind, SyntaxNode};
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
 
 pub fn document_symbols(doc: &Document) -> Vec<DocumentSymbol> {
-    let root = doc.parse().syntax();
+    symbols_under(doc, &doc.parse().syntax())
+}
+
+/// A symbol for each assignment under `node` that declares a name; a
+/// lambda's own assignments become its symbol's children. A lambda that
+/// isn't assigned is skipped.
+fn symbols_under(doc: &Document, node: &SyntaxNode) -> Vec<DocumentSymbol> {
     let mut out = Vec::new();
-    for node in root.children() {
-        if node.kind() == SyntaxKind::ExprStmt
-            && let Some(bin) = node.first_child()
-            && bin.kind() == SyntaxKind::BinExpr
-            && let Some(sym) = symbol_for_assign(doc, &bin)
-        {
-            out.push(sym);
+    // Iterative DFS: real q files nest deeper than the default stack.
+    let mut work: Vec<SyntaxNode> = node.children().collect();
+    work.reverse();
+    while let Some(node) = work.pop() {
+        if node.kind() == SyntaxKind::Lambda {
+            continue;
         }
+        let mut next: Vec<SyntaxNode> = node.children().collect();
+        if let Some(assign) = Assign::cast(node.clone()) {
+            let syms = symbols(doc, &assign);
+            if !syms.is_empty() {
+                // A lambda it holds is walked for the symbol's children; any
+                // other value may assign more names (`a:b:1`, `f:g:{x}`).
+                let holds = assign.value().and_then(|v| lambda_of(&v, false));
+                next = if holds.is_some() {
+                    Vec::new()
+                } else {
+                    assign.value().into_iter().collect()
+                };
+                out.extend(syms);
+            }
+        }
+        work.extend(next.into_iter().rev());
     }
     out
 }
 
-/// Build a `DocumentSymbol` for an assignment `BinExpr`, including any nested
-/// assignments inside the RHS lambda body as children.
-fn symbol_for_assign(doc: &Document, bin: &SyntaxNode) -> Option<DocumentSymbol> {
-    let name_tok = declared_name(doc, bin)?;
-    let name = name_tok.text().to_string();
-
+/// A symbol for each name `assign` declares (`name:`, a top-level
+/// `name::`, each of a pattern `(a;b):`): a function if its value is a
+/// lambda, even through another assignment (`f:g:{x}`), with that lambda's
+/// assignments as children when `assign` holds it itself.
+fn symbols(doc: &Document, assign: &Assign) -> Vec<DocumentSymbol> {
     let range = |r: q_parser::TextRange| {
         Range::new(
             doc.position_of(r.start().into()),
             doc.position_of(r.end().into()),
         )
     };
-
-    let lambda = find_rhs_lambda(bin);
-    let kind = if lambda.is_some() {
-        SymbolKind::FUNCTION
-    } else {
-        SymbolKind::VARIABLE
+    // Without leading trivia, which rowan gives the node.
+    let node = assign.syntax().text_range();
+    let start =
+        q_parser::first_token(assign.syntax()).map_or(node.start(), |t| t.text_range().start());
+    let whole = q_parser::TextRange::new(start, node.end());
+    let declared: Vec<_> = assign
+        .targets()
+        .into_iter()
+        .map(|t| t.name)
+        .filter(|t| {
+            doc.bindings()
+                .name_at(t.text_range().start().into())
+                .is_some_and(|n| n.role == Role::Declare && n.range == t.text_range())
+        })
+        .collect();
+    let Some(value) = assign.value().filter(|_| !declared.is_empty()) else {
+        return Vec::new();
     };
-
-    let children = lambda.as_ref().map(|l| collect_lambda_body_symbols(doc, l));
-
+    let function = lambda_of(&value, true).is_some();
+    let children = lambda_of(&value, false).map(|l| symbols_under(doc, &l));
     #[allow(deprecated)]
-    Some(DocumentSymbol {
-        name,
-        detail: None,
-        kind,
-        tags: None,
-        deprecated: None,
-        range: range(bin.text_range()),
-        selection_range: range(name_tok.text_range()),
-        children,
-    })
+    declared
+        .into_iter()
+        .map(|name| DocumentSymbol {
+            name: name.text().to_string(),
+            detail: None,
+            kind: if function {
+                SymbolKind::FUNCTION
+            } else {
+                SymbolKind::VARIABLE
+            },
+            tags: None,
+            deprecated: None,
+            range: range(whole),
+            selection_range: range(name.text_range()),
+            children: children.clone(),
+        })
+        .collect()
 }
 
-/// The name `bin` declares (`name:`, or a top-level `name::`), if any.
-fn declared_name(doc: &Document, bin: &SyntaxNode) -> Option<SyntaxToken> {
-    let token = tokens(&bin.first_child()?)
-        .find(|t| matches!(t.kind(), SyntaxKind::Ident | SyntaxKind::DottedIdent))?;
-    doc.bindings()
-        .name_at(token.text_range().start().into())
-        .is_some_and(|n| n.role == Role::Declare && n.range == token.text_range())
-        .then_some(token)
-}
-
-/// If the `BinExpr`'s RHS *is* a lambda (possibly wrapped in trivially
-/// transparent shapes), return that lambda.
-///
-/// "Transparent" wrappers are nodes where the lambda is the value of the
-/// expression: an `ExprStmt` wrapper inside a `ParenExpr`, the `ParenExpr`
-/// itself, or an `AdverbExpr` (`{…}/`). Crucially, `ApplyExpr` / `ArgList` /
-/// `IndexExpr` are *not* transparent — passing a lambda as an argument
-/// (`f:g[{x+1}]`) does not make `f` a function.
-fn find_rhs_lambda(bin: &SyntaxNode) -> Option<SyntaxNode> {
-    // Skip LHS; the RHS is the next child node.
-    let mut iter = bin.children();
-    let _lhs = iter.next();
-    let rhs = iter.next()?;
-    peel_to_lambda(rhs)
-}
-
-fn peel_to_lambda(node: SyntaxNode) -> Option<SyntaxNode> {
-    let mut cur = node;
+/// The lambda `value` is, through parentheses and iterators (`({x}/)`),
+/// and with `chain` through assignments (`g:{x}` of `f:g:{x}`); not one
+/// passed as an argument (`g[{x+1}]`).
+fn lambda_of(value: &SyntaxNode, chain: bool) -> Option<SyntaxNode> {
+    let mut value = value.clone();
     loop {
-        match cur.kind() {
-            SyntaxKind::Lambda => return Some(cur),
-            // ParenExpr wraps its inner expression in an ExprStmt — peel
-            // both. AdverbExpr is a thin wrapper around its operand.
-            SyntaxKind::ParenExpr | SyntaxKind::ExprStmt | SyntaxKind::AdverbExpr => {
-                let next = cur.children().next()?;
-                cur = next;
-            }
+        value = unparen(&value);
+        match value.kind() {
+            SyntaxKind::Lambda => return Some(value),
+            SyntaxKind::AdverbExpr => value = value.first_child()?,
+            SyntaxKind::BinExpr if chain => value = Assign::cast(value)?.value()?,
             _ => return None,
         }
     }
-}
-
-/// Walk a lambda body and emit a child `DocumentSymbol` for each plain
-/// assignment, recursing into nested lambdas.
-fn collect_lambda_body_symbols(doc: &Document, lambda: &SyntaxNode) -> Vec<DocumentSymbol> {
-    let mut out = Vec::new();
-    // Iterative DFS, but stop descending into nested lambdas — those become
-    // their own children (handled via symbol_for_assign recursion).
-    let mut work: Vec<SyntaxNode> = lambda.children().collect::<Vec<_>>();
-    work.reverse();
-    while let Some(node) = work.pop() {
-        if node.kind() == SyntaxKind::Lambda {
-            // Encountered without an enclosing assignment — skip; its body
-            // would normally be reached only through a binding.
-            continue;
-        }
-        if node.kind() == SyntaxKind::BinExpr
-            && let Some(sym) = symbol_for_assign(doc, &node)
-        {
-            out.push(sym);
-            continue;
-        }
-        let children: Vec<SyntaxNode> = node.children().collect();
-        for c in children.into_iter().rev() {
-            work.push(c);
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -140,6 +123,58 @@ mod tests {
         assert_eq!(names(&syms), vec!["a", "b", "c"]);
         assert!(matches!(syms[2].kind, SymbolKind::FUNCTION));
         assert!(matches!(syms[0].kind, SymbolKind::VARIABLE));
+    }
+
+    #[test]
+    fn nested_top_level_assigns_emitted() {
+        // As in a lambda body: an assignment inside an expression or a
+        // `$[…]` branch is still a definition.
+        let doc = Document::new("(a:1)+b; $[1b;[c:1];[d:{x}]]".to_string(), 0);
+        let syms = document_symbols(&doc);
+        assert_eq!(names(&syms), vec!["a", "c", "d"]);
+        assert!(matches!(syms[2].kind, SymbolKind::FUNCTION));
+    }
+
+    #[test]
+    fn assignments_in_a_value_emitted() {
+        // q defines `b` and `d` too; a lambda's assignments stay its children.
+        let doc = Document::new(
+            "a:b:1; c:(d:2)+1; f:{(p:1) in q:2}; (g;h):1 2".to_string(),
+            0,
+        );
+        let syms = document_symbols(&doc);
+        assert_eq!(names(&syms), vec!["a", "b", "c", "d", "f", "g", "h"]);
+        let kids = syms[4].children.as_ref().expect("f has children");
+        let spans: Vec<_> = kids
+            .iter()
+            .map(|k| {
+                (
+                    k.name.as_str(),
+                    k.range.start.character,
+                    k.range.end.character,
+                )
+            })
+            .collect();
+        assert_eq!(spans, vec![("p", 22, 25), ("q", 30, 33)]);
+    }
+
+    #[test]
+    fn chained_and_commented_assignments() {
+        // Both names are the function; a range starts after a comment.
+        let doc = Document::new("f:g:{x}\n/ note\nh:1".to_string(), 0);
+        let syms = document_symbols(&doc);
+        let kinds: Vec<_> = syms
+            .iter()
+            .map(|s| (s.name.as_str(), s.kind, s.range.start.line))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("f", SymbolKind::FUNCTION, 0),
+                ("g", SymbolKind::FUNCTION, 0),
+                ("h", SymbolKind::VARIABLE, 2)
+            ]
+        );
     }
 
     #[test]

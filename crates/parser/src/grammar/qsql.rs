@@ -1,4 +1,5 @@
 use super::expressions::{at_separator, expr, with_qsql_flags};
+use crate::ast::{Assign, Binary, Call, Dict, Select, Table, entry_value, slots, unparen};
 use crate::first_token;
 use crate::parser::{CompletedMarker, ParseError, Parser, QsqlStop};
 use crate::syntax_kind::{SyntaxElement, SyntaxKind, SyntaxNode};
@@ -121,16 +122,13 @@ fn comma_separated(p: &mut Parser, stop_at_kw: bool) {
 /// q rejects a `select` whose column and group share a name ("dup names
 /// for cols/groups"): such a group gets an error covering it.
 pub(crate) fn name_clash(select: &SyntaxNode, errors: &mut Vec<ParseError>) {
-    let list = |n: &SyntaxNode| n.children().find(|c| c.kind() == SyntaxKind::ColumnList);
-    let Some(groups) = select
-        .children()
-        .find(|c| c.kind() == SyntaxKind::ByClause)
-        .as_ref()
-        .and_then(list)
-    else {
+    let Some(select) = Select::cast(select.clone()) else {
         return;
     };
-    let columns: Vec<String> = list(select).map_or_else(Vec::new, |l| names(&l));
+    let Some(groups) = select.groups() else {
+        return;
+    };
+    let columns: Vec<String> = select.columns().map_or_else(Vec::new, |l| names(&l));
     for (group, name) in groups.children().zip(names(&groups)) {
         if columns.contains(&name) {
             let start = first_offset(&group);
@@ -173,6 +171,7 @@ fn names(list: &SyntaxNode) -> Vec<String> {
 fn column_name(node: &SyntaxNode) -> String {
     use SyntaxKind as K;
     let by = |n: Option<SyntaxNode>| n.map_or_else(|| "x".to_string(), |n| column_name(&n));
+    let node = &unparen(node);
     match node.kind() {
         K::IdentExpr | K::Namespace => {
             let text = first_token(node).map_or_else(String::new, |t| t.text().to_string());
@@ -181,19 +180,17 @@ fn column_name(node: &SyntaxNode) -> String {
             let value = name == "i" || super::keywords::has_value(&text);
             if value { "x".into() } else { name.into() }
         }
-        K::BinExpr if is_assign(node) => {
-            first_token(node).map_or_else(|| "x".into(), |t| t.text().into())
+        K::BinExpr if Assign::cast(node.clone()).is_some_and(|a| a.op() == K::Colon) => {
+            let target = Assign::cast(node.clone()).and_then(|a| a.targets().into_iter().next());
+            target.map_or_else(|| "x".into(), |t| t.name.text().into())
         }
-        K::ExprStmt | K::ParenExpr => by(node.first_child()),
-        K::TableExpr => by(node
-            .children()
-            .filter(|k| k.kind() != K::TableKeys)
-            .last()
-            .map(|e| value(&e))),
-        K::DictExpr => by(node
-            .first_child()
-            .and_then(|a| slots(&a).pop().flatten())
-            .map(|e| value(&e))),
+        // The last column's or entry's value.
+        K::TableExpr => by(Table::cast(node.clone())
+            .and_then(|t| t.columns().pop().flatten())
+            .map(|e| entry_value(&e))),
+        K::DictExpr => by(Dict::cast(node.clone())
+            .and_then(|d| d.entries().pop().flatten())
+            .map(|e| entry_value(&e))),
         _ => application(node).map_or_else(
             || "x".into(),
             |(list, by_first)| {
@@ -221,7 +218,16 @@ fn application(node: &SyntaxNode) -> Option<(Vec<Option<SyntaxElement>>, bool)> 
         .collect();
     let some = |e: &SyntaxElement| Some(e.clone());
     Some(match (node.kind(), elems.as_slice()) {
-        (K::BinExpr, [l, op, r]) => (vec![some(op), some(l), some(r)], names_by_first(op)),
+        (K::BinExpr, _) => {
+            let bin = Binary::cast(node.clone())?;
+            let op = bin.verb()?;
+            let list = vec![
+                Some(op.clone()),
+                bin.left().map(SyntaxElement::Node),
+                bin.right().map(SyntaxElement::Node),
+            ];
+            (list, names_by_first(&op))
+        }
         (K::InfixProjection, [l, op]) => (vec![some(op), some(l)], names_by_first(op)),
         (K::ApplyExpr | K::Composition, [..]) => (elems.iter().map(some).collect(), false),
         (K::AdverbExpr, [f, adverb @ ..]) => (vec![adverb.first().and_then(some), some(f)], false),
@@ -233,28 +239,16 @@ fn application(node: &SyntaxNode) -> Option<(Vec<Option<SyntaxElement>>, bool)> 
             list.extend(slots(node).into_iter().map(|s| s.map(SyntaxElement::Node)));
             (list, false)
         }
-        (K::IndexExpr, [callee, ..]) => {
-            let callee = callee.as_node().map(unparen)?;
-            let first = names_by_first(&SyntaxElement::Node(callee.clone()));
-            let mut list = vec![Some(SyntaxElement::Node(callee))];
-            let args = node.children().find(|c| c.kind() == K::ArgList);
-            list.extend(
-                args.iter()
-                    .flat_map(slots)
-                    .map(|s| s.map(SyntaxElement::Node)),
-            );
+        (K::IndexExpr, _) => {
+            let call = Call::cast(node.clone())?;
+            let callee = SyntaxElement::Node(call.callee()?);
+            let first = names_by_first(&callee);
+            let mut list = vec![Some(callee)];
+            list.extend(call.args().into_iter().map(|s| s.map(SyntaxElement::Node)));
             (list, first)
         }
         _ => return None,
     })
-}
-
-/// Is `node` an explicit name, `a:x`?
-fn is_assign(node: &SyntaxNode) -> bool {
-    node.children_with_tokens()
-        .filter(|e| !e.kind().is_trivia())
-        .nth(1)
-        .is_some_and(|op| op.kind() == SyntaxKind::Colon)
 }
 
 /// Is `head` one of the dyadic verbs q names by their first argument: a
@@ -272,39 +266,6 @@ fn names_by_first(head: &SyntaxElement) -> bool {
             K::Plus | K::Minus | K::Star | K::Percent | K::Amp | K::Pipe
         ) || (t.kind() == K::Ident && matches!(t.text(), "and" | "or"))
     })
-}
-
-/// The entries of `[a;b]` or `(a;b)`, `None` where one is empty.
-fn slots(node: &SyntaxNode) -> Vec<Option<SyntaxNode>> {
-    let mut out = vec![None];
-    for e in node.children_with_tokens() {
-        match e {
-            SyntaxElement::Token(t) if t.kind() == SyntaxKind::Semi => out.push(None),
-            SyntaxElement::Node(n) => *out.last_mut().unwrap() = Some(n),
-            SyntaxElement::Token(_) => {}
-        }
-    }
-    out
-}
-
-/// A table or dictionary entry's value: `b` of `a:b`.
-fn value(entry: &SyntaxNode) -> SyntaxNode {
-    let entry = unparen(entry);
-    if entry.kind() == SyntaxKind::BinExpr && is_assign(&entry) {
-        entry.last_child().unwrap_or(entry)
-    } else {
-        entry
-    }
-}
-
-/// `node` without the `ExprStmt`s and parentheses around it.
-fn unparen(node: &SyntaxNode) -> SyntaxNode {
-    let mut n = node.clone();
-    while matches!(n.kind(), SyntaxKind::ExprStmt | SyntaxKind::ParenExpr) {
-        let Some(inner) = n.first_child() else { break };
-        n = inner;
-    }
-    n
 }
 
 /// Byte offset of `node`'s first non-trivia token.

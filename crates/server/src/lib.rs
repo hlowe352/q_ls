@@ -12,9 +12,13 @@ mod document;
 mod goto_def;
 mod hover;
 mod line_index;
+#[cfg(test)]
+mod paren_invariance;
 mod references;
 mod rename;
 mod semantic;
+#[cfg(test)]
+mod snapshots;
 mod symbols;
 mod syntax;
 mod workspace_index;

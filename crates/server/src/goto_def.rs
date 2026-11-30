@@ -78,6 +78,9 @@ pub mod tests {
         "f:{[x] x+«y}",                                     // undefined
         "»year:2026;\nyear+«year",                          // not reserved: q assigns it
         "f:{[»year] «year+1}",                              // ...so it can be a parameter
+        "(set)[`»t;1];\n«t",                               // parenthesised `set` assigns
+        "set[;`t];\n«t",                                   // `t` is set's second argument
+        "d:([(a:1);b:2]);\n«a",                            // an entry, not a variable
         "init:{».app.cfg:1};\nuse:«.app.cfg",               // dotted assign in lambda is global
         "init:{»counter::5};\nuse:«counter",                // `::` in lambda is global
         "»{0=count «x}",                                    // implicit x

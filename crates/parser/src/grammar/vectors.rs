@@ -24,6 +24,7 @@
 //! item ending in `:` fits only a clock vector, apart from `12:` (a plain
 //! minute) and `12:30:` (a minute vector only). A sign changes nothing.
 
+use crate::ast::{Dict, Literal, entry_value, slots, unparen};
 use crate::{SyntaxKind, SyntaxNode, SyntaxToken};
 
 /// The types of q's atoms, numbered as q numbers them (`type 1b` is
@@ -245,63 +246,32 @@ fn fits(ty: Ty, item: Item) -> bool {
 /// computed (`1+1`, `enlist 1`) is unknown, so it isn't.
 #[must_use]
 pub fn joins_to_vector(node: &SyntaxNode) -> bool {
-    use SyntaxKind as K;
-    match node.kind() {
-        K::VectorExpr => true,
-        K::LiteralExpr | K::FileSymbolExpr => {
-            crate::first_token(node).is_some_and(|t| is_vector_token(&t))
-        }
-        K::ListExpr => {
-            entries(node).is_some_and(|items| same_atom_type(items.map(|i| i.first_child())))
-        }
-        K::DictExpr => node
-            .children()
-            .find(|c| c.kind() == K::ArgList)
-            .and_then(|args| entries(&args))
-            .is_some_and(|items| same_atom_type(items.map(|i| entry_value(&i)))),
-        _ => false,
+    let node = &unparen(node);
+    if let Some(token) = Literal::cast(node.clone()).and_then(|l| l.token()) {
+        return is_vector_token(&token);
     }
-}
-
-/// The entries of `(a;b)` or `[a;b]`, or `None` if one is empty: a
-/// trailing one (`(1;)`) has no node.
-fn entries(node: &SyntaxNode) -> Option<impl Iterator<Item = SyntaxNode> + use<>> {
-    let stmts = node.children().filter(|c| c.kind() == SyntaxKind::ExprStmt);
-    let semis = node
-        .children_with_tokens()
-        .filter(|t| t.kind() == SyntaxKind::Semi)
-        .count();
-    (stmts.clone().count() == semis + 1).then_some(stmts)
-}
-
-/// Are there values, all atom literals of one type?
-fn same_atom_type(values: impl Iterator<Item = Option<SyntaxNode>>) -> bool {
-    let mut types = values.map(|v| v.as_ref().and_then(atom_literal));
+    // A dictionary's values, or a list's items; an assignment in a list is
+    // computed, so unknown.
+    let items: Vec<_> = if let Some(dict) = Dict::cast(node.clone()) {
+        dict.entries()
+            .iter()
+            .map(|e| e.as_ref().map(entry_value))
+            .collect()
+    } else if node.kind() == SyntaxKind::ListExpr {
+        slots(node)
+            .iter()
+            .map(|i| i.as_ref().map(unparen))
+            .collect()
+    } else {
+        return node.kind() == SyntaxKind::VectorExpr;
+    };
+    let mut types = items
+        .into_iter()
+        .map(|i| atom_type(&Literal::cast(i?)?.token()?));
     types
         .next()
         .flatten()
         .is_some_and(|ty| types.all(|t| t == Some(ty)))
-}
-
-/// The value `v` of a dictionary entry `k:v`.
-fn entry_value(stmt: &SyntaxNode) -> Option<SyntaxNode> {
-    let bin = stmt
-        .first_child()
-        .filter(|b| b.kind() == SyntaxKind::BinExpr)?;
-    bin.children_with_tokens()
-        .any(|t| t.kind() == SyntaxKind::Colon)
-        .then(|| bin.children().nth(1))
-        .flatten()
-}
-
-/// The type of an atom literal expression (`1`, `"x"`, `` `a ``).
-fn atom_literal(node: &SyntaxNode) -> Option<Ty> {
-    matches!(
-        node.kind(),
-        SyntaxKind::LiteralExpr | SyntaxKind::FileSymbolExpr
-    )
-    .then(|| crate::first_token(node))?
-    .and_then(|t| atom_type(&t))
 }
 
 /// Is `token` a literal q reads as a vector: `10b`, `0x0102` or `0x`,
@@ -440,7 +410,7 @@ mod tests {
         ("d:(\"\\012\";\"y\")", true), ("d:(0x1;0x02)", true), ("d:(12:30u;12:00)", true), ("d:(12:30:45t;12:00:00.000)", true),
         ("d:(`:a;`b)", true), ("d:0x123", true),
         ("d:([a:1;b:2])", true), ("d:([a:1])", true), ("d:([a:2020.01.02;b:2020.01.03])", true),
-        ("d:([a:`x;b:`y])", true),
+        ("d:([a:`x;b:`y])", true), ("d:([a:1;2])", true), ("d:((1);2)", true), ("d:([a:(1);b:2])", true), ("d:(1 2)", true), ("d:(a:1;b:2)", false), ("d:(x[0]:1;2)", false),
         ("d:(0N;0Nd)", false), ("d:(0n;0N)", false), ("d:0x1", false), ("d:(\"\u{e9}\";\"y\")", false),
         ("d:(1;0n)", false), ("d:(1;2i)", false), ("d:(1;\"x\")", false), ("d:(1 2;3)", false),
         ("d:(();())", false), ("d:([a:1 2;b:3])", false), ("d:([a:1;b:1+1])", false),
@@ -454,8 +424,8 @@ mod tests {
             let root = crate::parse(src).syntax();
             let value = root
                 .descendants()
-                .find(|n| n.kind() == SyntaxKind::BinExpr)
-                .and_then(|bin| bin.children().nth(1))
+                .find_map(crate::ast::Assign::cast)
+                .and_then(|a| a.value())
                 .expect(src);
             assert_eq!(joins_to_vector(&value), want, "{src}");
         }
