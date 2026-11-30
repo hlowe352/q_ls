@@ -1,5 +1,5 @@
 use super::expressions::{at_separator, expr, with_qsql_flags};
-use crate::ast::{Assign, Binary, Call, Dict, Table, entry_value, slots, unparen};
+use crate::ast::{Assign, Binary, Call, Dict, Select, Table, entry_value, slots, unparen};
 use crate::first_token;
 use crate::parser::{CompletedMarker, ParseError, Parser, QsqlStop};
 use crate::syntax_kind::{SyntaxElement, SyntaxKind, SyntaxNode};
@@ -122,16 +122,13 @@ fn comma_separated(p: &mut Parser, stop_at_kw: bool) {
 /// q rejects a `select` whose column and group share a name ("dup names
 /// for cols/groups"): such a group gets an error covering it.
 pub(crate) fn name_clash(select: &SyntaxNode, errors: &mut Vec<ParseError>) {
-    let list = |n: &SyntaxNode| n.children().find(|c| c.kind() == SyntaxKind::ColumnList);
-    let Some(groups) = select
-        .children()
-        .find(|c| c.kind() == SyntaxKind::ByClause)
-        .as_ref()
-        .and_then(list)
-    else {
+    let Some(select) = Select::cast(select.clone()) else {
         return;
     };
-    let columns: Vec<String> = list(select).map_or_else(Vec::new, |l| names(&l));
+    let Some(groups) = select.groups() else {
+        return;
+    };
+    let columns: Vec<String> = select.columns().map_or_else(Vec::new, |l| names(&l));
     for (group, name) in groups.children().zip(names(&groups)) {
         if columns.contains(&name) {
             let start = first_offset(&group);
@@ -184,7 +181,8 @@ fn column_name(node: &SyntaxNode) -> String {
             if value { "x".into() } else { name.into() }
         }
         K::BinExpr if Assign::cast(node.clone()).is_some_and(|a| a.op() == K::Colon) => {
-            first_token(node).map_or_else(|| "x".into(), |t| t.text().into())
+            let target = Assign::cast(node.clone()).and_then(|a| a.targets().into_iter().next());
+            target.map_or_else(|| "x".into(), |t| t.name.text().into())
         }
         // The last column's or entry's value.
         K::TableExpr => by(Table::cast(node.clone())

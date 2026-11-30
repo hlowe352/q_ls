@@ -25,10 +25,10 @@ fn symbols_under(doc: &Document, node: &SyntaxNode) -> Vec<DocumentSymbol> {
         if let Some(assign) = Assign::cast(node.clone()) {
             let syms = symbols(doc, &assign);
             if !syms.is_empty() {
-                // A lambda's assignments are its symbol's children; a
-                // variable's value may assign more names (`a:b:1`).
-                let lambda = syms.iter().any(|s| s.children.is_some());
-                next = if lambda {
+                // A lambda it holds is walked for the symbol's children; any
+                // other value may assign more names (`a:b:1`, `f:g:{x}`).
+                let holds = assign.value().and_then(|v| lambda_of(&v, false));
+                next = if holds.is_some() {
                     Vec::new()
                 } else {
                     assign.value().into_iter().collect()
@@ -42,8 +42,9 @@ fn symbols_under(doc: &Document, node: &SyntaxNode) -> Vec<DocumentSymbol> {
 }
 
 /// A symbol for each name `assign` declares (`name:`, a top-level
-/// `name::`, each of a pattern `(a;b):`), with its lambda's assignments as
-/// children.
+/// `name::`, each of a pattern `(a;b):`): a function if its value is a
+/// lambda, even through another assignment (`f:g:{x}`), with that lambda's
+/// assignments as children when `assign` holds it itself.
 fn symbols(doc: &Document, assign: &Assign) -> Vec<DocumentSymbol> {
     let range = |r: q_parser::TextRange| {
         Range::new(
@@ -62,24 +63,25 @@ fn symbols(doc: &Document, assign: &Assign) -> Vec<DocumentSymbol> {
     let declared: Vec<_> = assign
         .targets()
         .into_iter()
+        .map(|t| t.name)
         .filter(|t| {
             doc.bindings()
                 .name_at(t.text_range().start().into())
                 .is_some_and(|n| n.role == Role::Declare && n.range == t.text_range())
         })
         .collect();
-    if declared.is_empty() {
+    let Some(value) = assign.value().filter(|_| !declared.is_empty()) else {
         return Vec::new();
-    }
-    let lambda = assigned_lambda(assign);
-    let children = lambda.as_ref().map(|l| symbols_under(doc, l));
+    };
+    let function = lambda_of(&value, true).is_some();
+    let children = lambda_of(&value, false).map(|l| symbols_under(doc, &l));
     #[allow(deprecated)]
     declared
         .into_iter()
         .map(|name| DocumentSymbol {
             name: name.text().to_string(),
             detail: None,
-            kind: if lambda.is_some() {
+            kind: if function {
                 SymbolKind::FUNCTION
             } else {
                 SymbolKind::VARIABLE
@@ -93,15 +95,17 @@ fn symbols(doc: &Document, assign: &Assign) -> Vec<DocumentSymbol> {
         .collect()
 }
 
-/// The lambda `assign` gives its name, through parentheses and iterators
-/// (`f:({x}/)`); not one passed as an argument (`f:g[{x+1}]`).
-fn assigned_lambda(assign: &Assign) -> Option<SyntaxNode> {
-    let mut value = assign.value()?;
+/// The lambda `value` is, through parentheses and iterators (`({x}/)`),
+/// and with `chain` through assignments (`g:{x}` of `f:g:{x}`); not one
+/// passed as an argument (`g[{x+1}]`).
+fn lambda_of(value: &SyntaxNode, chain: bool) -> Option<SyntaxNode> {
+    let mut value = value.clone();
     loop {
         value = unparen(&value);
         match value.kind() {
             SyntaxKind::Lambda => return Some(value),
             SyntaxKind::AdverbExpr => value = value.first_child()?,
+            SyntaxKind::BinExpr if chain => value = Assign::cast(value)?.value()?,
             _ => return None,
         }
     }
@@ -155,6 +159,25 @@ mod tests {
             })
             .collect();
         assert_eq!(spans, vec![("p", 22, 25), ("q", 30, 33)]);
+    }
+
+    #[test]
+    fn chained_and_commented_assignments() {
+        // Both names are the function; a range starts after a comment.
+        let doc = Document::new("f:g:{x}\n/ note\nh:1".to_string(), 0);
+        let syms = document_symbols(&doc);
+        let kinds: Vec<_> = syms
+            .iter()
+            .map(|s| (s.name.as_str(), s.kind, s.range.start.line))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("f", SymbolKind::FUNCTION, 0),
+                ("g", SymbolKind::FUNCTION, 0),
+                ("h", SymbolKind::VARIABLE, 2)
+            ]
+        );
     }
 
     #[test]

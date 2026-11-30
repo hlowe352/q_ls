@@ -1,7 +1,9 @@
 //! Typed views over the CST. Each view names one q construct and each
 //! accessor answers one question about it, so rules combine them instead of
 //! decoding node shapes. A view never panics: error recovery can leave any
-//! part missing, so parts are `Option`s.
+//! part missing, so parts are `Option`s. Parentheses are transparent, as in
+//! q (`(a):1` is `a:1`): views read down through them ([`unparen`]) and out
+//! through them ([`outer`]).
 
 use crate::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken};
 
@@ -16,16 +18,28 @@ pub fn unparen(node: &SyntaxNode) -> SyntaxNode {
     n
 }
 
+/// The node around `node` outside any `ExprStmt` and parenthesis wrappers,
+/// the inverse of [`unparen`]: the argument list for `b` of `f[a;(b)]`.
+#[must_use]
+pub fn outer(node: &SyntaxNode) -> Option<SyntaxNode> {
+    node.ancestors()
+        .skip(1)
+        .find(|a| !matches!(a.kind(), K::ExprStmt | K::ParenExpr))
+}
+
 /// The entries of `[a;b]` or `(a;b)`, each without its `ExprStmt`; `None`
-/// where one is empty (`f[1;;2]`, `(1;)`). `f[]` has one empty entry. A
-/// table's keys (`[k:1]` of `([k:1] v:2)`) are not one of its columns.
+/// where one is empty (`f[1;;2]`, `(1;)`). `f[]` has one empty entry.
 #[must_use]
 pub fn slots(node: &SyntaxNode) -> Vec<Option<SyntaxNode>> {
+    entries(node.children_with_tokens())
+}
+
+/// [`slots`] of a node's children `elems`.
+fn entries(elems: impl Iterator<Item = SyntaxElement>) -> Vec<Option<SyntaxNode>> {
     let (mut out, mut entry) = (Vec::new(), None);
-    for e in node.children_with_tokens() {
+    for e in elems {
         match e {
             SyntaxElement::Token(t) if t.kind() == K::Semi => out.push(entry.take()),
-            SyntaxElement::Node(n) if n.kind() == K::TableKeys => {}
             SyntaxElement::Node(n) if n.kind() == K::ExprStmt => entry = n.first_child(),
             SyntaxElement::Node(n) => entry = Some(n),
             SyntaxElement::Token(_) => {}
@@ -46,17 +60,43 @@ pub fn entry_value(entry: &SyntaxNode) -> SyntaxNode {
         .map_or(entry, |v| unparen(&v))
 }
 
-/// The names a target assigns: a name's or an item's (`x[i]`) first token,
-/// or each of a pattern's entries' names.
-fn names(target: &SyntaxNode) -> Vec<SyntaxToken> {
+/// Is `token` a name: `a`, `.ns.a`?
+#[must_use]
+pub fn is_name(token: &SyntaxToken) -> bool {
+    matches!(token.kind(), K::Ident | K::DottedIdent)
+}
+
+/// A name an assignment assigns, and whether it assigns only an item of it
+/// (`x[i]:v`, `(x[i];y):v`) rather than the whole name.
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub name: SyntaxToken,
+    pub item: bool,
+}
+
+/// The [`Target`]s of an assignment's target: a name, an item (`x[i]`,
+/// `(x)[i]`), or each of a pattern's, through parentheses and nesting.
+fn targets_of(target: &SyntaxNode) -> Vec<Target> {
     let target = unparen(target);
-    if target.kind() == K::ListExpr {
-        return slots(&target).iter().flatten().flat_map(names).collect();
-    }
-    crate::first_token(&target)
-        .filter(|t| matches!(t.kind(), K::Ident | K::DottedIdent))
-        .into_iter()
-        .collect()
+    let name = |n: &SyntaxNode| crate::first_token(n).filter(is_name);
+    let (name, item) = match target.kind() {
+        K::ListExpr => {
+            return slots(&target)
+                .iter()
+                .flatten()
+                .flat_map(targets_of)
+                .collect();
+        }
+        K::IndexExpr => (
+            Call::cast(target)
+                .and_then(|c| c.callee())
+                .as_ref()
+                .and_then(name),
+            true,
+        ),
+        _ => (name(&target), false),
+    };
+    name.map(|name| Target { name, item }).into_iter().collect()
 }
 
 /// The [`slots`] of `node`'s `[…]`, empty without one.
@@ -98,6 +138,8 @@ views! {
     Dict: DictExpr;
     /// `([] a:1 2)` or keyed, `([k:1 2] v:3 4)`.
     Table: TableExpr;
+    /// `select … by … from …`.
+    Select: SelectExpr;
 }
 
 impl Binary {
@@ -144,10 +186,11 @@ impl Assign {
         self.0.syntax()
     }
 
-    /// A name, an item (`x[i]`) or a pattern (`(a;b)`); see [`Assign::targets`].
+    /// A name, an item (`x[i]`) or a pattern (`(a;b)`), without parentheses;
+    /// see [`Assign::targets`].
     #[must_use]
     pub fn target(&self) -> Option<SyntaxNode> {
-        self.0.left()
+        self.0.left().map(|t| unparen(&t))
     }
 
     /// `Colon`, `ColonColon` or `CompoundAssign`.
@@ -161,19 +204,18 @@ impl Assign {
         self.0.right()
     }
 
-    /// The names it assigns: its target's (`x` of `x:1` or `x[i]:1`), or
-    /// each of a pattern's, through parentheses and nesting
+    /// The names it assigns: its target's (`x` of `x:1`, an item of `x` for
+    /// `x[i]:1`), or each of a pattern's, through parentheses and nesting
     /// (`((a;b);c):(1 2;3)` assigns `a`, `b` and `c`).
     #[must_use]
-    pub fn targets(&self) -> Vec<SyntaxToken> {
-        self.target().map_or_else(Vec::new, |t| names(&t))
+    pub fn targets(&self) -> Vec<Target> {
+        self.target().map_or_else(Vec::new, |t| targets_of(&t))
     }
 
     /// Is the target a pattern, `(a;b):…`, assigning each name an item?
     #[must_use]
     pub fn is_pattern(&self) -> bool {
-        self.target()
-            .is_some_and(|t| matches!(t.kind(), K::ListExpr | K::ParenExpr))
+        self.target().is_some_and(|t| t.kind() == K::ListExpr)
     }
 
     /// Does it give its target a whole new value: `:` or `::` to a name,
@@ -192,13 +234,7 @@ impl Assign {
         if self.1 != K::Colon {
             return false;
         }
-        // Up through wrappers, as `entry_value` reads down: `([(a:1)])`.
-        let owner = self
-            .syntax()
-            .ancestors()
-            .skip(1)
-            .find(|a| !matches!(a.kind(), K::ExprStmt | K::ParenExpr));
-        owner.is_some_and(|o| match o.kind() {
+        outer(self.syntax()).is_some_and(|o| match o.kind() {
             K::TableExpr => true,
             K::ArgList => o
                 .parent()
@@ -215,16 +251,16 @@ impl Call {
         self.0.first_child().map(|c| unparen(&c))
     }
 
-    /// The call `node` is an argument of, and its index: `(f[a;b], 1)` for
-    /// `b`.
+    /// The call `node` is an argument of, and its index: the call `f[a;b]`
+    /// and 1 for `b`, also when parenthesised (`f[a;(b)]`).
     #[must_use]
     pub fn of_arg(node: &SyntaxNode) -> Option<(Self, usize)> {
-        let list = node
-            .parent()
-            .filter(|s| s.kind() == K::ExprStmt)?
-            .parent()?;
-        let call = Self::cast(list.parent()?).filter(|_| list.kind() == K::ArgList)?;
-        let i = call.args().iter().position(|a| a.as_ref() == Some(node))?;
+        let list = outer(node).filter(|l| l.kind() == K::ArgList)?;
+        let call = Self::cast(list.parent()?)?;
+        let args = call.args();
+        let i = args
+            .iter()
+            .position(|a| a.as_ref().map(unparen).as_ref() == Some(node))?;
         Some((call, i))
     }
 
@@ -280,8 +316,38 @@ impl Table {
     /// Its value columns ([`slots`]), after any keys.
     #[must_use]
     pub fn columns(&self) -> Vec<Option<SyntaxNode>> {
-        slots(&self.0)
+        entries(
+            self.0
+                .children_with_tokens()
+                .filter(|e| e.kind() != K::TableKeys),
+        )
     }
+}
+
+impl Select {
+    /// Its column list, `a,b` of `select a,b by c from t`.
+    #[must_use]
+    pub fn columns(&self) -> Option<SyntaxNode> {
+        column_list(&self.0)
+    }
+
+    /// Does it have a `by` clause, making a keyed table?
+    #[must_use]
+    pub fn is_grouped(&self) -> bool {
+        self.0.children().any(|c| c.kind() == K::ByClause)
+    }
+
+    /// Its group list, `c` of `select a by c from t`.
+    #[must_use]
+    pub fn groups(&self) -> Option<SyntaxNode> {
+        let by = self.0.children().find(|c| c.kind() == K::ByClause)?;
+        column_list(&by)
+    }
+}
+
+/// `node`'s `ColumnList` child.
+fn column_list(node: &SyntaxNode) -> Option<SyntaxNode> {
+    node.children().find(|c| c.kind() == K::ColumnList)
 }
 
 #[cfg(test)]
@@ -375,6 +441,8 @@ mod tests {
         ("([k:1] v:2)", K::Colon, "1", true, true),
         ("([]c:1)", K::Colon, "1", true, true),
         ("f[a:1]", K::Colon, "1", true, false),
+        ("(a):1", K::Colon, "1", true, false),               // not a pattern
+        ("([(a):1;b:2])", K::Colon, "1", true, true),
         ("([(a:1);b:2])", K::Colon, "1", true, true),
         ("([] (c:1))", K::Colon, "1", true, true),
         ("([] f (c:1))", K::Colon, "1", true, false),
@@ -392,20 +460,25 @@ mod tests {
         }
         assert!(Assign::cast(first("a+b", Binary::cast).syntax().clone()).is_none());
         let targets = |src| {
-            first(src, Assign::cast)
-                .targets()
+            let a = first(src, Assign::cast);
+            let item = |t: &Target| if t.item { "[]" } else { "" };
+            a.targets()
                 .iter()
-                .map(ToString::to_string)
+                .map(|t| format!("{}{}", t.name, item(t)))
                 .collect::<Vec<_>>()
         };
         assert_eq!(targets("x:1"), ["x"]);
-        assert_eq!(targets("x[1]:2"), ["x"]);
+        assert_eq!(targets("x[1]:2"), ["x[]"]);
+        assert_eq!(targets("(x)[1]:2"), ["x[]"]);
+        assert_eq!(targets("(a):1"), ["a"]);
+        assert_eq!(targets("(p[0];q):1 2"), ["p[]", "q"]);
+        assert_eq!(targets("(w[0]):5"), ["w[]"]);
         assert_eq!(targets("(a;b):1 2"), ["a", "b"]);
         assert_eq!(targets("(a;;b):1 2 3"), ["a", "b"]);
         assert_eq!(targets(".ns.f:1"), [".ns.f"]);
         assert_eq!(targets("((a);b):1 2"), ["a", "b"]);
         assert_eq!(targets("((a;b);c):(1 2;3)"), ["a", "b", "c"]);
-        assert_eq!(targets("(a[0];b):1 2"), ["a", "b"]);
+        assert_eq!(targets("(a[0];b):1 2"), ["a[]", "b"]);
     }
 
     #[test]
@@ -439,7 +512,7 @@ mod tests {
         assert_eq!(columns("([k:1] ;)"), ["-", "-"]);
         assert!(first("([k:1] v:2)", Table::cast).is_keyed());
         assert!(!first("([] v:2)", Table::cast).is_keyed());
-        let b = first("f[a;b]", |n| {
+        let b = first("f[a;(b)]", |n| {
             (n.kind() == K::IdentExpr && n.text() == "b").then_some(n)
         });
         let (call, i) = Call::of_arg(&b).expect("b is an argument");

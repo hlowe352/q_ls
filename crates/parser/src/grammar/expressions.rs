@@ -446,8 +446,11 @@ fn is_adverb(kind: SyntaxKind) -> bool {
 /// signal `'assign`), though it can be indexed into (`count[1]:2`) or be a
 /// parameter: such an assignment gets an error covering its target.
 pub(crate) fn reserved_assignment(bin: &crate::SyntaxNode) -> Option<ParseError> {
-    let target = crate::ast::Assign::cast(bin.clone())?
-        .target()
+    // The written target, not through parentheses: `(count):1` assigns the
+    // value `count` names, which q parses.
+    crate::ast::Assign::cast(bin.clone())?;
+    let target = crate::ast::Binary::cast(bin.clone())?
+        .left()
         .filter(|t| t.kind() == IdentExpr)?;
     let name = crate::first_token(&target).filter(|n| super::keywords::is_reserved(n.text()))?;
     Some(ParseError {

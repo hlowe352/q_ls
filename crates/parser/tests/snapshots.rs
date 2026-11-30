@@ -203,6 +203,7 @@ fn diagnostics() {
         ("select avg price by price from t", "price"), // a derived name
         ("select a by\n  / note\n  a from t", "a"),    // past a comment
         ("select a,:b by a from t", "a"),              // `,:` separates columns
+        ("select (a):b by a from t", "a"),             // a parenthesised name
     ] {
         let p = parse(src);
         let spans: Vec<_> = p
@@ -216,6 +217,7 @@ fn diagnostics() {
         "select a,a from t",
         "exec a by a from t",
         "select a by b:a from t",
+        "(count):1", // assigns the value `count` names: fails only when run
     ] {
         assert!(errors(ok).is_empty(), "{ok:?}: {:?}", errors(ok));
     }
