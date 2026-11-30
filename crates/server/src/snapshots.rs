@@ -89,18 +89,30 @@ fn snapshots() {
     for dir in ["real_q", "corpus"] {
         let got = render_dir(&root.join("../parser/tests/data").join(dir));
         let path = root.join("tests/snapshots").join(format!("{dir}.txt"));
-        if update {
-            std::fs::write(&path, &got).unwrap();
-        }
+        // The render goes to a temp file to diff against, or with
+        // UPDATE_SNAPSHOTS=1 over the snapshot.
+        let temp = std::env::temp_dir().join(format!("q-ls-snapshot-{dir}.txt"));
+        std::fs::write(if update { &path } else { &temp }, &got).unwrap();
         let want = std::fs::read_to_string(&path).unwrap_or_default();
-        let (got, want): (Vec<_>, Vec<_>) = (got.lines().collect(), want.lines().collect());
-        // The first differing line, with the file it is in.
-        let first = (0..got.len().max(want.len())).find(|&i| got.get(i) != want.get(i));
-        let file = |i| got.iter().take(i).rfind(|l| l.starts_with("== "));
-        let diff = first.map(|i| (file(i), got.get(i), want.get(i)));
+        // Each line with the file it is in, so a difference names its file.
+        let mut file = "";
+        let got: Vec<(&str, &str)> = got
+            .lines()
+            .map(|l| {
+                file = if l.starts_with("== ") { l } else { file };
+                (file, l)
+            })
+            .collect();
+        let want: Vec<&str> = want.lines().collect();
+        let diff = (0..got.len().max(want.len()))
+            .map(|i| (got.get(i), want.get(i)))
+            .find(|(g, w)| g.map(|g| g.1) != w.copied());
         assert_eq!(
-            diff, None,
-            "{dir} changed: (file, got, want); UPDATE_SNAPSHOTS=1 accepts"
+            diff,
+            None,
+            "{dir} changed: diff {} {} (UPDATE_SNAPSHOTS=1 accepts)",
+            temp.display(),
+            path.display()
         );
     }
 }
