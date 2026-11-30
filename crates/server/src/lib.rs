@@ -15,6 +15,8 @@ mod line_index;
 mod references;
 mod rename;
 mod semantic;
+#[cfg(test)]
+mod snapshots;
 mod symbols;
 mod syntax;
 mod workspace_index;
