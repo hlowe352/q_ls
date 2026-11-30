@@ -124,7 +124,7 @@ result Variable 11:1-11:22
 58:19 p c@2325
 58:22 u k@2325
 58:28 u c@2325
-61:3 d args@1964
+61:3 a args@1964
 61:16 u args@1964
 62:2 d G@1964
 62:16 u args@1964
@@ -255,7 +255,6 @@ checkargs Function 4:1-15:6
 ffill Function 19:1-45:3
   forwardfill Function 21:5-25:6
 pivot Function 49:1-74:3
-  args Variable 61:2-61:26
   G Variable 62:2-62:78
   F Variable 63:2-63:57
   C Variable 64:58-64:101
@@ -975,7 +974,7 @@ getperf Function 90:1-90:60
 122:29 u input@4926
 123:12 u .schema.errors
 123:53 u .schema.examples
-124:6 d input@4926
+124:6 a input@4926
 125:5 d filterpairs@4926
 125:28 u input@4926
 126:30 u filterpairs@4926
@@ -1234,7 +1233,6 @@ checktimebar Function 101:1-113:4
 checkfilters Function 118:1-137:4
   dict Variable 119:5-119:39
   input Variable 121:5-121:25
-  input Variable 124:5-124:41
   filterpairs Variable 125:5-125:33
   nots Variable 130:5-130:48
   ops Variable 130:22-130:48

@@ -25,7 +25,7 @@
 use std::collections::{HashMap, HashSet};
 
 use q_parser::ast::{
-    self, Assign, Binary, Call, Dict, Lambda, Literal, Select, Table, Target, unparen,
+    self, Apply, Assign, Binary, Call, Dict, Lambda, Literal, Select, Table, Target, unparen,
 };
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 use smol_str::SmolStr;
@@ -455,9 +455,9 @@ fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
             t.text().strip_prefix("\\d")?.to_string()
         }
         SyntaxKind::ApplyExpr => {
-            let mut kids = node.children();
-            let f = first_token(&kids.next()?)?;
-            let arg = first_token(&kids.next()?)?;
+            let apply = Apply::cast(node.clone())?;
+            let f = first_token(&apply.callee()?)?;
+            let arg = Literal::cast(apply.arg()?)?.token()?;
             if f.text() != "system" || arg.kind() != SyntaxKind::String {
                 return None;
             }

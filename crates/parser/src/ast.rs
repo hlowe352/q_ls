@@ -74,27 +74,31 @@ pub struct Target {
     pub item: bool,
 }
 
+/// If `node` is an item, `x[i]` or `x i` (`` args`k ``), what it indexes.
+fn indexed(node: &SyntaxNode) -> Option<SyntaxNode> {
+    let call = Call::cast(node.clone()).and_then(|c| c.callee());
+    call.or_else(|| Apply::cast(node.clone()).and_then(|a| a.callee()))
+}
+
 /// The [`Target`]s of an assignment's target: a name, an item (`x[i]`,
-/// `(x)[i]`), or each of a pattern's, through parentheses and nesting.
+/// `(x)[i]`, `` (x`k) ``), or each of a pattern's, through parentheses,
+/// nesting and type checks (`` (db:`s;t):p `` names `db` and `t`).
 fn targets_of(target: &SyntaxNode) -> Vec<Target> {
     let target = unparen(target);
+    if target.kind() == K::ListExpr {
+        return slots(&target)
+            .iter()
+            .flatten()
+            .flat_map(targets_of)
+            .collect();
+    }
+    if let Some(typed) = Assign::cast(target.clone()).filter(|a| a.op() == K::Colon) {
+        return typed.target().map_or_else(Vec::new, |t| targets_of(&t));
+    }
     let name = |n: &SyntaxNode| crate::first_token(n).filter(is_name);
-    let (name, item) = match target.kind() {
-        K::ListExpr => {
-            return slots(&target)
-                .iter()
-                .flatten()
-                .flat_map(targets_of)
-                .collect();
-        }
-        K::IndexExpr => (
-            Call::cast(target)
-                .and_then(|c| c.callee())
-                .as_ref()
-                .and_then(name),
-            true,
-        ),
-        _ => (name(&target), false),
+    let (name, item) = match indexed(&target) {
+        Some(of) => (name(&of), true),
+        None => (name(&target), false),
     };
     name.map(|name| Target { name, item }).into_iter().collect()
 }
@@ -140,6 +144,8 @@ views! {
     Table: TableExpr;
     /// `select … by … from …`.
     Select: SelectExpr;
+    /// `f x`: a function applied to one argument, or indexing (`` d`k ``).
+    Apply: ApplyExpr;
 }
 
 impl Binary {
@@ -219,12 +225,13 @@ impl Assign {
     }
 
     /// Does it give its target a whole new value: `:` or `::` to a name,
-    /// not to an item (`x[i]:v`), a pattern, or with an operator (`x+:1`)?
+    /// not to an item (`x[i]:v`, `` (x`k):v ``), a pattern, or with an operator
+    /// (`x+:1`)?
     #[must_use]
     pub fn replaces(&self) -> bool {
         self.op() != K::CompoundAssign
             && !self.is_pattern()
-            && self.target().is_some_and(|t| t.kind() != K::IndexExpr)
+            && self.target().is_some_and(|t| indexed(&t).is_none())
     }
 
     /// Is it a table's column or a dictionary's entry, `([k:1] v:2)`,
@@ -268,6 +275,20 @@ impl Call {
     #[must_use]
     pub fn args(&self) -> Vec<Option<SyntaxNode>> {
         arg_list(&self.0)
+    }
+}
+
+impl Apply {
+    /// What is applied, without parentheses: `f` of `(f) x`.
+    #[must_use]
+    pub fn callee(&self) -> Option<SyntaxNode> {
+        self.0.first_child().map(|c| unparen(&c))
+    }
+
+    /// Its argument, without parentheses: `x` of `f (x)`.
+    #[must_use]
+    pub fn arg(&self) -> Option<SyntaxNode> {
+        self.0.children().nth(1).map(|c| unparen(&c))
     }
 }
 
@@ -473,6 +494,10 @@ mod tests {
         assert_eq!(targets("(a):1"), ["a"]);
         assert_eq!(targets("(p[0];q):1 2"), ["p[]", "q"]);
         assert_eq!(targets("(w[0]):5"), ["w[]"]);
+        assert_eq!(targets("(d`k):5"), ["d[]"]);
+        assert_eq!(targets("((d)`k):5"), ["d[]"]);
+        assert_eq!(targets("(db:`s;t:`s):p"), ["db", "t"]);
+        assert_eq!(targets("((db):`s;t:`s):p"), ["db", "t"]);
         assert_eq!(targets("(a;b):1 2"), ["a", "b"]);
         assert_eq!(targets("(a;;b):1 2 3"), ["a", "b"]);
         assert_eq!(targets(".ns.f:1"), [".ns.f"]);
