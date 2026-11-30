@@ -24,7 +24,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use q_parser::ast::{Assign, Binary, Call, Lambda, Literal, unparen};
+use q_parser::ast::{Assign, Binary, Call, Lambda, Literal, Table, unparen};
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 use smol_str::SmolStr;
 
@@ -393,7 +393,7 @@ fn is_name(node: &SyntaxNode, token: &SyntaxToken) -> bool {
 /// Anything computed is unknown, so it doesn't.
 fn signals_on_dot(value: &SyntaxNode) -> bool {
     match value.kind() {
-        SyntaxKind::TableExpr => value.children().any(|c| c.kind() == SyntaxKind::TableKeys),
+        SyntaxKind::TableExpr => Table::cast(value.clone()).is_some_and(|t| t.is_keyed()),
         SyntaxKind::SelectExpr => value.children().any(|c| c.kind() == SyntaxKind::ByClause),
         SyntaxKind::DictExpr => q_parser::joins_to_vector(value),
         _ => Binary::cast(value.clone())
@@ -428,11 +428,13 @@ fn named_symbol(lit: &SyntaxNode) -> Option<(SyntaxToken, Role, Option<SyntaxNod
         }
         // `` verb[`t;x] ``
         SyntaxKind::ExprStmt => {
-            let call = parent.parent()?.parent().and_then(Call::cast)?;
-            let mut args = call.args().into_iter();
-            let first = args.next().flatten();
-            let verb = first_token(&call.callee().filter(|_| first.as_ref() == Some(lit))?)?;
-            (verb, args.next().flatten())
+            let (call, 0) = Call::of_arg(lit)? else {
+                return None;
+            };
+            (
+                first_token(&call.callee()?)?,
+                call.args().into_iter().nth(1).flatten(),
+            )
         }
         _ => return None,
     };

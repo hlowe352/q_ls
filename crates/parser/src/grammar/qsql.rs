@@ -1,5 +1,5 @@
 use super::expressions::{at_separator, expr, with_qsql_flags};
-use crate::ast::{Assign, Binary, Call, Dict, entry_value, slots, unparen};
+use crate::ast::{Assign, Binary, Call, Dict, Table, entry_value, slots, unparen};
 use crate::first_token;
 use crate::parser::{CompletedMarker, ParseError, Parser, QsqlStop};
 use crate::syntax_kind::{SyntaxElement, SyntaxKind, SyntaxNode};
@@ -186,9 +186,10 @@ fn column_name(node: &SyntaxNode) -> String {
         K::BinExpr if Assign::cast(node.clone()).is_some_and(|a| a.op() == K::Colon) => {
             first_token(node).map_or_else(|| "x".into(), |t| t.text().into())
         }
-        // The last column's or entry's value (a table's keys are a node
-        // before its first column).
-        K::TableExpr => by(slots(node).pop().flatten().map(|e| entry_value(&e))),
+        // The last column's or entry's value.
+        K::TableExpr => by(Table::cast(node.clone())
+            .and_then(|t| t.columns().pop().flatten())
+            .map(|e| entry_value(&e))),
         K::DictExpr => by(Dict::cast(node.clone())
             .and_then(|d| d.entries().pop().flatten())
             .map(|e| entry_value(&e))),

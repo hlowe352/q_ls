@@ -53,6 +53,8 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("", "d:([(a:1);b:2])", &["d", "a"]),
     ("", "t:([] (c:1 2))", &["t", "c"]),
     ("", "t:([(k:1 2)] c:3 4)", &["t", "k"]),
+    ("", "((a);b):1 2", &["a", "b"]),
+    ("", "((a;b);c):(1 2;3)", &["a", "b", "c"]),
 ];
 
 /// Cases where our symbol table deliberately differs from q, with why.

@@ -59,18 +59,23 @@ fn symbols(doc: &Document, assign: &Assign) -> Vec<DocumentSymbol> {
         start.text_range().start(),
         assign.syntax().text_range().end(),
     );
-    let lambda = assigned_lambda(assign);
-    let children = lambda.as_ref().map(|l| symbols_under(doc, l));
-    let declared = |t: &q_parser::SyntaxToken| {
-        doc.bindings()
-            .name_at(t.text_range().start().into())
-            .is_some_and(|n| n.role == Role::Declare && n.range == t.text_range())
-    };
-    #[allow(deprecated)]
-    assign
+    let declared: Vec<_> = assign
         .targets()
         .into_iter()
-        .filter(declared)
+        .filter(|t| {
+            doc.bindings()
+                .name_at(t.text_range().start().into())
+                .is_some_and(|n| n.role == Role::Declare && n.range == t.text_range())
+        })
+        .collect();
+    if declared.is_empty() {
+        return Vec::new();
+    }
+    let lambda = assigned_lambda(assign);
+    let children = lambda.as_ref().map(|l| symbols_under(doc, l));
+    #[allow(deprecated)]
+    declared
+        .into_iter()
         .map(|name| DocumentSymbol {
             name: name.text().to_string(),
             detail: None,
