@@ -423,8 +423,8 @@ mod tests {
             let root = crate::parse(src).syntax();
             let value = root
                 .descendants()
-                .find(|n| n.kind() == SyntaxKind::BinExpr)
-                .and_then(|bin| bin.children().nth(1))
+                .find_map(crate::ast::Assign::cast)
+                .and_then(|a| a.value())
                 .expect(src);
             assert_eq!(joins_to_vector(&value), want, "{src}");
         }

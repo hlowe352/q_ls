@@ -97,11 +97,11 @@ impl Binary {
         self.part(0)?.into_node()
     }
 
-    /// The verb, when it is a single token: `+`, `!`, `:`, `+:`, the name
-    /// `set`. A derived verb (`f/`) is a node, so `None`.
+    /// The verb: a token (`+`, `!`, `:`, `+:`, the name `set`), or a node
+    /// for a derived verb (`f/` in `a f/ b`).
     #[must_use]
-    pub fn verb(&self) -> Option<SyntaxToken> {
-        self.part(1)?.into_token()
+    pub fn verb(&self) -> Option<SyntaxElement> {
+        self.part(1)
     }
 
     #[must_use]
@@ -127,7 +127,7 @@ impl Assign {
         self.0.syntax()
     }
 
-    /// A name, an item (`x[i]`) or a pattern (`(a;b)`).
+    /// A name, an item (`x[i]`) or a pattern (`(a;b)`); see [`Assign::targets`].
     #[must_use]
     pub fn target(&self) -> Option<SyntaxNode> {
         self.0.left()
@@ -142,6 +142,26 @@ impl Assign {
     #[must_use]
     pub fn value(&self) -> Option<SyntaxNode> {
         self.0.right()
+    }
+
+    /// The names it assigns: its target's (`x` of `x:1` or `x[i]:1`), or
+    /// each of a pattern's (`(a;b):1 2`).
+    #[must_use]
+    pub fn targets(&self) -> Vec<SyntaxToken> {
+        let Some(target) = self.target() else {
+            return Vec::new();
+        };
+        let entries = if self.is_pattern() {
+            slots(&target)
+        } else {
+            vec![Some(target)]
+        };
+        entries
+            .iter()
+            .flatten()
+            .filter_map(crate::first_token)
+            .filter(|t| matches!(t.kind(), K::Ident | K::DottedIdent))
+            .collect()
     }
 
     /// Is the target a pattern, `(a;b):…`, assigning each name an item?
@@ -292,7 +312,7 @@ mod tests {
     const BINARY: &[(&str, &str, &str, &str)] = &[
         ("a mod b", "a", "mod", "b"),
         ("1!t", "1", "!", "t"),
-        ("a +/ b", "a", "-", "b"),                          // derived verb
+        ("a +/ b", "a", "+/", "b"),                         // derived verb
         ("`t set x", "`t", "set", "x"),
     ];
 
@@ -300,7 +320,9 @@ mod tests {
     fn binary_parts() {
         for &(src, left, verb, right) in BINARY {
             let b = first(src, Binary::cast);
-            let verb_text = b.verb().map_or("-".into(), |t| t.text().to_string());
+            let verb_text = b
+                .verb()
+                .map_or("-".into(), |v| v.to_string().trim().to_string());
             assert_eq!(
                 (text(b.left()), verb_text.as_str(), text(b.right())),
                 (left.into(), verb, right.into()),
@@ -337,6 +359,18 @@ mod tests {
             );
         }
         assert!(Assign::cast(first("a+b", Binary::cast).syntax().clone()).is_none());
+        let targets = |src| {
+            first(src, Assign::cast)
+                .targets()
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(targets("x:1"), ["x"]);
+        assert_eq!(targets("x[1]:2"), ["x"]);
+        assert_eq!(targets("(a;b):1 2"), ["a", "b"]);
+        assert_eq!(targets("(a;;b):1 2 3"), ["a", "b"]);
+        assert_eq!(targets(".ns.f:1"), [".ns.f"]);
     }
 
     #[test]

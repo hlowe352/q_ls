@@ -1,5 +1,5 @@
 use super::expressions::{at_separator, expr, with_qsql_flags};
-use crate::ast::{Assign, Call, Dict, entry_value, slots, unparen};
+use crate::ast::{Assign, Binary, Call, Dict, entry_value, slots, unparen};
 use crate::first_token;
 use crate::parser::{CompletedMarker, ParseError, Parser, QsqlStop};
 use crate::syntax_kind::{SyntaxElement, SyntaxKind, SyntaxNode};
@@ -219,7 +219,16 @@ fn application(node: &SyntaxNode) -> Option<(Vec<Option<SyntaxElement>>, bool)> 
         .collect();
     let some = |e: &SyntaxElement| Some(e.clone());
     Some(match (node.kind(), elems.as_slice()) {
-        (K::BinExpr, [l, op, r]) => (vec![some(op), some(l), some(r)], names_by_first(op)),
+        (K::BinExpr, _) => {
+            let bin = Binary::cast(node.clone())?;
+            let op = bin.verb()?;
+            let list = vec![
+                Some(op.clone()),
+                bin.left().map(SyntaxElement::Node),
+                bin.right().map(SyntaxElement::Node),
+            ];
+            (list, names_by_first(&op))
+        }
         (K::InfixProjection, [l, op]) => (vec![some(op), some(l)], names_by_first(op)),
         (K::ApplyExpr | K::Composition, [..]) => (elems.iter().map(some).collect(), false),
         (K::AdverbExpr, [f, adverb @ ..]) => (vec![adverb.first().and_then(some), some(f)], false),

@@ -282,20 +282,13 @@ impl Builder {
         let op = assign.op();
         // A top-level `name::` declares a root global whatever `\d` says.
         let root = op == SyntaxKind::ColonColon && lambda.is_none();
+        // Declaring (scope: `a:` and `(a;b):` make locals in a lambda) is a
+        // different rule from replacing the value (`Assign::replaces`: dot
+        // signals, where a pattern gives each name only an item).
         let declares = root || (op == SyntaxKind::Colon && lhs.kind() != SyntaxKind::IndexExpr);
         let role = if declares { Role::Declare } else { Role::Amend };
         let dot_signals = assign.replaces() && assign.value().is_some_and(|v| signals_on_dot(&v));
-        let targets: Vec<SyntaxToken> = if assign.is_pattern() {
-            lhs.children()
-                .filter_map(|entry| tokens(&entry).find(is_ident_token))
-                .collect()
-        } else {
-            first_token(&lhs)
-                .filter(is_ident_token)
-                .into_iter()
-                .collect()
-        };
-        for t in targets {
+        for t in assign.targets() {
             let off = t.text_range().start().into();
             if let Some(idx) = lambda.filter(|_| declares && !t.text().contains('.')) {
                 self.lambdas[idx].locals.insert(SmolStr::new(t.text()));
@@ -431,7 +424,7 @@ fn named_symbol(lit: &SyntaxNode) -> Option<(SyntaxToken, Role, Option<SyntaxNod
         // `` `t verb x ``
         SyntaxKind::BinExpr => {
             let bin = Binary::cast(parent).filter(|b| b.left().as_ref() == Some(lit))?;
-            (bin.verb()?, bin.right())
+            (bin.verb()?.into_token()?, bin.right())
         }
         // `` verb[`t;x] ``
         SyntaxKind::ExprStmt => {

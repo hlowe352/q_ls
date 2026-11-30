@@ -1,6 +1,5 @@
 use crate::binder::Role;
 use crate::document::Document;
-use crate::syntax::tokens;
 use q_parser::ast::{Assign, unparen};
 use q_parser::{SyntaxKind, SyntaxNode};
 #[allow(clippy::wildcard_imports)]
@@ -23,59 +22,70 @@ fn symbols_under(doc: &Document, node: &SyntaxNode) -> Vec<DocumentSymbol> {
             continue;
         }
         let mut next: Vec<SyntaxNode> = node.children().collect();
-        if let Some(assign) = Assign::cast(node.clone())
-            && let Some(sym) = symbol(doc, &assign)
-        {
-            // A lambda's assignments are its symbol's children; a variable's
-            // value may assign more names (`a:b:1`).
-            next = if sym.children.is_some() {
-                Vec::new()
-            } else {
-                assign.value().into_iter().collect()
-            };
-            out.push(sym);
+        if let Some(assign) = Assign::cast(node.clone()) {
+            let syms = symbols(doc, &assign);
+            if !syms.is_empty() {
+                // A lambda's assignments are its symbol's children; a
+                // variable's value may assign more names (`a:b:1`).
+                let lambda = syms.iter().any(|s| s.children.is_some());
+                next = if lambda {
+                    Vec::new()
+                } else {
+                    assign.value().into_iter().collect()
+                };
+                out.extend(syms);
+            }
         }
         work.extend(next.into_iter().rev());
     }
     out
 }
 
-/// The symbol for `assign` if it declares a name (`name:`, or a top-level
-/// `name::`), with its lambda's assignments as children.
-fn symbol(doc: &Document, assign: &Assign) -> Option<DocumentSymbol> {
-    let name = tokens(&assign.target()?)
-        .find(|t| matches!(t.kind(), SyntaxKind::Ident | SyntaxKind::DottedIdent))
-        .filter(|t| {
-            doc.bindings()
-                .name_at(t.text_range().start().into())
-                .is_some_and(|n| n.role == Role::Declare && n.range == t.text_range())
-        })?;
+/// A symbol for each name `assign` declares (`name:`, a top-level
+/// `name::`, each of a pattern `(a;b):`), with its lambda's assignments as
+/// children.
+fn symbols(doc: &Document, assign: &Assign) -> Vec<DocumentSymbol> {
     let range = |r: q_parser::TextRange| {
         Range::new(
             doc.position_of(r.start().into()),
             doc.position_of(r.end().into()),
         )
     };
+    // Without leading trivia, which rowan gives the node.
+    let Some(start) = q_parser::first_token(assign.syntax()) else {
+        return Vec::new();
+    };
+    let whole = q_parser::TextRange::new(
+        start.text_range().start(),
+        assign.syntax().text_range().end(),
+    );
     let lambda = assigned_lambda(assign);
+    let children = lambda.as_ref().map(|l| symbols_under(doc, l));
+    let declared = |t: &q_parser::SyntaxToken| {
+        doc.bindings()
+            .name_at(t.text_range().start().into())
+            .is_some_and(|n| n.role == Role::Declare && n.range == t.text_range())
+    };
     #[allow(deprecated)]
-    Some(DocumentSymbol {
-        name: name.text().to_string(),
-        detail: None,
-        kind: if lambda.is_some() {
-            SymbolKind::FUNCTION
-        } else {
-            SymbolKind::VARIABLE
-        },
-        tags: None,
-        deprecated: None,
-        // Without leading trivia, which rowan gives the node.
-        range: range(q_parser::TextRange::new(
-            q_parser::first_token(assign.syntax())?.text_range().start(),
-            assign.syntax().text_range().end(),
-        )),
-        selection_range: range(name.text_range()),
-        children: lambda.map(|l| symbols_under(doc, &l)),
-    })
+    assign
+        .targets()
+        .into_iter()
+        .filter(declared)
+        .map(|name| DocumentSymbol {
+            name: name.text().to_string(),
+            detail: None,
+            kind: if lambda.is_some() {
+                SymbolKind::FUNCTION
+            } else {
+                SymbolKind::VARIABLE
+            },
+            tags: None,
+            deprecated: None,
+            range: range(whole),
+            selection_range: range(name.text_range()),
+            children: children.clone(),
+        })
+        .collect()
 }
 
 /// The lambda `assign` gives its name, through parentheses and iterators
@@ -122,9 +132,12 @@ mod tests {
     #[test]
     fn assignments_in_a_value_emitted() {
         // q defines `b` and `d` too; a lambda's assignments stay its children.
-        let doc = Document::new("a:b:1; c:(d:2)+1; f:{(p:1) in q:2}".to_string(), 0);
+        let doc = Document::new(
+            "a:b:1; c:(d:2)+1; f:{(p:1) in q:2}; (g;h):1 2".to_string(),
+            0,
+        );
         let syms = document_symbols(&doc);
-        assert_eq!(names(&syms), vec!["a", "b", "c", "d", "f"]);
+        assert_eq!(names(&syms), vec!["a", "b", "c", "d", "f", "g", "h"]);
         let kids = syms[4].children.as_ref().expect("f has children");
         let spans: Vec<_> = kids
             .iter()
