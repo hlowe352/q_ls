@@ -24,7 +24,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use q_parser::ast::{Assign, Binary, Call, Lambda, Literal, Table, unparen};
+use q_parser::ast::{Assign, Binary, Call, Lambda, Literal, unparen};
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 use smol_str::SmolStr;
 
@@ -240,16 +240,8 @@ impl Builder {
                     }
                 }
                 SyntaxKind::LiteralExpr => {
-                    if let Some((token, role)) = named_symbol(&node) {
-                        // `set` replaces the value; `upsert` and `insert` add rows.
-                        let set = node
-                            .parent()
-                            .and_then(Binary::cast)
-                            .filter(|b| b.verb().is_some_and(|v| v.text() == "set"));
-                        if set
-                            .and_then(|b| b.right())
-                            .is_some_and(|v| signals_on_dot(&v))
-                        {
+                    if let Some((token, role, set)) = named_symbol(&node) {
+                        if set.is_some_and(|v| signals_on_dot(&v)) {
                             self.dot_signals.insert(token.text_range().start().into());
                         }
                         self.push(token, true, role, lambda, &ns);
@@ -408,7 +400,7 @@ fn is_name(node: &SyntaxNode, token: &SyntaxToken) -> bool {
 /// Anything computed is unknown, so it doesn't.
 fn signals_on_dot(value: &SyntaxNode) -> bool {
     match value.kind() {
-        SyntaxKind::TableExpr => Table::cast(value.clone()).is_some_and(|t| t.is_keyed()),
+        SyntaxKind::TableExpr => value.children().any(|c| c.kind() == SyntaxKind::TableKeys),
         SyntaxKind::SelectExpr => value.children().any(|c| c.kind() == SyntaxKind::ByClause),
         SyntaxKind::DictExpr => q_parser::joins_to_vector(value),
         _ => Binary::cast(value.clone())
@@ -426,28 +418,34 @@ fn signals_on_dot(value: &SyntaxNode) -> bool {
 
 /// A backtick symbol naming a global, with its role: the table of a qSQL
 /// `from` (a use), or the first argument of `set`, `upsert` or `insert`,
-/// which assign it (`` `t upsert x ``, `` set[`a;1] ``).
-fn named_symbol(lit: &SyntaxNode) -> Option<(SyntaxToken, Role)> {
+/// which assign it (`` `t upsert x ``, `` set[`a;1] ``). For `set`, which
+/// replaces the value (`upsert` and `insert` add rows), also the value.
+fn named_symbol(lit: &SyntaxNode) -> Option<(SyntaxToken, Role, Option<SyntaxNode>)> {
     // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q.
     let token = first_token(lit).filter(|t| {
         t.kind() == SyntaxKind::Symbol && t.text().len() > 1 && !t.text()[1..].contains('`')
     })?;
     let parent = lit.parent()?;
-    let verb = match parent.kind() {
-        SyntaxKind::FromClause => return Some((token, Role::Use)),
+    let (verb, value) = match parent.kind() {
+        SyntaxKind::FromClause => return Some((token, Role::Use, None)),
         // `` `t verb x ``
-        SyntaxKind::BinExpr => Binary::cast(parent)
-            .filter(|b| b.left().as_ref() == Some(lit))?
-            .verb()?,
+        SyntaxKind::BinExpr => {
+            let bin = Binary::cast(parent).filter(|b| b.left().as_ref() == Some(lit))?;
+            (bin.verb()?, bin.right())
+        }
         // `` verb[`t;x] ``
         SyntaxKind::ExprStmt => {
             let call = parent.parent()?.parent().and_then(Call::cast)?;
-            let first = call.args().into_iter().next().flatten();
-            first_token(&call.callee().filter(|_| first.as_ref() == Some(lit))?)?
+            let mut args = call.args().into_iter();
+            let first = args.next().flatten();
+            let verb = first_token(&call.callee().filter(|_| first.as_ref() == Some(lit))?)?;
+            (verb, args.next().flatten())
         }
         _ => return None,
     };
-    matches!(verb.text(), "set" | "upsert" | "insert").then_some((token, Role::Amend))
+    let set = verb.text() == "set";
+    (set || matches!(verb.text(), "upsert" | "insert"))
+        .then(|| (token, Role::Amend, value.filter(|_| set)))
 }
 
 /// The namespace `node` switches to: `\d .ns` / `\d .`, or

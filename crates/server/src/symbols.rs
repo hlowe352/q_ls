@@ -22,11 +22,20 @@ fn symbols_under(doc: &Document, node: &SyntaxNode) -> Vec<DocumentSymbol> {
         if node.kind() == SyntaxKind::Lambda {
             continue;
         }
-        if let Some(sym) = Assign::cast(node.clone()).and_then(|a| symbol(doc, &a)) {
+        let mut next: Vec<SyntaxNode> = node.children().collect();
+        if let Some(assign) = Assign::cast(node.clone())
+            && let Some(sym) = symbol(doc, &assign)
+        {
+            // A lambda's assignments are its symbol's children; a variable's
+            // value may assign more names (`a:b:1`).
+            next = if sym.children.is_some() {
+                Vec::new()
+            } else {
+                assign.value().into_iter().collect()
+            };
             out.push(sym);
-            continue;
         }
-        work.extend(node.children().collect::<Vec<_>>().into_iter().rev());
+        work.extend(next.into_iter().rev());
     }
     out
 }
@@ -59,7 +68,11 @@ fn symbol(doc: &Document, assign: &Assign) -> Option<DocumentSymbol> {
         },
         tags: None,
         deprecated: None,
-        range: range(assign.syntax().text_range()),
+        // Without leading trivia, which rowan gives the node.
+        range: range(q_parser::TextRange::new(
+            q_parser::first_token(assign.syntax())?.text_range().start(),
+            assign.syntax().text_range().end(),
+        )),
         selection_range: range(name.text_range()),
         children: lambda.map(|l| symbols_under(doc, &l)),
     })
@@ -104,6 +117,26 @@ mod tests {
         let syms = document_symbols(&doc);
         assert_eq!(names(&syms), vec!["a", "c", "d"]);
         assert!(matches!(syms[2].kind, SymbolKind::FUNCTION));
+    }
+
+    #[test]
+    fn assignments_in_a_value_emitted() {
+        // q defines `b` and `d` too; a lambda's assignments stay its children.
+        let doc = Document::new("a:b:1; c:(d:2)+1; f:{(p:1) in q:2}".to_string(), 0);
+        let syms = document_symbols(&doc);
+        assert_eq!(names(&syms), vec!["a", "b", "c", "d", "f"]);
+        let kids = syms[4].children.as_ref().expect("f has children");
+        let spans: Vec<_> = kids
+            .iter()
+            .map(|k| {
+                (
+                    k.name.as_str(),
+                    k.range.start.character,
+                    k.range.end.character,
+                )
+            })
+            .collect();
+        assert_eq!(spans, vec![("p", 22, 25), ("q", 30, 33)]);
     }
 
     #[test]

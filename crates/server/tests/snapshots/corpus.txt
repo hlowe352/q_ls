@@ -73,7 +73,7 @@ a Variable 1:1-1:5
 2:1 d g
 --
 f Variable 1:1-1:4
-g Variable 1:5-2:4
+g Variable 2:1-2:4
 == comments__some_expression_with_trailing_comment__1.q
 --
 == datetime__0_time_in_days__8.q

@@ -48,6 +48,11 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("", "`..r set 1", &["r"]),
     ("", "a:0;`a set 1", &["a"]),
     ("", "`p`q set 3 4", &["p", "q"]),
+    ("", "(set)[`u;1]", &["u"]),
+    ("", "set[;`v]", &["v"]),
+    ("", "d:([(a:1);b:2])", &["d", "a"]),
+    ("", "t:([] (c:1 2))", &["t", "c"]),
+    ("", "t:([(k:1 2)] c:3 4)", &["t", "k"]),
 ];
 
 /// Cases where our symbol table deliberately differs from q, with why.
@@ -72,6 +77,7 @@ const KNOWN: &[(&str, Ctx, &str)] = &[
     ("`t insert ([]c:1 2)", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("set[`a;1]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("a:0;`a set 1", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("(set)[`u;1]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

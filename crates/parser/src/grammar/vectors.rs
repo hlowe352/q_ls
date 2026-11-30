@@ -246,25 +246,23 @@ fn fits(ty: Ty, item: Item) -> bool {
 /// computed (`1+1`, `enlist 1`) is unknown, so it isn't.
 #[must_use]
 pub fn joins_to_vector(node: &SyntaxNode) -> bool {
-    use SyntaxKind as K;
     if let Some(token) = Literal::cast(node.clone()).and_then(|l| l.token()) {
         return is_vector_token(&token);
     }
-    // A list's items, or a dictionary's values; an assignment in a list is
+    // A dictionary's values, or a list's items; an assignment in a list is
     // computed, so unknown.
-    let items: Vec<_> = match node.kind() {
-        K::VectorExpr => return true,
-        K::ListExpr => slots(node)
+    let items: Vec<_> = if let Some(dict) = Dict::cast(node.clone()) {
+        dict.entries()
+            .iter()
+            .map(|e| e.as_ref().map(entry_value))
+            .collect()
+    } else if node.kind() == SyntaxKind::ListExpr {
+        slots(node)
             .iter()
             .map(|i| i.as_ref().map(unparen))
-            .collect(),
-        K::DictExpr => Dict::cast(node.clone())
-            .map(|d| d.entries())
-            .into_iter()
-            .flatten()
-            .map(|e| e.as_ref().map(entry_value))
-            .collect(),
-        _ => return false,
+            .collect()
+    } else {
+        return node.kind() == SyntaxKind::VectorExpr;
     };
     let mut types = items
         .into_iter()
@@ -411,7 +409,7 @@ mod tests {
         ("d:(\"\\012\";\"y\")", true), ("d:(0x1;0x02)", true), ("d:(12:30u;12:00)", true), ("d:(12:30:45t;12:00:00.000)", true),
         ("d:(`:a;`b)", true), ("d:0x123", true),
         ("d:([a:1;b:2])", true), ("d:([a:1])", true), ("d:([a:2020.01.02;b:2020.01.03])", true),
-        ("d:([a:`x;b:`y])", true), ("d:([a:1;2])", true), ("d:((1);2)", true), ("d:(a:1;b:2)", false), ("d:(x[0]:1;2)", false),
+        ("d:([a:`x;b:`y])", true), ("d:([a:1;2])", true), ("d:((1);2)", true), ("d:([a:(1);b:2])", true), ("d:(a:1;b:2)", false), ("d:(x[0]:1;2)", false),
         ("d:(0N;0Nd)", false), ("d:(0n;0N)", false), ("d:0x1", false), ("d:(\"\u{e9}\";\"y\")", false),
         ("d:(1;0n)", false), ("d:(1;2i)", false), ("d:(1;\"x\")", false), ("d:(1 2;3)", false),
         ("d:(();())", false), ("d:([a:1 2;b:3])", false), ("d:([a:1;b:1+1])", false),

@@ -1,5 +1,5 @@
 //! What the binder and document symbols make of every fixture file, checked
-//! against `tests/data/snapshots`, so a refactor can't change behaviour
+//! against `tests/snapshots`, so a refactor can't change behaviour
 //! unseen. `UPDATE_SNAPSHOTS=1 cargo test -p q-ls snapshots` rewrites them.
 
 use std::fmt::Write as _;
@@ -11,7 +11,8 @@ use crate::binder::{Role, Symbol};
 use crate::document::Document;
 
 /// Every name (position, role, symbol, `*` if its value dot-signals), then
-/// the document symbols as an indented tree.
+/// the document symbols as an indented tree. (Fixtures parse without errors:
+/// `parser/tests/corpus.rs`.)
 fn render(doc: &Document) -> String {
     let mut out = String::new();
     let bindings = doc.bindings();
@@ -91,21 +92,16 @@ fn snapshots() {
             continue;
         }
         let want = std::fs::read_to_string(&path).unwrap_or_default();
-        let changed: Vec<String> = got
-            .split("== ")
-            .zip(want.split("== "))
-            .filter(|(g, w)| g != w)
-            .map(|(g, w)| {
-                let (g, w): (Vec<_>, Vec<_>) = (g.lines().collect(), w.lines().collect());
-                let i = (0..g.len().max(w.len())).find(|&i| g.get(i) != w.get(i));
-                let line = i.map(|i| (i, g.get(i), w.get(i)));
-                format!("{}: line, got, want {line:?}", g.first().unwrap_or(&""))
-            })
-            .collect();
-        assert!(
-            changed.is_empty() && got.len() == want.len(),
-            "{dir} changed (UPDATE_SNAPSHOTS=1 to accept; `git diff` shows it):\n{}",
-            changed.join("\n")
-        );
+        let (got, want): (Vec<_>, Vec<_>) = (got.lines().collect(), want.lines().collect());
+        if let Some(i) = (0..got.len().max(want.len())).find(|&i| got.get(i) != want.get(i)) {
+            let file = got[..i.min(got.len())]
+                .iter()
+                .rfind(|l| l.starts_with("== "));
+            panic!(
+                "{dir} changed in {file:?} (UPDATE_SNAPSHOTS=1 to accept, then review the git diff):\n  got  {:?}\n  want {:?}",
+                got.get(i),
+                want.get(i)
+            );
+        }
     }
 }

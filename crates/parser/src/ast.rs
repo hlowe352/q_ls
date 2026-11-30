@@ -33,15 +33,15 @@ pub fn slots(node: &SyntaxNode) -> Vec<Option<SyntaxNode>> {
     out
 }
 
-/// The value of a table or dictionary entry: `b` of `a:b`, else the entry
-/// itself (`([] a; b)` names its columns after the variables).
+/// The value of a table or dictionary entry, unparenthesised: `b` of
+/// `a:(b)`, else the entry itself (`([] a; b)` names its columns after the variables).
 #[must_use]
 pub fn entry_value(entry: &SyntaxNode) -> SyntaxNode {
     let entry = unparen(entry);
     Assign::cast(entry.clone())
         .filter(|a| a.op() == K::Colon)
         .and_then(|a| a.value())
-        .unwrap_or(entry)
+        .map_or(entry, |v| unparen(&v))
 }
 
 /// The [`slots`] of `node`'s `[…]`, empty without one.
@@ -81,8 +81,6 @@ views! {
     Literal: LiteralExpr | FileSymbolExpr;
     /// `([a:1;b:2])`.
     Dict: DictExpr;
-    /// `([] a:1 2)` or keyed, `([k:1 2] v:3 4)`.
-    Table: TableExpr;
 }
 
 impl Binary {
@@ -155,7 +153,6 @@ impl Assign {
 
     /// Does it give its target a whole new value: `:` or `::` to a name,
     /// not to an item (`x[i]:v`), a pattern, or with an operator (`x+:1`)?
-    /// An entry ([`Assign::is_entry`]) passes too: it names, not assigns.
     #[must_use]
     pub fn replaces(&self) -> bool {
         self.op() != K::CompoundAssign
@@ -167,20 +164,22 @@ impl Assign {
     /// `([a:1])`, rather than an assignment? Its name is not a variable.
     #[must_use]
     pub fn is_entry(&self) -> bool {
+        if self.1 != K::Colon {
+            return false;
+        }
         // Up through wrappers, as `entry_value` reads down: `([(a:1)])`.
         let owner = self
             .syntax()
             .ancestors()
             .skip(1)
             .find(|a| !matches!(a.kind(), K::ExprStmt | K::ParenExpr));
-        self.1 == K::Colon
-            && owner.is_some_and(|o| match o.kind() {
-                K::TableExpr => true,
-                K::ArgList => o
-                    .parent()
-                    .is_some_and(|p| matches!(p.kind(), K::TableKeys | K::DictExpr)),
-                _ => false,
-            })
+        owner.is_some_and(|o| match o.kind() {
+            K::TableExpr => true,
+            K::ArgList => o
+                .parent()
+                .is_some_and(|p| matches!(p.kind(), K::TableKeys | K::DictExpr)),
+            _ => false,
+        })
     }
 }
 
@@ -233,18 +232,6 @@ impl Dict {
     }
 }
 
-impl Table {
-    #[must_use]
-    pub fn is_keyed(&self) -> bool {
-        self.0.children().any(|c| c.kind() == K::TableKeys)
-    }
-
-    /// Its value columns, after any keys.
-    pub fn columns(&self) -> impl Iterator<Item = SyntaxNode> + use<> {
-        self.0.children().filter(|c| c.kind() != K::TableKeys)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,10 +277,12 @@ mod tests {
     fn unparen_and_entry_values() {
         let paren = first("x:((1))", Assign::cast).value().expect("value");
         assert_eq!(unparen(&paren).text(), "1");
-        let table = first("([] a:1 2; b)", Table::cast);
-        let values: Vec<String> = table
-            .columns()
-            .map(|c| entry_value(&c).text().to_string().trim().to_string())
+        let dict = first("([a:(1 2);b])", Dict::cast);
+        let values: Vec<String> = dict
+            .entries()
+            .iter()
+            .flatten()
+            .map(|e| entry_value(e).text().to_string())
             .collect();
         assert_eq!(values, ["1 2", "b"]);
     }
@@ -368,8 +357,6 @@ mod tests {
             (int("-2"), int("1j"), int("1.5"), int("`a")),
             (Some(-2), Some(1), None, None)
         );
-        assert!(first("([k:1] v:2)", Table::cast).is_keyed());
-        assert!(!first("([] v:2)", Table::cast).is_keyed());
         assert_eq!(first("([a:1;])", Dict::cast).entries().len(), 2);
     }
 }
