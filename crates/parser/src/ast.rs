@@ -93,15 +93,23 @@ fn indexed(node: &SyntaxNode) -> Option<SyntaxNode> {
 
 /// The [`Target`]s of an assignment's target: a name, an item (`x[i]`,
 /// `(x)[i]`, `` (x`k) ``), or each of a pattern's, through parentheses,
-/// nesting and type checks (`` (db:`s;t):p `` names `db` and `t`).
+/// nesting and type checks (`` (db:`s;t):p `` names `db` and `t`). A
+/// pattern is a list (`(a;b)`), or a dictionary or table whose entries'
+/// values are patterns (`([a;k:b])` names `a` and `b`, `([k:a]v:b)` `a` and
+/// `b`).
 fn targets_of(target: &SyntaxNode) -> Vec<Target> {
     let target = unparen(target);
-    if target.kind() == K::ListExpr {
-        return slots(&target)
-            .iter()
-            .flatten()
-            .flat_map(targets_of)
-            .collect();
+    let parts: Vec<SyntaxNode> = match target.kind() {
+        K::ListExpr => slots(&target).into_iter().flatten().collect(),
+        K::DictExpr => entry_values(&arg_list(&target)),
+        K::TableExpr => {
+            let table = Table(target.clone());
+            entry_values(&[table.keys(), table.columns()].concat())
+        }
+        _ => Vec::new(),
+    };
+    if is_pattern(&target) {
+        return parts.iter().flat_map(targets_of).collect();
     }
     if let Some(typed) = Assign::cast(target.clone()).filter(|a| a.op() == K::Colon) {
         return typed.target().map_or_else(Vec::new, |t| targets_of(&t));
@@ -112,6 +120,16 @@ fn targets_of(target: &SyntaxNode) -> Vec<Target> {
         None => (name(&target), false),
     };
     name.map(|name| Target { name, item }).into_iter().collect()
+}
+
+/// The [`entry_value`] of each entry, skipping empty ones.
+fn entry_values(entries: &[Option<SyntaxNode>]) -> Vec<SyntaxNode> {
+    entries.iter().flatten().map(entry_value).collect()
+}
+
+/// Is `node` a pattern: a list, dictionary or table of patterns?
+fn is_pattern(node: &SyntaxNode) -> bool {
+    matches!(node.kind(), K::ListExpr | K::DictExpr | K::TableExpr)
 }
 
 /// The [`slots`] of `node`'s `[…]`, empty without one.
@@ -232,7 +250,7 @@ impl Assign {
     /// Is the target a pattern, `(a;b):…`, assigning each name an item?
     #[must_use]
     pub fn is_pattern(&self) -> bool {
-        self.target().is_some_and(|t| t.kind() == K::ListExpr)
+        self.target().is_some_and(|t| is_pattern(&t))
     }
 
     /// Does it give its target a whole new value: `:` or `::` to a name,
@@ -371,6 +389,13 @@ impl Table {
     #[must_use]
     pub fn is_keyed(&self) -> bool {
         self.0.children().any(|c| c.kind() == K::TableKeys)
+    }
+
+    /// Its key columns ([`slots`]), `k:1` of `([k:1] v:2)`; empty unkeyed.
+    #[must_use]
+    pub fn keys(&self) -> Vec<Option<SyntaxNode>> {
+        let keys = self.0.children().find(|c| c.kind() == K::TableKeys);
+        keys.map_or_else(Vec::new, |k| arg_list(&k))
     }
 
     /// Its value columns ([`slots`]), after any keys.
