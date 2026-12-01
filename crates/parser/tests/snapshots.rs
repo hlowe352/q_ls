@@ -607,11 +607,37 @@ const SNAPSHOTS: &[(&str, &str)] = &[
         Float "2.0"
       LiteralExpr
         Float "3.0""#),
-    // symbol_list: adjacent backtick symbols are one literal
+    // symbol_list: adjacent backtick symbols are one vector, an item each
     ("`a`b`c", r#"Root
   ExprStmt
-    LiteralExpr
-      Symbol "`a`b`c""#),
+    VectorExpr
+      LiteralExpr
+        Symbol "`a"
+      LiteralExpr
+        Symbol "`b"
+      LiteralExpr
+        Symbol "`c""#),
+    // symbol_list_items: a null item, and a file symbol item
+    ("``a`:x/y", r#"Root
+  ExprStmt
+    VectorExpr
+      LiteralExpr
+        Symbol "`"
+      LiteralExpr
+        Symbol "`a"
+      FileSymbolExpr
+        FileSymbol "`:x/y""#),
+    // symbol_list_applied: a space ends the vector
+    ("`a`b `c", r#"Root
+  ExprStmt
+    ApplyExpr
+      VectorExpr
+        LiteralExpr
+          Symbol "`a"
+        LiteralExpr
+          Symbol "`b"
+      LiteralExpr
+        Symbol "`c""#),
     // symbols_with_spaces: application, not a list (q: `` `a `b `` is 'type)
     ("`a `b", r#"Root
   ExprStmt

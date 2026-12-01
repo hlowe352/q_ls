@@ -13,6 +13,16 @@ enlist 1
 x in y
 x f y
 `a `b
+`a`b `c
+``a`:x/y`b
+f `a`b
+`:a-b
+`:a+`b
+`:x:1`a
+`a:`b
+`:`a
+`a`-1
+{[`a`b]1}
 f/[x;y]
 @[f;x;:;y]
 x .y

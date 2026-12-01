@@ -282,6 +282,15 @@ impl Parser {
             .any(|t| t.kind == SyntaxKind::Newline)
     }
 
+    /// Does the next non-trivia token follow the current one with nothing
+    /// between them?
+    #[must_use]
+    pub fn next_is_adjacent(&self) -> bool {
+        self.non_trivia_idx(0)
+            .zip(self.non_trivia_idx(1))
+            .is_some_and(|(cur, next)| next == cur + 1)
+    }
+
     /// Current (non-trivia) token kind.
     #[must_use]
     pub fn current(&self) -> Option<SyntaxKind> {

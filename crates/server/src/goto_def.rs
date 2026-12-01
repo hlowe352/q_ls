@@ -76,6 +76,9 @@ pub mod tests {
         "a:1;\n»a:2;\n«a",                                  // last definition before use
         "«a;\n»a:1",                                        // forward reference
         "f:{[x] x+«y}",                                     // undefined
+        "`a`b set 1 2;\n«a",                               // a vector names no table
+        "`a`b upsert ([]c:1);\n«a",                        // ...for any verb
+        "set[`a`b;1 2];\n«a",                              // ...or call
         "»year:2026;\nyear+«year",                          // not reserved: q assigns it
         "f:{[»year] «year+1}",                              // ...so it can be a parameter
         "(set)[`»t;1];\n«t",                               // parenthesised `set` assigns

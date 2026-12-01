@@ -415,10 +415,10 @@ fn signals_on_dot(value: &SyntaxNode) -> bool {
 /// which assign it (`` `t upsert x ``, `` set[`a;1] ``). For `set`, which
 /// replaces the value (`upsert` and `insert` add rows), also the value.
 fn named_symbol(lit: &SyntaxNode) -> Option<(SyntaxToken, Role, Option<SyntaxNode>)> {
-    // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q.
-    let token = first_token(lit).filter(|t| {
-        t.kind() == SyntaxKind::Symbol && t.text().len() > 1 && !t.text()[1..].contains('`')
-    })?;
+    // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q, and
+    // an item of a vector is no operand or argument, so the match rejects it.
+    let token =
+        first_token(lit).filter(|t| t.kind() == SyntaxKind::Symbol && t.text().len() > 1)?;
     let (verb, value) = match ast::outer(lit)? {
         around if around.kind() == SyntaxKind::FromClause => return Some((token, Role::Use, None)),
         // `` `t verb x ``, `` (`t) verb x ``
