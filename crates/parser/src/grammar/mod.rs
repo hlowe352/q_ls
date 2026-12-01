@@ -8,12 +8,20 @@ pub use vectors::joins_to_vector;
 use crate::parser::{ParseError, Parser};
 use crate::syntax_kind::{SyntaxKind, SyntaxNode};
 
-/// Checks that need the built tree, in one walk: a select's column and
-/// group names, and assignments to reserved names.
+/// Checks that need the built tree, in one walk: qSQL column and group
+/// names, and assignments to reserved names.
 pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
     for node in root.descendants() {
         match node.kind() {
-            SyntaxKind::SelectExpr => qsql::name_clash(&node, errors),
+            // q rejects a bad column name before it compares names.
+            SyntaxKind::SelectExpr => {
+                if qsql::column_targets(&node, errors) {
+                    qsql::name_clash(&node, errors);
+                }
+            }
+            SyntaxKind::ExecExpr | SyntaxKind::UpdateExpr => {
+                qsql::column_targets(&node, errors);
+            }
             SyntaxKind::BinExpr => errors.extend(expressions::reserved_assignment(&node)),
             _ => {}
         }

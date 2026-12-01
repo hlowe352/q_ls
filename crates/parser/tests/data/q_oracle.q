@@ -3763,3 +3763,12 @@ x+ :/
 {[(1;b)] b}
 {[a:{x}] a}
 {[a b] 1}
+select a[0]:b by a from t
+select (a;c):b by a from t
+exec a[0]:b from t
+update (a;c):b from t
+select (a:`j):b from t
+select a::b from t
+select (a):b from t
+select a+:b from t
+select x:(y;z):b from t

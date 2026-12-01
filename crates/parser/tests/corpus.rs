@@ -115,6 +115,14 @@ fn parses_clean_cases() {
 
 #[rustfmt::skip]
 const CLEAN: &[&str] = &[
+    // A qSQL column named by a name, through parentheses, or a compound
+    // assignment; a pattern inside a column's value is ordinary code.
+    "select (a):b from t",
+    "select a+:b, c[0]+:d from t",
+    "select a.b:c from t",
+    "select x:y:b from t",
+    "select x:(y;z):b from t",
+    "update a+:1 by b from t",
     // Parameter slots may be empty (q names them by position); 8 is the most.
     "{[;]1}",
     "{[a;]a}",
