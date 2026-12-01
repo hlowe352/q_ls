@@ -197,6 +197,8 @@ macro_rules! views {
 views! {
     /// `left verb right`: `a+b`, `` `t set x ``, `a f/ b`, and assignments.
     Binary: BinExpr;
+    /// `left verb`, a verb missing its right argument: `a+`, `a:`, `a f/`.
+    Projection: InfixProjection;
     /// `f[a;b]`: a function call, or indexing.
     Call: IndexExpr;
     /// `{[a;b] …}` or `{x+y}`.
@@ -237,6 +239,27 @@ impl Binary {
     #[must_use]
     pub fn right(&self) -> Option<SyntaxNode> {
         self.part(2)?.into_node()
+    }
+}
+
+impl Projection {
+    /// The left argument and the verb, as [`Binary`]'s.
+    fn part(&self, i: usize) -> Option<SyntaxElement> {
+        self.0
+            .children_with_tokens()
+            .filter(|e| !e.kind().is_trivia())
+            .nth(i)
+    }
+
+    #[must_use]
+    pub fn left(&self) -> Option<SyntaxNode> {
+        self.part(0)?.into_node()
+    }
+
+    /// The verb: a token (`+`, `:`, `+:`), or a node for a derived verb.
+    #[must_use]
+    pub fn verb(&self) -> Option<SyntaxElement> {
+        self.part(1)
     }
 }
 
@@ -489,7 +512,7 @@ impl Lambda {
     /// `a` a local and assigns the global `.b.c`, and `{[a b] …}` amends `a`.
     #[must_use]
     pub fn params(&self) -> Option<Vec<(Target, bool)>> {
-        let slots = slots(&self.param_list()?);
+        let slots = self.signature()?;
         let params = slots.iter().flatten().flat_map(|slot| {
             let bare = unparen(slot).kind() == K::IdentExpr;
             targets_of(slot).into_iter().map(move |t| (t, bare))
@@ -501,7 +524,14 @@ impl Lambda {
     /// 2, `[]` 1, `[;]` 2), or `None` without one (`{x+y}`).
     #[must_use]
     pub fn param_slots(&self) -> Option<usize> {
-        Some(slots(&self.param_list()?).len())
+        Some(self.signature()?.len())
+    }
+
+    /// Its signature's slots ([`slots`]: `None` where one is empty), or
+    /// `None` without a signature (`{x+y}`).
+    #[must_use]
+    pub fn signature(&self) -> Option<Vec<Option<SyntaxNode>>> {
+        Some(slots(&self.param_list()?))
     }
 }
 
@@ -616,6 +646,33 @@ mod tests {
 
     fn text(node: Option<SyntaxNode>) -> String {
         node.map_or_else(|| "-".into(), |n| n.text().to_string().trim().into())
+    }
+
+    #[test]
+    fn signatures_and_projections() {
+        let signature = |src| {
+            first(src, Lambda::cast)
+                .signature()
+                .map(|s| s.into_iter().map(text).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            signature("{[a;(b;c)] 1}"),
+            Some(vec!["a".to_string(), "(b;c)".to_string()])
+        );
+        assert_eq!(
+            signature("{[;] 1}"),
+            Some(vec!["-".to_string(), "-".to_string()])
+        );
+        assert_eq!(signature("{x}"), None);
+        let projection = |src| {
+            let p = first(src, Projection::cast);
+            (text(p.left()), p.verb().map(|v| v.to_string()))
+        };
+        assert_eq!(projection("a+:"), ("a".to_string(), Some("+:".to_string())));
+        assert_eq!(
+            projection("(a;b):"),
+            ("(a;b)".to_string(), Some(":".to_string()))
+        );
     }
 
     /// `(literal, its chars)`: `None` where it isn't a char or string.

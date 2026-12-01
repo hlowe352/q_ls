@@ -196,6 +196,7 @@ fn diagnostics() {
         .chain(COLON_OPERANDS)
         .chain(COLUMN_TARGETS)
         .chain(CUT_SHORT)
+        .chain(PARAM_SLOTS)
         .chain(TOO_MANY_PARAMS)
     {
         let p = parse(src);
@@ -355,6 +356,19 @@ const CUT_SHORT: &[(&str, &str)] = &[
     ("select a by b, from t", ","), ("select from t where b,", ","),
     ("select from t where", "where"), ("delete a from t where", "where"),
     ("exec a by from t", "by"), ("update a by from t", "by"), ("delete a by b from t", "by"),
+];
+
+/// Lambda parameter slots q can't bind (`'nyi`), with the part the error
+/// spans: an expression, a `::`, or an item of anything but a name.
+#[rustfmt::skip]
+const PARAM_SLOTS: &[(&str, &str)] = &[
+    ("{[a b:] 1}", "a b:"), ("{[a/] 1}", "a/"), ("{[+/] 1}", "+/"), ("{[a b+] 1}", "a b+"), ("{['a] 1}", "'a"),
+    ("{[$[a;b;c]] 1}", "$[a;b;c]"), ("{[select a from t] 1}", "select a from t"),
+    ("{[a+1] a}", "a+1"), ("{[a,b] 1}", "a,b"), ("{[a::1] a}", "a::1"), ("{[a::] 1}", "a::"),
+    ("{[a+] 1}", "a+"), ("{[(a+1):1] 1}", "a+1"), ("{[(a+1):] 1}", "a+1"),
+    ("{[(a;b) c] 1}", "(a;b) c"), ("{[(a;b)[0]] 1}", "(a;b)[0]"), ("{[a[0] b] 1}", "a[0] b"),
+    ("{[count a] 1}", "count a"), ("{[{x} a] 1}", "{x} a"), ("{[(a;b+1)] 1}", "b+1"),
+    ("{[([a+1])] 1}", "a+1"), ("{[x;(a;neg b)] 1}", "neg b"),
 ];
 
 /// qSQL columns and groups that name anything but a single column (q 4.1
