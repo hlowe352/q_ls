@@ -108,28 +108,54 @@ fn indexed(node: &SyntaxNode) -> Option<SyntaxNode> {
 /// values are patterns (`([a;k:b])` names `a` and `b`, `([k:a]v:b)` `a` and
 /// `b`).
 fn targets_of(target: &SyntaxNode) -> Vec<Target> {
+    bind(target, None).into_iter().map(|(t, _)| t).collect()
+}
+
+/// [`targets_of`] `target`, each with the value it gets from `value`
+/// ([`Assign::bound`]): the whole value for a name, item by item for a list
+/// pattern given a written-out list of as many items, none for an item or
+/// a dictionary or table pattern's names.
+fn bind(target: &SyntaxNode, value: Option<SyntaxNode>) -> Vec<(Target, Option<SyntaxNode>)> {
     let target = unparen(target);
-    let parts: Vec<SyntaxNode> = match target.kind() {
-        K::ListExpr => slots(&target).into_iter().flatten().collect(),
-        K::DictExpr => entry_values(&arg_list(&target)),
+    let parts: Vec<(SyntaxNode, Option<SyntaxNode>)> = match target.kind() {
+        K::ListExpr => {
+            let patterns = slots(&target);
+            let items = value
+                .map(|v| value_of(&v))
+                .filter(|v| v.kind() == K::ListExpr)
+                .map(|v| slots(&v))
+                .filter(|items| items.len() == patterns.len());
+            let item = |i: usize| items.as_ref().and_then(|v| v[i].clone());
+            let parts = patterns.into_iter().enumerate();
+            parts.filter_map(|(i, p)| Some((p?, item(i)))).collect()
+        }
+        K::DictExpr => unvalued(entry_values(&arg_list(&target))),
         K::TableExpr => {
             let table = Table(target.clone());
-            entry_values(&[table.keys(), table.columns()].concat())
+            unvalued(entry_values(&[table.keys(), table.columns()].concat()))
         }
-        _ => Vec::new(),
+        _ => {
+            if let Some(typed) = Assign::cast(target.clone()).filter(|a| a.op() == K::Colon) {
+                return typed.target().map_or_else(Vec::new, |t| bind(&t, value));
+            }
+            let name = |n: &SyntaxNode| crate::first_token(n).filter(is_name);
+            let (name, item) = match indexed(&target) {
+                Some(of) => (name(&of), true),
+                None => (name(&target), false),
+            };
+            let value = value.filter(|_| !item);
+            return name
+                .map(|name| (Target { name, item }, value))
+                .into_iter()
+                .collect();
+        }
     };
-    if is_pattern(&target) {
-        return parts.iter().flat_map(targets_of).collect();
-    }
-    if let Some(typed) = Assign::cast(target.clone()).filter(|a| a.op() == K::Colon) {
-        return typed.target().map_or_else(Vec::new, |t| targets_of(&t));
-    }
-    let name = |n: &SyntaxNode| crate::first_token(n).filter(is_name);
-    let (name, item) = match indexed(&target) {
-        Some(of) => (name(&of), true),
-        None => (name(&target), false),
-    };
-    name.map(|name| Target { name, item }).into_iter().collect()
+    parts.into_iter().flat_map(|(p, v)| bind(&p, v)).collect()
+}
+
+/// Patterns with no value known for them.
+fn unvalued(patterns: Vec<SyntaxNode>) -> Vec<(SyntaxNode, Option<SyntaxNode>)> {
+    patterns.into_iter().map(|p| (p, None)).collect()
 }
 
 /// The [`entry_value`] of each entry, skipping empty ones.
@@ -255,6 +281,18 @@ impl Assign {
     #[must_use]
     pub fn targets(&self) -> Vec<Target> {
         self.target().map_or_else(Vec::new, |t| targets_of(&t))
+    }
+
+    /// Each of its [`targets`](Self::targets) with the value it gets, where
+    /// the tree says: `{x}` for `f` of `f:{x}`, and item by item for a list
+    /// pattern given a list of as many items (`(f;g):({x};{y})`, through
+    /// nesting, type checks and [`value_of`]). An item (`x[i]:v`), a
+    /// compound assignment (`x+:1`) and a dictionary or table pattern give
+    /// none.
+    #[must_use]
+    pub fn bound(&self) -> Vec<(Target, Option<SyntaxNode>)> {
+        let value = self.value().filter(|_| self.op() != K::CompoundAssign);
+        self.target().map_or_else(Vec::new, |t| bind(&t, value))
     }
 
     /// Is the target a pattern, `(a;b):…`, assigning each name an item?
@@ -573,6 +611,44 @@ mod tests {
         assert_eq!(targets("((a);b):1 2"), ["a", "b"]);
         assert_eq!(targets("((a;b);c):(1 2;3)"), ["a", "b", "c"]);
         assert_eq!(targets("(a[0];b):1 2"), ["a[]", "b"]);
+    }
+
+    /// Each name an assignment binds, with the text of the value it gets.
+    type Bindings = &'static [(&'static str, Option<&'static str>)];
+
+    /// `(assignment, its bindings)`.
+    #[rustfmt::skip]
+    const BOUND: &[(&str, Bindings)] = &[
+        ("f:{x}", &[("f", Some("{x}"))]),
+        ("f::{x}", &[("f", Some("{x}"))]),
+        ("f+:1", &[("f", None)]),                                    // computes
+        ("f[0]:1", &[("f", None)]),                                  // an item
+        ("(f;g):({x};1)", &[("f", Some("{x}")), ("g", Some("1"))]),
+        ("((f;h);g):(({x};1);2)", &[("f", Some("{x}")), ("h", Some("1")), ("g", Some("2"))]),
+        ("(f:`j;g):(1;2)", &[("f", Some("1")), ("g", Some("2"))]),   // through a check
+        ("(f;g):h:(1;2)", &[("f", Some("1")), ("g", Some("2"))]),    // through a chain
+        ("(f;g):(1;2;3)", &[("f", None), ("g", None)]),              // another length
+        ("(f;g):1 2", &[("f", None), ("g", None)]),                  // not written out
+        ("(f;;g):(1;2;3)", &[("f", Some("1")), ("g", Some("3"))]),
+        ("([a;b]):d", &[("a", None), ("b", None)]),                  // a dictionary pattern
+        ("([k:a]v:b):t", &[("a", None), ("b", None)]),
+    ];
+
+    #[test]
+    fn bound() {
+        for (src, want) in BOUND {
+            let assign = first(src, Assign::cast);
+            let got: Vec<_> = assign
+                .bound()
+                .into_iter()
+                .map(|(t, v)| (t.name.text().to_string(), v.map(|v| v.text().to_string())))
+                .collect();
+            let want: Vec<_> = want
+                .iter()
+                .map(|(n, v)| ((*n).to_string(), v.map(ToString::to_string)))
+                .collect();
+            assert_eq!(got, want, "{src}");
+        }
     }
 
     #[test]
