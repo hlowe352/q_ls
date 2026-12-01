@@ -75,8 +75,10 @@ pub enum Token {
     #[regex(r"0[Nn]g")]
     Guid,
 
-    /// Timespan literal: `1D`, `0D00`, `0D12:30:00.000000000`, `5n`, `0Nn`
-    #[regex(r"[0-9]+D(?&hmsn)|[0-9]+n|0[NWnw]n")]
+    /// Timespan literal: `1D`, `0D00`, `0D12:30:00.000000000`, `5n`, `0Nn`,
+    /// and a clock with a fraction of five or more digits,
+    /// `12:30:45.12345`; with nine or more a `:` may follow
+    #[regex(r"[0-9]+D(?&hmsn)|(?&hms)\.([0-9]{5,8}|[0-9]{9,}:?)|[0-9]+n|0[NWnw]n")]
     Timespan,
 
     /// Datetime literal: `2024.01.15T12:30:00.000`, `0Nz`
@@ -94,16 +96,18 @@ pub enum Token {
     #[regex(r"[0-9]{2,}:([0-5][0-9]:?)?|((?&clock)|(?&hms)\.[0-9]*:|[0-9]{2,}:[0-5][0-9]:)u|[0-9]+u|0[NWnw]u")]
     Minute,
 
-    /// Second literal: `12:30:45`, `12:30:45:`, `12:30:45:v`, `12:30v`,
-    /// `5v`, `0Nv`; not `12:30:v`
-    #[regex(r"(?&hms):?|((?&clock)|(?&hms)\.[0-9]*:)v|[0-9]+v|0[NWnw]v")]
+    /// Second literal: `12:30:45`, `12:30:45:`, `12:30:45.` (an empty
+    /// fraction, a time after a longer hour), `12:30:45:v`, `12:30v`, `5v`,
+    /// `0Nv`; not `12:30:v`
+    #[regex(r"(?&hms):?|[0-9]{2}:[0-5][0-9]:[0-5][0-9]\.|((?&clock)|(?&hms)\.[0-9]*:)v|[0-9]+v|0[NWnw]v")]
     Second,
 
-    /// Time literal: `12:30:45.678`, `12:30:45t`, `12:30t`, `5t`, `0Nt`; a
-    /// trailing `:` after exactly three decimals (`12:30:45.678:`) or a
-    /// seconds clock's letter (`12:30:45t:`, `12:30:45v:`)
+    /// Time literal: `12:30:45.678`, a fraction of one to four digits,
+    /// `12:30:45t`, `12:30t`, `5t`, `0Nt`; a trailing `:` after exactly
+    /// three decimals (`12:30:45.678:`) or a seconds clock's letter
+    /// (`12:30:45t:`, `12:30:45v:`)
     #[regex(
-        r"(?&hms)(\.[0-9]*|\.[0-9]{3}:|[uvt]:)|((?&clock)|(?&hms)\.[0-9]{3,}:)t|[0-9]+t|0[NWnw]t"
+        r"(?&hms)(\.[0-9]{1,4}|\.[0-9]{3}:|[uvt]:)|[0-9]{3,}:[0-5][0-9]:[0-5][0-9]\.|((?&clock)|(?&hms)\.[0-9]{3,}:)t|[0-9]+t|0[NWnw]t"
     )]
     Time,
 
@@ -590,6 +594,17 @@ mod tests {
     ("12:30:45.6789:t", "Time"),
     ("12:30:45.6:t", "Error"),     // ...`t` only after three digits
     ("12:30:45.6:", "Error"),
+    ("12:00:00.", "Second"),       // a fraction's digits set the type
+    ("12:00:00.1", "Time"),
+    ("12:00:00.1234", "Time"),
+    ("12:00:00.12345", "Timespan"),
+    ("12:00:00.123456789", "Timespan"),
+    ("12:00:00.123456789:", "Timespan"),
+    ("12:00:00.12345678:", "Error"),
+    ("12:00:00.12345678u", "Minute"),
+    ("123:30:45.", "Time"),          // ...but a longer hour's is a time
+    ("12:30:45.6t", "Time"),
+    ("12:30:45.t", "Time"),
     ("12:30:45:v", "Second"),
     ("12:30:45t:", "Time"),
     ("12:30:45.123:", "Time"),
