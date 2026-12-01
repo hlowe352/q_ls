@@ -347,14 +347,10 @@ impl Builder {
         let op = assign.op();
         // A top-level `name::` declares a root global whatever `\d` says.
         let root = op == SyntaxKind::ColonColon && lambda.is_none();
-        let value = assign
-            .value()
-            .filter(|_| assign.replaces())
-            .map(|v| Value::of(&v));
-        for Target { name: t, item } in assign.targets() {
+        for (Target { name: t, item }, value) in assign.bound() {
             // Declaring decides scope (`a:` and `(a;b):` make locals in a
             // lambda; `a[i]:` changes an item of an existing `a`), a
-            // different rule from `Assign::replaces` (dot signals).
+            // different rule from the value it gets (`Assign::bound`).
             let declares = root || (op == SyntaxKind::Colon && !item);
             let role = if declares { Role::Declare } else { Role::Amend };
             let off = t.text_range().start().into();
@@ -365,7 +361,7 @@ impl Builder {
                 self.root.insert(off);
             }
             if let Some(value) = value {
-                self.values.insert(off, value);
+                self.values.insert(off, Value::of(&value));
             }
             self.targets.insert(off, role);
         }

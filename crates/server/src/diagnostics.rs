@@ -305,6 +305,7 @@ mod tests {
         ("f:{d::([a:1])}; d.a", &["d.a"]),                  // `::` replaces the global
         ("d:e:([a:1;b:2]); d.a", &["d.a"]),                 // a chained assignment passes its value on
         ("d:(e:([a:1;b:2])); d.a", &["d.a"]),
+        ("(d;e):(([a:1;b:2]);1); d.a", &["d.a"]),           // a pattern name gets its item
     ];
 
     /// The text of each dot-notation warning on `doc`.
@@ -374,6 +375,10 @@ mod tests {
         ("f:{[(a;b);c] a}; f[1;2;3]", &["[1;2;3]"]),         // a pattern is one slot
         ("f:{[(a;b);c] a}; f[1;2]", &[]),
         ("g:{[f:{x}] f[1;2]}", &[]),                         // f is the argument, {x} its check
+        ("(f;g):({x};{y+z}); f[1;2]; g[1;2]", &["[1;2]"]),   // a pattern name gets its item
+        ("((f;h);g):(({x};1);{y}); f[1;2]", &["[1;2]"]),
+        ("(f:`j;g):(1;{x}); g[1;2]", &["[1;2]"]),
+        ("(f;g):({x};{y};{z}); f[1;2]", &[]),                // another length: q signals 'length
     ];
 
     /// The text of each rank warning on `doc`.
