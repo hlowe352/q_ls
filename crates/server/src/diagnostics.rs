@@ -371,6 +371,9 @@ mod tests {
         ("{if[not 100h=type x; x:{x}]; x[1;2]}", &[]),      // x is also the parameter
         ("f:{select from y}; f[1;2]", &[]),                  // a table's name is no column
         ("f:{exec y from t}; f[1;2]", &["[1;2]"]),           // a column is no parameter
+        ("f:{[(a;b);c] a}; f[1;2;3]", &["[1;2;3]"]),         // a pattern is one slot
+        ("f:{[(a;b);c] a}; f[1;2]", &[]),
+        ("g:{[f:{x}] f[1;2]}", &[]),                         // f is the argument, {x} its check
     ];
 
     /// The text of each rank warning on `doc`.

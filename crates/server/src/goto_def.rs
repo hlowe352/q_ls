@@ -76,6 +76,11 @@ pub mod tests {
         "a:1;\n»a:2;\n«a",                                  // last definition before use
         "«a;\n»a:1",                                        // forward reference
         "f:{[x] x+«y}",                                     // undefined
+        "f:{[(»a;b);c] «a+c}",                               // a pattern's names are parameters
+        "f:{[»a:`long] «a}",                                 // ...with a type check
+        "f:{[([k:»a]v:b)] «a}",
+        "»g:1;\nf:{[a:«g] a}",                              // the check reads globals
+        "a:1;\nf:{[»a b] «a}",                              // an item slot amends the global
         "([a;»b]):d;\n«b",                                   // a dictionary pattern names its entries
         "([k:»a]v:b):kt;\n«a",                               // ...a keyed table's, by value
         "([k:a]v:b):kt;\n«k",                               // ...not by key

@@ -18,6 +18,16 @@ pub fn unparen(node: &SyntaxNode) -> SyntaxNode {
     n
 }
 
+/// Is `node` in a lambda's signature, where `:` applies a check to the
+/// argument (a type, `` {[a:`j] a} ``, or any function) rather than
+/// assigning?
+#[must_use]
+pub fn in_signature(node: &SyntaxNode) -> bool {
+    node.ancestors()
+        .find(|n| matches!(n.kind(), K::ParamList | K::Lambda))
+        .is_some_and(|n| n.kind() == K::ParamList)
+}
+
 /// What `node` evaluates to as far as the tree says: through parentheses
 /// and assignments that give a whole new value, whose value is the value
 /// assigned (`{x}` of `g:{x}` and of `(g:({x}))`, so `f:g:{x}` assigns `f`
@@ -326,28 +336,27 @@ impl Lambda {
         self.0.children().find(|c| c.kind() == K::ParamList)
     }
 
-    /// The names of its signature, or `None` without one (`{x+y}`).
+    /// The names its signature binds, or `None` without one (`{x+y}`):
+    /// each slot's pattern's [`Target`]s, as an assignment's (`` [(a;b);c:`j] ``
+    /// has `a`, `b` and `c`), with whether the slot is the name alone. q
+    /// makes that one a parameter, even dotted (`{[.a.b] …}`), and reads any
+    /// other slot as `slot:argument` in the lambda: `{[(a;.b.c)] …}` makes
+    /// `a` a local and assigns the global `.b.c`, and `{[a b] …}` amends `a`.
     #[must_use]
-    pub fn params(&self) -> Option<Vec<SyntaxToken>> {
-        Some(
-            self.param_list()?
-                .children_with_tokens()
-                .filter_map(SyntaxElement::into_token)
-                .filter(|t| t.kind() == K::Ident)
-                .collect(),
-        )
+    pub fn params(&self) -> Option<Vec<(Target, bool)>> {
+        let slots = slots(&self.param_list()?);
+        let params = slots.iter().flatten().flat_map(|slot| {
+            let bare = unparen(slot).kind() == K::IdentExpr;
+            targets_of(slot).into_iter().map(move |t| (t, bare))
+        });
+        Some(params.collect())
     }
 
     /// How many slots its signature has, the arguments it takes (`[a;b]`
     /// 2, `[]` 1, `[;]` 2), or `None` without one (`{x+y}`).
     #[must_use]
     pub fn param_slots(&self) -> Option<usize> {
-        let semis = self
-            .param_list()?
-            .children_with_tokens()
-            .filter(|e| e.kind() == K::Semi)
-            .count();
-        Some(semis + 1)
+        Some(slots(&self.param_list()?).len())
     }
 }
 
@@ -571,14 +580,31 @@ mod tests {
         let call = first("(f)[1;2]", Call::cast);
         assert_eq!(text(call.callee()), "f");
         assert_eq!(call.args().len(), 2);
+        // Each name, whether its slot is the name alone, and whether an item.
         let names = |src| {
-            first(src, Lambda::cast)
-                .params()
-                .map(|p| p.iter().map(ToString::to_string).collect::<Vec<_>>())
+            first(src, Lambda::cast).params().map(|p| {
+                p.iter()
+                    .map(|(t, bare)| (t.name.to_string(), *bare, t.item))
+                    .collect::<Vec<_>>()
+            })
         };
-        assert_eq!(names("{[a;b] a}"), Some(vec!["a".into(), "b".into()]));
+        let param = |n: &str, bare, item| (n.to_string(), bare, item);
+        assert_eq!(
+            names("{[a;b] a}"),
+            Some(vec![param("a", true, false), param("b", true, false)])
+        );
         assert_eq!(names("{[] 1}"), Some(vec![]));
         assert_eq!(names("{x}"), None);
+        assert_eq!(
+            names("{[(a;.b.c);(d);e f;g:`j] a}"),
+            Some(vec![
+                param("a", false, false),
+                param(".b.c", false, false),
+                param("d", true, false),
+                param("e", false, true),
+                param("g", false, false),
+            ])
+        );
         let value = |src| {
             let node = first(src, |n| (n.kind() == K::ExprStmt).then_some(n));
             value_of(&node).text().to_string()
