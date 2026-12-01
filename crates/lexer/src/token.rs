@@ -100,6 +100,19 @@ pub enum Token {
     #[regex(r#""(?&qchar)""#, priority = 10)]
     Char,
 
+    /// Char atom written as a number-like word with the type letter `c`:
+    /// `9c` is `"9"`, and any other (`10c`, `1.5c`, `0Nc`, `12:00c`, `12:c`)
+    /// is a blank, `" "`, as each item of a char vector is (`1 2c` is
+    /// `"12"`). Any number-like word takes the `c` except one q reads as a
+    /// byte, whose second char is `x` (`1xc` is an error, `0xc` the byte
+    /// `0x0c`); the `c` ends the word (`1cd` is an error). One gap: q reads
+    /// `1e-c` as a char, but the `-` ends the word here, as for any word.
+    #[regex(
+        r"(\.[0-9]|[0-9]([0-9A-Za-wyz.]|e[-+][0-9]|[0-9]:[0-9A-Za-z]))([0-9A-Za-z.]|e[-+][0-9]|[0-9]:[0-9A-Za-z])*:?c|[0-9]c",
+        priority = 2
+    )]
+    NumChar,
+
     /// String (char list): `""`, `"hello"`, `"é"`. Quoted text q rejects
     /// (`"\a"`, a raw control byte) is one [`Token::Error`].
     #[regex(r#""((?&qchar)|[^\x00-\x7F])*""#)]
@@ -313,6 +326,22 @@ mod tests {
     ("01b", "BooleanList"),
     (r#""""#, "String"),
     (r#""a""#, "Char"),
+    ("1c", "NumChar"),
+    ("10c", "NumChar"),
+    ("1.5c", "NumChar"),
+    (".5xc", "NumChar"),
+    ("1e-5c", "NumChar"),
+    ("12:30c", "NumChar"),
+    ("12:c", "NumChar"),
+    ("2020.01.01c", "NumChar"),
+    ("0Nc", "NumChar"),
+    ("0Wc", "NumChar"),
+    ("12xc", "NumChar"),
+    ("1Xc", "NumChar"),
+    ("0xc", "Byte"),      // q reads `0x` as a byte first
+    ("1xc", "Error"),     // ...and fails to here
+    ("1cd", "Error"),     // a type letter ends the word
+    ("1:2c", "FileOp1 NumChar"),
     (r#"" ""#, "Char"),
     (r#""\n""#, "Char"),
     (r#""\t""#, "Char"),

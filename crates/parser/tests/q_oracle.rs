@@ -294,7 +294,7 @@ fn literal_kinds_match_q() {
             .filter_map(SyntaxElement::into_token);
         for t in tokens {
             let atom = match t.kind() {
-                K::Boolean | K::Byte | K::Char => true,
+                K::Boolean | K::Byte | K::Char | K::NumChar => true,
                 K::BooleanList | K::ByteList | K::String => false,
                 _ => continue,
             };

@@ -14,7 +14,10 @@
 //!    clock vector no wider than itself. The untyped nulls `0N` and `0n`
 //!    fit every vector and decide nothing (`0n` still widens a long vector,
 //!    as a float); the infinities `0W` and `0w` fit every vector but a
-//!    guid's. Otherwise [`fits`] says, by type.
+//!    guid's. A char vector (`1 2c`) holds any scalar item, typed or not
+//!    (`1h 2c` is `" 2"`), as q reads each item's text as a char: a lone
+//!    digit is that digit, anything else a blank. Otherwise [`fits`] says,
+//!    by type.
 //!
 //! Some forms only fit narrowly, as q reads each item with the vector
 //! type's own parser: an exponent float (`1e5`) fits only a real or float
@@ -130,6 +133,7 @@ pub(super) fn item(kind: SyntaxKind, text: &str) -> Item {
         K::Date if text[8..] > *"12" => plain(Ty::Date, Form::LateDay),
         K::Date => plain(Ty::Date, Form::Plain),
         K::Month => typed(Ty::Month),
+        K::NumChar => typed(Ty::Char),
         K::Guid => typed(Ty::Guid),
         // `5p`, `0Np`
         K::Timestamp if text.ends_with('p') => typed(Ty::Timestamp),
@@ -218,6 +222,8 @@ fn widen(items: &[Item], ty: Ty) -> Ty {
 fn fits(ty: Ty, item: Item) -> bool {
     use Ty::{Date, Datetime, Float, Long, Month, Real, Timespan, Timestamp};
     match item.form {
+        // q reads each item's text as a char.
+        _ if ty == Ty::Char => true,
         Form::Null => true,
         Form::Infinity => ty != Ty::Guid,
         Form::Clock if item.letter.is_some() => ty.is_clock() && ty <= item.ty,
@@ -227,10 +233,10 @@ fn fits(ty: Ty, item: Item) -> bool {
         Form::Hour => matches!(ty, Month | Date | Datetime),
         Form::LateDay if ty == Month => false,
         _ => match ty {
-            Ty::Guid | Ty::Bool | Ty::Byte | Ty::Char | Ty::Symbol => false,
+            Ty::Guid | Ty::Bool | Ty::Byte | Ty::Symbol => false,
             Ty::Short | Ty::Int | Long => item.ty == Long,
             Real | Float => matches!(item.ty, Long | Float),
-            Timestamp | Timespan => true,
+            Timestamp | Timespan | Ty::Char => true,
             Month => item.ty == Date,
             Date | Datetime => matches!(item.ty, Timestamp | Date | Datetime),
             Ty::Minute | Ty::Second => item.ty.is_clock() || item.ty == Long,
@@ -352,6 +358,10 @@ mod tests {
         ("0N 0Ng", Some(Ty::Guid)),
         ("1 0Ng", None),
         ("5u 12:00", None),
+        ("1 2c", Some(Ty::Char)),
+        ("1h 0Ng 2020.01.02D12:00 1c 2c", Some(Ty::Char)),
+        ("1 2c 3", None),
+        ("1c 0N", None),
     ];
 
     #[test]
@@ -384,6 +394,7 @@ mod tests {
         ("d:(1;0W)", true), ("d:(1b;0b)", true), ("d:(`;`y)", true), ("d:(\"\\n\";\"y\")", true),
         ("d:(\"\\012\";\"y\")", true), ("d:(0x1;0x02)", true), ("d:(12:30u;12:00)", true), ("d:(12:30:45t;12:00:00.000)", true),
         ("d:(`:a;`b)", true), ("d:0x123", true),
+        ("d:(1c;2c)", true), ("d:(1c;\"a\")", true), ("d:(1c;0N)", false),
         ("d:(\"\\t\";\"y\")", true), ("d:(\"\\/\";\"y\")", true), ("d:(0x0;0x01)", true), ("d:(\"ab\";\"y\")", false),
         ("d:([a:1;b:2])", true), ("d:([a:1])", true), ("d:([a:2020.01.02;b:2020.01.03])", true),
         ("d:([a:`x;b:`y])", true), ("d:([a:1;2])", true), ("d:((1);2)", true), ("d:([a:(1);b:2])", true), ("d:(1 2)", true), ("d:(a:1;b:2)", false), ("d:(x[0]:1;2)", false),

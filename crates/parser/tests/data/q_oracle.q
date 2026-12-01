@@ -3837,3 +3837,83 @@ select x:(y;z):b from t
 1 -0Wd
 -0Wd 1
 -0Wd 0Wd
+1c
+65c
+0c
+9c
+10c
+1.5c
+.5c
+1.c
+1e-2c
+1e5c
+-1c
+-65c
+-1.5c
+0Nc
+0Wc
+-0Wc
+0nc
+0wc
+-0Nc
+-0nc
+12:00c
+12:60c
+2020.01.01c
+2020.13.45c
+1Dc
+1Dxyzc
+1abcc
+1bc
+1gc
+1sc
+1zc
+1cc
+1Xc
+12xc
+.5xc
+1Nc
+0Xc
+0Nxc
+1xc
+2xc
+1x1c
+1c1
+1c.
+1cd
+0Wcd
+1 2c
+-1 2c
+1 -2c
+1.5 2c
+1 2.5c
+1e5 2c
+0N 2c
+0n 2c
+0W 2c
+1h 2c
+1 2hc
+2020.01.01 1c
+12:00 1c
+1 12:00c
+0Nh 1c
+0Ng 1c
+1D 2c
+12:30:45v 1c
+2020.01.01D12:00 1c
+1e 2c
+0Wd 1c
+-0Wd 1c
+1 2 -3c
+12: 1c
+1 12:c
+1c 2c
+1 2 3c
+0Nc 0Wc
+1 2c 3
+2c 1
+1c 0N
+0Nc 1
+1 2xc
+1 2gc
+1 2bc

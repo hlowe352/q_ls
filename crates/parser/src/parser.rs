@@ -163,8 +163,10 @@ fn lex(source: &str) -> Vec<LexedToken> {
             // q reads `-0N` as no literal, and `-0n` as the timespan `-0`,
             // which takes no type letter: `-0Nd`, `-0Ng` and `-0nh` are
             // errors. It signs a date infinity (`-0Wd`) but no written date
-            // (`-2020.01.01`, one bad literal; `-2020.01m` is a month).
+            // (`-2020.01.01`, one bad literal; `-2020.01m` is a month). A
+            // char reads its word as text, sign and all (`-0Nc`).
             let kind = match text {
+                _ if kind == SyntaxKind::NumChar => kind,
                 t if sign && t.starts_with("0N") => SyntaxKind::Error,
                 "0n" if sign => SyntaxKind::Timespan,
                 t if sign && t.starts_with("0n") => SyntaxKind::Error,
