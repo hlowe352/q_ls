@@ -86,14 +86,16 @@ pub enum Token {
     #[regex(r#""([^"\\]|\\.)*""#)]
     String,
 
-    /// File handle symbol: `` `:path/to/file ``, `` `:host:port ``
-    #[regex(r"`:[^\s;)\]},]*", priority = 4)]
+    /// File handle symbol: `` `:path/to/file ``, `` `:host:port ``. As in
+    /// q, `/` is the only character it adds to a [`Token::Symbol`]'s: any
+    /// other ends it (`` `:a-b `` is `` `:a `` then `-b`).
+    #[regex(r"`:[a-zA-Z0-9_.:/]*", priority = 4)]
     FileSymbol,
 
-    /// Symbol literal or symbol list: `` `sym ``, `` `1 ``, `` `a:b ``, `` ` ``
-    /// (null), `` `a`b`c `` — adjacent backtick symbols are one literal in q.
-    /// A lone `` `:path `` with `/` etc. is a [`Token::FileSymbol`].
-    #[regex(r"(`[a-zA-Z0-9_.:]*)+", priority = 3)]
+    /// One symbol: `` `sym ``, `` `1 ``, `` `a:b ``, `` ` `` (null). A
+    /// backtick always starts a new one: `` `a`b`c `` is three tokens, which
+    /// the parser joins into a vector because nothing separates them.
+    #[regex(r"`[a-zA-Z0-9_.:]*", priority = 3)]
     Symbol,
 
     // -----------------------------------------------------------------------
@@ -308,12 +310,12 @@ mod tests {
     ("`hello", "Symbol"),
     ("`", "Symbol"),
     ("`a.b", "Symbol"),
-    ("`a`b`c", "Symbol"),
-    ("``a", "Symbol"),
+    ("`a`b`c", "Symbol Symbol Symbol"),
+    ("``a", "Symbol Symbol"),
     ("`a `b", "Symbol Symbol"),
     ("`1", "Symbol"),
     ("`a:b", "Symbol"),
-    ("`a32`2`:ad", "Symbol"),
+    ("`a32`2`:ad", "Symbol Symbol FileSymbol"),
     ("trade", "Ident"),
     ("x1", "Ident"),
     (".q.func", "DottedIdent"),
@@ -358,6 +360,11 @@ mod tests {
     ("`:data.csv", "FileSymbol"),
     ("`:/abs/path", "FileSymbol"),
     ("`:host:5001", "FileSymbol"),
+    ("`:x/y`a", "FileSymbol Symbol"),
+    ("`a`:x/y", "Symbol FileSymbol"),
+    ("`:a-b", "FileSymbol Minus Ident"),
+    ("`:a+b", "FileSymbol Plus Ident"),
+    ("`a``", "Symbol Symbol Symbol"),
     ("x+:1", "Ident CompoundAssign Integer"),
     ("x,:y", "Ident CompoundAssign Ident"),
     ("0Nm", "Month"),

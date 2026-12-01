@@ -100,6 +100,8 @@ fn to_q(n: &SyntaxNode) -> Option<String> {
         K::ParenExpr => to_q(kids.first()?)?,
         K::ListExpr if kids.is_empty() && toks.len() == 2 => "()".into(),
         K::ListExpr => format!("({};{})", g("enlist"), entries(n)?.join(";")),
+        // q enlists a symbol vector, as it does a symbol atom.
+        K::VectorExpr if flat(n).starts_with('`') => format!("(enlist {})", flat(n)),
         K::VectorExpr => format!("({})", flat(n)),
         K::LiteralExpr | K::FileSymbolExpr => match toks[0].kind() {
             K::Symbol | K::FileSymbol => format!("(enlist {})", toks[0].text()),

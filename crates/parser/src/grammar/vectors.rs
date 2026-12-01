@@ -240,7 +240,7 @@ fn fits(ty: Ty, item: Item) -> bool {
 }
 
 /// Is `node` a list literal that q joins into a simple vector? A vector
-/// literal (`1 2`, `10b`, `` `x`y ``, `"xy"`, `0x0102`), or a list or
+/// literal (`1 2`, `` `x`y ``, `10b`, `"xy"`, `0x0102`), or a list or
 /// dictionary literal whose items are all atom literals of one type
 /// (`(1;0N)`, `([a:1;b:2])`; one entry, `([a:1])`, is enlisted). Anything
 /// computed (`1+1`, `enlist 1`) is unknown, so it isn't.
@@ -275,7 +275,8 @@ pub fn joins_to_vector(node: &SyntaxNode) -> bool {
 }
 
 /// Is `token` a literal q reads as a vector: `10b`, `0x0102` or `0x`,
-/// `"xy"` or `""`, `` `x`y ``?
+/// `"xy"` or `""`? (A symbol token is one symbol: `` `x`y `` is a
+/// `VectorExpr`.)
 fn is_vector_token(token: &SyntaxToken) -> bool {
     use SyntaxKind as K;
     let text = token.text();
@@ -283,7 +284,6 @@ fn is_vector_token(token: &SyntaxToken) -> bool {
         K::Boolean => text.len() > 2,
         K::ByteList => !(3..=4).contains(&text.len()),
         K::String => !is_one_char(&text[1..text.len() - 1]),
-        K::Symbol | K::FileSymbol => text.matches('`').count() > 1,
         _ => false,
     }
 }
@@ -297,7 +297,7 @@ fn atom_type(token: &SyntaxToken) -> Option<Ty> {
         K::Boolean => atom.then_some(Ty::Bool),
         K::ByteList => atom.then_some(Ty::Byte),
         K::String => atom.then_some(Ty::Char),
-        K::Symbol | K::FileSymbol => atom.then_some(Ty::Symbol),
+        K::Symbol | K::FileSymbol => Some(Ty::Symbol),
         // A literal node holds only literal tokens: the rest are scalars.
         kind => {
             debug_assert!(super::expressions::is_scalar_literal(kind), "{kind:?}");

@@ -31,6 +31,8 @@ const CASES: &[&str] = &[
     "f:{[a] b:a; c::b}",
     "system \"d .ns\"\nu:1",
     "f:{select a by b from x}",
+    "`a`:x/y set 1",
+    "{[`a`b] x}",
 ];
 
 /// Can `node` be wrapped in parentheses without changing q's reading of
@@ -41,10 +43,11 @@ fn wrappable(node: &SyntaxNode) -> bool {
     let control =
         || q_parser::first_token(node).is_some_and(|t| matches!(t.text(), "if" | "do" | "while"));
     match node.kind() {
-        K::LiteralExpr => node.parent().is_none_or(|p| p.kind() != K::VectorExpr),
+        K::LiteralExpr | K::FileSymbolExpr => {
+            node.parent().is_none_or(|p| p.kind() != K::VectorExpr)
+        }
         K::IdentExpr
         | K::Namespace
-        | K::FileSymbolExpr
         | K::VectorExpr
         | K::BinExpr
         | K::IndexExpr

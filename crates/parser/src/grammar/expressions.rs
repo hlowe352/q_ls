@@ -149,6 +149,9 @@ fn atom(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
         k if is_scalar_literal(k) && joins_vector(p, 1) && !p.has_newline_after_current() => {
             return noun(parse_vector(p));
         }
+        // Symbols with nothing between them form one (`` `a`b ``); a space
+        // makes an application (`` `a `b ``).
+        Symbol | FileSymbol if joins_symbols(p) => return noun(parse_symbols(p)),
         _ => {}
     }
     let m = p.start();
@@ -242,6 +245,33 @@ fn parse_vector(p: &mut Parser) -> CompletedMarker {
     m.complete(p, VectorExpr)
 }
 
+/// Does the current symbol join the next into a symbol vector?
+fn joins_symbols(p: &Parser) -> bool {
+    matches!(p.nth(1), Some(Symbol | FileSymbol)) && p.next_is_adjacent()
+}
+
+/// `` `a`b`c ``: a symbol and the symbols that [join](joins_symbols) it,
+/// each its own item.
+fn parse_symbols(p: &mut Parser) -> CompletedMarker {
+    p.eat_trivia();
+    let m = p.start();
+    loop {
+        let item = if p.at(FileSymbol) {
+            FileSymbolExpr
+        } else {
+            LiteralExpr
+        };
+        let joins = joins_symbols(p);
+        let em = p.start();
+        p.bump();
+        em.complete(p, item);
+        if !joins {
+            break;
+        }
+    }
+    m.complete(p, VectorExpr)
+}
+
 /// `[stmt; stmt; ...]` as `kind` (`ArgList` or `PrognExpr`). Empty entries
 /// (`$[c;t;]`) are allowed.
 fn parse_bracketed(p: &mut Parser, kind: SyntaxKind) -> CompletedMarker {
@@ -318,8 +348,13 @@ fn parse_lambda(p: &mut Parser) -> CompletedMarker {
             let pm = p.start();
             p.bump(); // [
             while !p.at(RBracket) && !p.at_end() {
-                // tree-sitter-q also allows literal parameter "names".
+                // tree-sitter-q also allows literal parameter "names"; q
+                // reads one, even a symbol vector (`` {[`a`b]1} ``), as a
+                // pattern (rank 1).
                 if matches!(p.current(), Some(Ident | Integer | Float | Symbol)) {
+                    while joins_symbols(p) {
+                        p.bump();
+                    }
                     p.bump();
                 } else {
                     p.expect(Ident);
