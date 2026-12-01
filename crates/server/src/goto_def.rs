@@ -76,6 +76,12 @@ pub mod tests {
         "a:1;\n»a:2;\n«a",                                  // last definition before use
         "«a;\n»a:1",                                        // forward reference
         "f:{[x] x+«y}",                                     // undefined
+        "»a:100;\nselect r:{«a+x} each a from t",           // a lambda in qSQL: a global, not a column
+        "select r:{[»p] «p+1} each a from t",               // ...and its own parameters
+        "»a:100;\nselect by {«a+x} b from t",               // ...in every clause
+        "»a:100;\nselect from t where {«a<x} b",
+        "»a:100;\nupdate c:{«a+x} b from t",
+        "a:100;\nselect c:{select «a from x} each b from t", // a query inside has its columns
         "`a`b set 1 2;\n«a",                               // a vector names no table
         "`a`b upsert ([]c:1);\n«a",                        // ...for any verb
         "set[`a`b;1 2];\n«a",                              // ...or call

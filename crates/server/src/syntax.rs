@@ -21,11 +21,15 @@ fn is_qsql_stmt(kind: SyntaxKind) -> bool {
 }
 
 /// Is `node` in qSQL row context, where bare names are column names? True
-/// when its nearest enclosing qSQL construct is a statement rather than a
-/// `FromClause`, so `from f[x]` is ordinary code but a query nested inside
-/// that `from` has its own columns.
+/// when the nearest enclosing qSQL statement, `FromClause` or lambda is the
+/// statement: `from f[x]` is ordinary code, a query nested inside that
+/// `from` has its own columns, and a lambda is compiled on its own, so in
+/// `` select {a+x} each b from t `` its `a` is a global, not the column.
 pub fn in_row_context(node: &SyntaxNode) -> bool {
     node.ancestors()
-        .find(|n| n.kind() == SyntaxKind::FromClause || is_qsql_stmt(n.kind()))
-        .is_some_and(|n| n.kind() != SyntaxKind::FromClause)
+        .find(|n| {
+            matches!(n.kind(), SyntaxKind::FromClause | SyntaxKind::Lambda)
+                || is_qsql_stmt(n.kind())
+        })
+        .is_some_and(|n| is_qsql_stmt(n.kind()))
 }

@@ -378,6 +378,7 @@ rack Function 98:1-122:88 98:1-98:5
 90:18 u .api.exportconfig
 90:31 u .api.torqnamespaces
 94:1 d .api.mem
+94:80 u x@3522
 94:118 u .api.varnames
 94:136 u .api.allns
 94:152 u x@3458
@@ -1357,6 +1358,13 @@ checktimeout Function 226:1-228:11 226:1-226:13
 90:5 d t@3850
 90:64 u t@3850
 92:5 d t@3850
+92:40 d r@4458
+92:47 u x@4458
+92:49 u r@4458
+92:64 d r@4458
+92:71 u x@4458
+92:73 u r@4458
+92:80 u x@4458
 92:100 u t@3850
 94:17 u t@3850
 94:30 d t@3850
@@ -1365,6 +1373,9 @@ checktimeout Function 226:1-228:11 226:1-226:13
 95:34 d t@3850
 95:78 u t@3850
 98:12 d t@3850
+98:32 u x@4869
+98:52 u x@4869
+98:74 u x@4869
 98:99 u t@3850
 99:34 u t@3850
 101:1 d .cmp.showcomp
@@ -1412,6 +1423,7 @@ checktimeout Function 226:1-228:11 226:1-226:13
 130:21 p table@6556
 131:5 a .cmp.statstab
 134:5 d table@6556
+134:44 u x@6891
 134:81 u table@6556
 136:9 u .cmp.singlethreadcompress
 136:30 u table@6556
@@ -9938,6 +9950,8 @@ filterskey Function 31:1-42:6 31:1-31:11
 158:25 u servers@6508
 158:41 p x@6764
 158:43 p tabname@6764
+158:51 u tabname@6764
+158:64 u x@6764
 160:5 d procdict@6508
 160:59 u servers@6508
 162:5 d procdict@6508
@@ -9981,6 +9995,8 @@ filterskey Function 31:1-42:6 31:1-31:11
 181:25 u servers@7606
 181:41 p x@7988
 181:43 p tabname@7988
+181:51 u tabname@7988
+181:64 u x@7988
 183:5 d procdict@7606
 183:59 u servers@7606
 185:5 d procdict@7606
@@ -10471,6 +10487,11 @@ add Function 5:25-5:66 5:25-5:28
 44:9 d res@1789
 44:40 u x@1789
 45:2 d res@1789
+45:27 u x@1901
+45:30 u .lg.e
+45:63 u x@1912
+45:71 u y@1912
+45:77 u x@1901
 45:97 u res@1789
 47:42 u res@1789
 54:1 d .access.readpermissions
@@ -12290,6 +12311,8 @@ wo Function 39:1-42:12 39:1-39:3
 158:1 d .servers.retrydiscovery
 159:14 d d@10445
 159:29 u .servers.SERVERS
+159:82 u .dotz.liveh0
+159:95 u x@10523
 160:9 u .lg.o
 161:9 u .servers.retryrows
 161:19 u d@10445
@@ -12386,6 +12409,7 @@ wo Function 39:1-42:12 39:1-39:3
 233:32 p connect@14301
 234:5 d connectiontab@14301
 234:19 u .servers.formatprocs
+234:149 u x@14465
 234:166 u connectiontab@14301
 236:5 d res@14301
 236:21 u connectiontab@14301
@@ -14565,7 +14589,15 @@ splaytables Function 158:1-183:3 158:1-158:12
 147:10 u .gw.eod
 147:26 u .gw.queryqueue
 147:103 u .gw.servers
+147:117 u x@9637
+147:119 u x@9637
 147:133 u .gw.queryqueue
+149:33 u z@9748
+149:36 u z@9748
+149:44 u x@9748
+149:47 u z@9748
+149:68 u z@9748
+149:78 u y@9748
 152:21 u queue@9305
 157:1 d .gw.addquerytimeout
 157:19 p query@10131
@@ -14807,6 +14839,11 @@ splaytables Function 158:1-183:3 158:1-158:12
 285:23 u serverh@15235
 288:2 d qids3@15235
 288:26 u .gw.queryqueue
+288:89 u z@16519
+288:96 u z@16519
+288:101 u x@16519
+288:117 u z@16519
+288:124 u y@16519
 290:2 u .gw.sendclientreply
 290:19 u .gw.errorprefix
 290:53 u servertype@15235
@@ -15164,6 +15201,8 @@ splaytables Function 158:1-183:3 158:1-158:12
 565:2 d qids@27297
 565:25 u .gw.queryqueue
 565:106 u .gw.servers
+565:120 u x@27506
+565:122 u x@27506
 567:11 u qids@27297
 567:16 u .gw.sendclientreply
 567:37 u .gw.errorprefix
@@ -16229,6 +16268,10 @@ initcheck Function 73:1-75:45 73:1-73:10
 142:52 u typetoquery@7691
 142:64 u timeout@7691
 145:27 u .servers.SERVERS
+145:82 u x@8330
+145:91 u y@8330
+145:97 u x@8330
+145:99 u y@8330
 146:3 u finishquery
 146:18 u qid@7691
 147:3 u .lg.e
