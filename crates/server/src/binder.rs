@@ -489,8 +489,10 @@ fn signals_on_dot(value: SyntaxNode) -> bool {
 fn named_symbol(lit: &SyntaxNode) -> Option<(SyntaxToken, Role, Option<SyntaxNode>)> {
     // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q, and
     // an item of a vector is no operand or argument, so the match rejects it.
-    let token =
-        first_token(lit).filter(|t| t.kind() == SyntaxKind::Symbol && t.text().len() > 1)?;
+    let symbol = Literal::cast(lit.clone())?;
+    let token = symbol
+        .token()
+        .filter(|_| symbol.symbol().is_some_and(|s| !s.is_empty()))?;
     let (verb, value) = match ast::outer(lit)? {
         around if around.kind() == SyntaxKind::FromClause => return Some((token, Role::Use, None)),
         // `` `t verb x ``, `` (`t) verb x ``
