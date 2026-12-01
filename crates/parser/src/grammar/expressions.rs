@@ -345,30 +345,7 @@ fn parse_lambda(p: &mut Parser) -> CompletedMarker {
     with_qsql_flags(p, QsqlStop::No, false, |p| {
         p.bump(); // {
         if p.at(LBracket) {
-            let pm = p.start();
-            p.bump(); // [
-            while !p.at(RBracket) && !p.at_end() {
-                // tree-sitter-q also allows literal parameter "names"; q
-                // reads one, even a symbol vector (`` {[`a`b]1} ``), as a
-                // pattern (rank 1).
-                if matches!(p.current(), Some(Ident | Integer | Float | Symbol)) {
-                    while joins_symbols(p) {
-                        p.bump();
-                    }
-                    p.bump();
-                } else {
-                    p.expect(Ident);
-                }
-                // Optional type annotation: `name:type`
-                if p.eat(Colon) && !p.at(Semi) && !p.at(RBracket) {
-                    expr(p);
-                }
-                if !p.eat(Semi) {
-                    break;
-                }
-            }
-            p.expect(RBracket);
-            pm.complete(p, ParamList);
+            parse_params(p);
         }
         while !p.at(RBrace) && !p.at_end() {
             stmt(p);
@@ -379,6 +356,47 @@ fn parse_lambda(p: &mut Parser) -> CompletedMarker {
         p.expect(RBrace);
     });
     m.complete(p, Lambda)
+}
+
+/// The most parameters a lambda takes (q signals `'params` beyond it).
+const MAX_PARAMS: usize = 8;
+
+/// `[a;b]`: a lambda's parameters, `;`-separated slots like an argument
+/// list's, so `[]` is one slot and `[;]` two. A slot is a name, a literal
+/// q reads as a pattern (tree-sitter-q allows literal "names"; a symbol
+/// vector is one, `` {[`a`b]1} ``), or empty (q names it by position), with
+/// an optional type annotation (`a:type`).
+fn parse_params(p: &mut Parser) {
+    let m = p.start();
+    let first = p.token_index();
+    p.bump(); // [
+    let mut slots = 1;
+    let slot_end = |p: &Parser| p.at(Semi) || p.at(RBracket) || p.at_end();
+    loop {
+        if matches!(p.current(), Some(Ident | Integer | Float | Symbol)) {
+            while joins_symbols(p) {
+                p.bump();
+            }
+            p.bump();
+        } else if !slot_end(p) {
+            p.expect(Ident);
+        }
+        if p.eat(Colon) && !slot_end(p) {
+            expr(p);
+        }
+        if !p.eat(Semi) {
+            break;
+        }
+        slots += 1;
+    }
+    p.expect(RBracket);
+    if slots > MAX_PARAMS {
+        p.error_since(
+            format!("a lambda takes at most {MAX_PARAMS} parameters"),
+            first,
+        );
+    }
+    m.complete(p, ParamList);
 }
 
 /// At a bare primitive verb (`+`, `:`, `in`) with no adverb or `[args]`?

@@ -115,6 +115,10 @@ fn parses_clean_cases() {
 
 #[rustfmt::skip]
 const CLEAN: &[&str] = &[
+    // Parameter slots may be empty (q names them by position); 8 is the most.
+    "{[;]1}",
+    "{[a;]a}",
+    "{[a;b;c;d;e;f;g;h]1}",
     // A `\` outside column 0 is the scan adverb, also on a continuation line.
     "f:{x+\n \\y}",
     "s:0 +\n \\1 2 3",
