@@ -178,6 +178,29 @@ pub(crate) fn column_targets(stmt: &SyntaxNode, errors: &mut Vec<ParseError>) ->
     errors.len() == before
 }
 
+/// q's `delete` takes columns only as names (`delete a,b from t`); any
+/// other item gets an error (q signals `'type`): `a+1`, `a b`, `a:1`,
+/// `` `a ``, or `a where b` (before `from`, `where` is the function).
+pub(crate) fn deleted_columns(stmt: &SyntaxNode, errors: &mut Vec<ParseError>) {
+    let lists = stmt
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::ColumnList);
+    for item in lists.flat_map(|l| l.children().collect::<Vec<_>>()) {
+        if matches!(
+            unparen(&item).kind(),
+            SyntaxKind::IdentExpr | SyntaxKind::Namespace
+        ) {
+            continue;
+        }
+        let start = first_offset(&item);
+        errors.push(ParseError {
+            message: "`delete` takes columns only as names".into(),
+            offset: start,
+            len: usize::from(item.text_range().end()) - start,
+        });
+    }
+}
+
 /// q rejects a `select` whose column and group share a name ("dup names
 /// for cols/groups"): such a group gets an error covering it.
 pub(crate) fn name_clash(select: &SyntaxNode, errors: &mut Vec<ParseError>) {

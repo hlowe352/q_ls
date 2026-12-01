@@ -22,6 +22,7 @@ pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
             SyntaxKind::ExecExpr | SyntaxKind::UpdateExpr => {
                 qsql::column_targets(&node, errors);
             }
+            SyntaxKind::DeleteExpr => qsql::deleted_columns(&node, errors),
             SyntaxKind::BinExpr => errors.extend(expressions::reserved_assignment(&node)),
             SyntaxKind::Lambda => errors.extend(expressions::param_slot_errors(&node)),
             SyntaxKind::DictExpr | SyntaxKind::TableExpr => entry_names(&node, errors),

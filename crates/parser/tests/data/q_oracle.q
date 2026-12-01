@@ -4835,3 +4835,12 @@ update `a:b from t
 select by `a:b from t
 {[([(a;b):`j])] a}
 {[([a:`j])] a}
+delete a,b from t
+delete a where b from t
+delete a+1 from t
+delete a b from t
+delete (a;b) from t
+delete a:1 from t
+delete (a) from t
+delete `a from t
+delete .a from t
