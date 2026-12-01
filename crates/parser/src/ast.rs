@@ -355,6 +355,113 @@ impl Call {
     }
 }
 
+/// Functional amend: `@[d;i;f]`, `@[d;i;f;y]`, `.[d;i;f]` or
+/// `.[d;i;f;y]`, the verb `@` or `.` called with three or four arguments,
+/// none empty (an empty slot makes a projection, `@[d;;f]`). It applies
+/// `f` (with `y` as its right argument) to the items of `d` that `i`
+/// selects, `.` at depth; `d` a symbol amends the global it names. With
+/// two arguments `@` and `.` index instead. q's three-argument `@[f;x;e]`
+/// traps; q decides between the two by `f`'s value, which this view can't
+/// see, so it casts a trap too: a caller that needs an amend checks the
+/// target is data (a symbol names a global).
+#[derive(Clone, Debug)]
+pub struct Amend(Call, Vec<SyntaxNode>);
+
+impl Amend {
+    #[must_use]
+    pub fn cast(node: SyntaxNode) -> Option<Self> {
+        let call = Call::cast(node)?;
+        let verb = call.callee().filter(|c| c.kind() == K::VerbExpr)?;
+        let args: Vec<SyntaxNode> = call
+            .args()
+            .into_iter()
+            .map(|a| a.map(|a| unparen(&a)))
+            .collect::<Option<_>>()?;
+        (matches!(crate::first_token(&verb)?.text(), "@" | ".") && (3..=4).contains(&args.len()))
+            .then_some(Self(call, args))
+    }
+
+    /// The amend `node` is an argument of, and its index (0 for `d`).
+    #[must_use]
+    pub fn of_arg(node: &SyntaxNode) -> Option<(Self, usize)> {
+        let (call, i) = Call::of_arg(node)?;
+        Some((Self::cast(call.syntax().clone())?, i))
+    }
+
+    #[must_use]
+    pub fn syntax(&self) -> &SyntaxNode {
+        self.0.syntax()
+    }
+
+    /// Is it `.`, which indexes at depth?
+    #[must_use]
+    pub fn is_deep(&self) -> bool {
+        self.0
+            .callee()
+            .and_then(|v| crate::first_token(&v))
+            .is_some_and(|t| t.text() == ".")
+    }
+
+    /// What it amends, `d`, without parentheses.
+    #[must_use]
+    pub fn target(&self) -> &SyntaxNode {
+        &self.1[0]
+    }
+
+    /// The index `i`.
+    #[must_use]
+    pub fn index(&self) -> &SyntaxNode {
+        &self.1[1]
+    }
+
+    /// The function `f`.
+    #[must_use]
+    pub fn function(&self) -> &SyntaxNode {
+        &self.1[2]
+    }
+
+    /// The right argument `y`, with four arguments.
+    #[must_use]
+    pub fn value(&self) -> Option<&SyntaxNode> {
+        self.1.get(3)
+    }
+
+    /// Does it assign `y` to what `i` selects: `f` is `:`, with a `y`?
+    #[must_use]
+    pub fn assigns(&self) -> bool {
+        self.value().is_some()
+            && self.function().kind() == K::VerbExpr
+            && crate::first_token(self.function()).is_some_and(|t| t.kind() == K::Colon)
+    }
+
+    /// Does `i` select the whole of `d`: `.` with the empty index `()`?
+    #[must_use]
+    pub fn selects_all(&self) -> bool {
+        self.is_deep() && self.index().kind() == K::ListExpr && self.index().first_child().is_none()
+    }
+}
+
+/// The vector literal `node` is an item of: `` `a`b `` for its `` `b ``.
+#[must_use]
+pub fn vector_of(node: &SyntaxNode) -> Option<SyntaxNode> {
+    node.parent().filter(|p| p.kind() == K::VectorExpr)
+}
+
+/// The symbol literals `node` is, without parentheses: one for `` `a ``,
+/// each item of `` `a`b ``; `None` for anything else.
+#[must_use]
+pub fn symbols(node: &SyntaxNode) -> Option<Vec<Literal>> {
+    let node = unparen(node);
+    let items: Vec<SyntaxNode> = match node.kind() {
+        K::VectorExpr => node.children().collect(),
+        _ => vec![node],
+    };
+    items
+        .into_iter()
+        .map(|i| Literal::cast(i).filter(|l| l.symbol().is_some()))
+        .collect()
+}
+
 impl Apply {
     /// What is applied, without parentheses: `f` of `(f) x`.
     #[must_use]
@@ -409,6 +516,14 @@ impl Literal {
     pub fn integer(&self) -> Option<i64> {
         let token = self.token().filter(|t| t.kind() == K::Integer)?;
         token.text().trim_end_matches(['h', 'i', 'j']).parse().ok()
+    }
+
+    /// The name a symbol atom gives, without its backtick: `` `a `` is
+    /// `a`, `` `.ns.f `` is `.ns.f`, `` ` `` is empty. Not a file symbol.
+    #[must_use]
+    pub fn symbol(&self) -> Option<String> {
+        let token = self.token().filter(|t| t.kind() == K::Symbol)?;
+        Some(token.text()[1..].to_string())
     }
 
     /// The text of a char or string literal: between its quotes, escapes
@@ -523,6 +638,119 @@ mod tests {
     fn literal_chars() {
         for &(src, want) in CHARS {
             assert_eq!(first(src, Literal::cast).chars().as_deref(), want, "{src}");
+        }
+    }
+
+    /// `(source, its amend as target, index, function, value, deep,
+    /// assigns, selects all)`, or `None` where it is none.
+    #[rustfmt::skip]
+    #[allow(clippy::type_complexity)] // a test table: one tuple per row reads best
+    const AMENDS: &[(&str, Option<(&str, &str, &str, &str, bool, bool, bool)>)] = &[
+        ("@[`a;0;neg]", Some(("`a", "0", "neg", "-", false, false, false))),
+        ("@[`a;0;:;5]", Some(("`a", "0", ":", "5", false, true, false))),
+        (".[`f;();:;{x}]", Some(("`f", "()", ":", "{x}", true, true, true))),
+        (".[`f;();neg]", Some(("`f", "()", "neg", "-", true, false, true))),
+        ("@[`f;();:;1]", Some(("`f", "()", ":", "1", false, true, false))), // `@` selects no item
+        ("@[`a;0;neg;1]", Some(("`a", "0", "neg", "1", false, false, false))),
+        ("@[f;0;{x}]", Some(("f", "0", "{x}", "-", false, false, false))), // or traps
+        ("@'[`a;0;neg]", None),          // a derived verb
+        ("@:[`a;0;neg]", None),
+        ("@[(`a);(0);(:);(5)]", Some(("`a", "0", ":", "5", false, true, false))),
+        ("(@)[`a;0;neg]", Some(("`a", "0", "neg", "-", false, false, false))),
+        ("@[`.; `f; :; 1]", Some(("`.", "`f", ":", "1", false, true, false))),
+        ("@[`a;0]", None),               // indexes
+        ("@[`a;;neg]", None),            // projects
+        ("@[`a;0;:;]", None),
+        ("@[`a;0;:;1;2]", None),
+        ("f[`a;0;neg]", None),
+        ("+[`a;0;neg]", None),
+    ];
+
+    #[test]
+    fn amends() {
+        for &(src, want) in AMENDS {
+            let call = first(src, Call::cast);
+            let got = Amend::cast(call.syntax().clone()).map(|a| {
+                let t = |n: &SyntaxNode| n.text().to_string().trim().to_string();
+                (
+                    t(a.target()),
+                    t(a.index()),
+                    t(a.function()),
+                    a.value().map_or_else(|| "-".to_string(), t),
+                    a.is_deep(),
+                    a.assigns(),
+                    a.selects_all(),
+                )
+            });
+            let want = want.map(|(t, i, f, v, d, a, s)| {
+                (
+                    t.to_string(),
+                    i.to_string(),
+                    f.to_string(),
+                    v.to_string(),
+                    d,
+                    a,
+                    s,
+                )
+            });
+            assert_eq!(got, want, "{src}");
+        }
+        // An argument finds its amend, through parentheses.
+        let index = |src| {
+            let lit = first(src, Literal::cast);
+            Amend::of_arg(lit.syntax()).map(|(_, i)| i)
+        };
+        assert_eq!(
+            (
+                index("@[`a;0;neg]"),
+                index("@[x;(`a);neg]"),
+                index("f[`a;0;neg]")
+            ),
+            (Some(0), Some(1), None)
+        );
+        // A symbol vector's item finds its vector.
+        let b = crate::parse("`a`b")
+            .syntax()
+            .descendants()
+            .filter(|n| n.kind() == K::LiteralExpr)
+            .nth(1)
+            .unwrap();
+        assert_eq!(
+            vector_of(&b).map(|v| v.text().to_string()).as_deref(),
+            Some("`a`b")
+        );
+        assert!(vector_of(&first("`a", Literal::cast).syntax().clone()).is_none());
+    }
+
+    /// `(source, the names of its symbols)`, or `None` where it is not
+    /// symbols.
+    #[rustfmt::skip]
+    const SYMBOLS: &[(&str, Option<&[&str]>)] = &[
+        ("`a", Some(&["a"])),
+        ("`a`b", Some(&["a", "b"])),
+        ("(`.ns.f)", Some(&[".ns.f"])),
+        ("`", Some(&[""])),
+        ("`:f", None),
+        ("1", None),
+        ("1 2", None),
+        ("x", None),
+    ];
+
+    #[test]
+    fn symbol_literals() {
+        for &(src, want) in SYMBOLS {
+            let node = crate::parse(src)
+                .syntax()
+                .first_child()
+                .and_then(|s| s.first_child())
+                .expect(src);
+            let got =
+                symbols(&node).map(|ls| ls.iter().map(|l| l.symbol().unwrap()).collect::<Vec<_>>());
+            assert_eq!(
+                got,
+                want.map(|w| w.iter().map(ToString::to_string).collect()),
+                "{src}"
+            );
         }
     }
 
