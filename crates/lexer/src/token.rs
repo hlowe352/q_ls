@@ -327,6 +327,9 @@ mod tests {
     ("\"\u{1}\"", "Error"),  // a raw control byte
     ("\"\t\"", "Char"),     // ...but tab, newline, form feed, CR and DEL are chars
     ("\"\u{7f}\"", "Char"),
+    ("\"\u{c}\"", "Char"),
+    ("\"\r\"", "Char"),
+    ("\"a\u{1b}b\"", "Error"), // a raw ESC inside a longer string
     ("\"a\nb\"", "String"),
     (r#""\1234""#, "String"),
     (r#""é""#, "String"),

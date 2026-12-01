@@ -533,12 +533,14 @@ mod tests {
                 chars("\"d .ns\""),
                 chars("\"a\""),
                 chars("\"\""),
+                chars(r#""\n""#),
                 chars("`a")
             ),
             (
                 Some("d .ns".into()),
                 Some("a".into()),
                 Some(String::new()),
+                Some(r"\n".into()), // escapes as written
                 None
             )
         );
