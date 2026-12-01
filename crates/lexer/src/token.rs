@@ -18,6 +18,11 @@ use logos::Logos;
 // not `D12:30:` or `D12:30:45.5:`). q also takes a bare `T:`.
 #[logos(subpattern hmsn = r"([0-9]{1,2}|[0-9]{2}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]{0,8}|\.[0-9]{9,}:?)?)?)?)?")]
 #[logos(subpattern hmsm = r"(:|[0-9]{1,2}|[0-9]{2}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]{0,2}|\.[0-9]{3,}:?)?)?)?)?")]
+// One char of a string, as q 4.1 reads it: a printable ASCII byte, a tab,
+// newline, form feed, carriage return or DEL (other control bytes are
+// errors), or an escape (`\n \r \t \/ \\ \"`, octal `\000` to `\377`; any
+// other is an error).
+#[logos(subpattern qchar = r#"[\t\n\x0C\r\x20\x21\x23-\x5B\x5D-\x7F]|\\([nrt/\\"]|[0-3][0-7][0-7])"#)]
 pub enum Token {
     // -----------------------------------------------------------------------
     // Literals
@@ -25,9 +30,13 @@ pub enum Token {
     // Numbers and times. `0[NWnw]` + a type letter is that type's null or
     // infinity. Any other number-like word is one `Error` token (`2b`,
     // `1.5i`, `12:60`), as in q, rather than a literal followed by a name.
-    /// Boolean literal: `0b`, `1b`, `010101b`
-    #[regex(r"[01]+b")]
+    /// Boolean atom: `0b`, `1b`
+    #[regex(r"[01]b", priority = 10)]
     Boolean,
+
+    /// Boolean list: `01b`, `010101b`
+    #[regex(r"[01]+b")]
+    BooleanList,
 
     /// Integer literal: `42`, `42i`, `42j`, `42h`, `0N`, `0W`, `0Ni`, `0wj`.
     /// The sign is merged by the parser.
@@ -78,12 +87,22 @@ pub enum Token {
     #[regex(r"[0-9]{2,}:[0-5][0-9]:[0-5][0-9](\.[0-9]*t?|t:?|\.[0-9]{3}:)|[0-9]+t|0[NWnw]t")]
     Time,
 
-    /// Byte literal: `0x2A` (atom), `0x`, `0x2A3B` (list)
+    /// Byte atom: one or two hex digits, `0x2A`, `0x0`
+    #[regex(r"0x[0-9A-Fa-f]{1,2}", priority = 10)]
+    Byte,
+
+    /// Byte list: `0x`, `0x2A3B`, `0x123` (q pads an odd count)
     #[regex(r"0x[0-9A-Fa-f]*")]
     ByteList,
 
-    /// String literal: `"hello"`, with escape sequences
-    #[regex(r#""([^"\\]|\\.)*""#)]
+    /// Char atom: one ASCII char or one escape between quotes, `"a"`,
+    /// `"\n"`, `"\012"`. `"é"` is two bytes, so a [`Token::String`].
+    #[regex(r#""(?&qchar)""#, priority = 10)]
+    Char,
+
+    /// String (char list): `""`, `"hello"`, `"é"`. Quoted text q rejects
+    /// (`"\a"`, a raw control byte) is one [`Token::Error`].
+    #[regex(r#""((?&qchar)|[^\x00-\x7F])*""#)]
     String,
 
     /// File handle symbol: `` `:path/to/file ``, `` `:host:port ``. As in
@@ -270,6 +289,7 @@ pub enum Token {
         r"\.?[0-9]([0-9A-Za-z.]|e[-+][0-9]|[0-9]:[0-9A-Za-z])*:?",
         priority = 0
     )]
+    #[regex(r#""([^"\\]|\\.)*""#, priority = 0)]
     Error,
 }
 
@@ -285,7 +305,36 @@ mod tests {
     ("42j", "Integer"),
     ("42i", "Integer"),
     ("42h", "Integer"),
-    ("0x2A", "ByteList"),
+    ("0x2A", "Byte"),
+    ("0x0", "Byte"),
+    ("0xAb", "Byte"),
+    ("0x012", "ByteList"),
+    ("0x0123", "ByteList"),
+    ("01b", "BooleanList"),
+    (r#""""#, "String"),
+    (r#""a""#, "Char"),
+    (r#"" ""#, "Char"),
+    (r#""\n""#, "Char"),
+    (r#""\t""#, "Char"),
+    (r#""\/""#, "Char"),
+    (r#""\\""#, "Char"),
+    (r#""\"""#, "Char"),
+    (r#""\012""#, "Char"),
+    (r#""\377""#, "Char"),
+    (r#""\400""#, "Error"), // not an escape: an error in q
+    (r#""a\qb""#, "Error"),
+    (r#""\0""#, "Error"),
+    ("\"\u{1}\"", "Error"),  // a raw control byte
+    ("\"\t\"", "Char"),     // ...but tab, newline, form feed, CR and DEL are chars
+    ("\"\u{7f}\"", "Char"),
+    ("\"\u{c}\"", "Char"),
+    ("\"\r\"", "Char"),
+    ("\"a\u{1b}b\"", "Error"), // a raw ESC inside a longer string
+    ("\"a\nb\"", "String"),
+    (r#""\1234""#, "String"),
+    (r#""é""#, "String"),
+    (r#""ab""#, "String"),
+    (r#""a\n""#, "String"),
     ("0Ni", "Integer"),
     ("0Wi", "Integer"),
     ("0Nh", "Integer"),
@@ -304,7 +353,7 @@ mod tests {
     ("0w", "Float"),
     ("0Nf", "Float"),
     ("0Wf", "Float"),
-    ("010101b", "Boolean"),
+    ("010101b", "BooleanList"),
     ("0b", "Boolean"),
     ("1b", "Boolean"),
     ("`hello", "Symbol"),
@@ -395,7 +444,7 @@ mod tests {
     ("12:30:45.678", "Time"),
     ("0xABCD", "ByteList"),
     ("0x0011223344", "ByteList"),
-    ("0xAB", "ByteList"),
+    ("0xAB", "Byte"),
     ("0x2A3", "ByteList"),
     ("k", "Ident"),
     ("+:", "CompoundAssign"),

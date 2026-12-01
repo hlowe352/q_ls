@@ -107,10 +107,10 @@ fn classify_token(tok: &SyntaxToken, bindings: &Bindings) -> Option<(u32, u32)> 
     match kind {
         LineComment | CommentBlock | Shebang => Some((TYPE_COMMENT, 0)),
 
-        String | Symbol | FileSymbol => Some((TYPE_STRING, 0)),
+        Char | String | Symbol | FileSymbol => Some((TYPE_STRING, 0)),
 
-        Integer | Float | Timestamp | Date | Month | Guid | Timespan | Datetime | Minute
-        | Second | Time | ByteList => Some((TYPE_NUMBER, 0)),
+        Boolean | BooleanList | Integer | Float | Timestamp | Date | Month | Guid | Timespan
+        | Datetime | Minute | Second | Time | Byte | ByteList => Some((TYPE_NUMBER, 0)),
 
         DslLine | SystemCmd | Exit => Some((TYPE_KEYWORD, 0)),
 
@@ -179,6 +179,22 @@ mod tests {
             first.token_modifiers_bitset & MOD_DECLARATION,
             MOD_DECLARATION
         );
+    }
+
+    /// Every char, byte and boolean literal is coloured, atom or list.
+    #[test]
+    fn literals_are_coloured() {
+        for (src, ty) in [
+            (r#""a""#, TYPE_STRING),
+            (r#""ab""#, TYPE_STRING),
+            ("1b", TYPE_NUMBER),
+            ("01b", TYPE_NUMBER),
+            ("0x0", TYPE_NUMBER),
+            ("0x0102", TYPE_NUMBER),
+        ] {
+            let len = u32::try_from(src.len()).unwrap();
+            assert_eq!(spans(src, ty), [(0, 0, len)], "{src}");
+        }
     }
 
     #[test]

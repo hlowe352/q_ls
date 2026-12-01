@@ -156,7 +156,7 @@ fn atom(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
     }
     let m = p.start();
     let (node, verb) = match kind {
-        k if matches!(k, String | Symbol | Boolean | ByteList) || is_scalar_literal(k) => {
+        k if is_literal(k) => {
             p.bump();
             (LiteralExpr, false)
         }
@@ -410,9 +410,20 @@ pub(crate) fn at_separator(p: &Parser) -> bool {
     p.at(Comma) || (p.at(CompoundAssign) && p.current_text().is_some_and(|t| t.starts_with(',')))
 }
 
+/// A literal token that is a [`LiteralExpr`](SyntaxKind::LiteralExpr)
+/// (`` `:path `` is a `FileSymbolExpr`).
+pub(crate) fn is_literal(kind: SyntaxKind) -> bool {
+    is_scalar_literal(kind)
+        || matches!(
+            kind,
+            Boolean | BooleanList | Byte | ByteList | Char | String | Symbol
+        )
+}
+
 /// Literals that form a vector when space-separated (`1 2 3`). Other
 /// literals juxtapose as application: `` `a `b ``, `1b 0b`, `0x01 0x02`
-/// (their vectors are single tokens: `` `a`b ``, `10b`, `0x0102`).
+/// (their vectors are a `VectorExpr` of adjacent symbols, `` `a`b ``, or
+/// one token: `10b`, `0x0102`, `"ab"`).
 pub(crate) fn is_scalar_literal(kind: SyntaxKind) -> bool {
     matches!(
         kind,

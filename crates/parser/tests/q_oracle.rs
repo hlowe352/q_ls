@@ -291,3 +291,53 @@ fn parse_trees_match_q() {
             .join("\n")
     );
 }
+
+/// Every boolean, byte and char literal in the fixtures has the token kind
+/// of its q type: an atom kind (`1b`, `0x0`, `"\t"`) where q's `type` is
+/// negative, a list kind (`01b`, `0x012`, `"é"`) where it is positive.
+#[test]
+fn literal_kinds_match_q() {
+    let Some(q) = q_test_support::q_bin() else {
+        eprintln!("skipping: no q binary (set Q_BIN)");
+        return;
+    };
+    let mut literals = BTreeSet::new();
+    for src in fixture_sources() {
+        let tokens = q_parser::parse(&src)
+            .syntax()
+            .descendants_with_tokens()
+            .filter_map(SyntaxElement::into_token);
+        for t in tokens {
+            let atom = match t.kind() {
+                K::Boolean | K::Byte | K::Char => true,
+                K::BooleanList | K::ByteList | K::String => false,
+                _ => continue,
+            };
+            literals.insert((t.text().to_string(), atom));
+        }
+    }
+    let literals: Vec<_> = literals.into_iter().collect();
+    let mut script = String::new();
+    for (i, (text, atom)) in literals.iter().enumerate() {
+        let want = if *atom { "1b" } else { "0b" };
+        writeln!(
+            script,
+            "if[not {want}~@[{{0>type value x}};{};`QERR]; -1 \"{i}\"];",
+            qstr(text)
+        )
+        .unwrap();
+    }
+    let stdout = q_test_support::run_q(&q, &script).unwrap_or_else(|e| panic!("q failed:\n{e}"));
+    let wrong: Vec<_> = stdout
+        .lines()
+        .filter_map(|l| literals.get(l.parse::<usize>().ok()?))
+        .map(|(text, atom)| format!("{text} (lexed as {})", if *atom { "atom" } else { "list" }))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "{} of {} literals have the wrong kind for q's type:\n{}",
+        wrong.len(),
+        literals.len(),
+        wrong.join("\n")
+    );
+}

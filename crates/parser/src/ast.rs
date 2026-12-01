@@ -313,6 +313,18 @@ impl Literal {
         let token = self.token().filter(|t| t.kind() == K::Integer)?;
         token.text().trim_end_matches(['h', 'i', 'j']).parse().ok()
     }
+
+    /// The text between the quotes of a char or string literal, escapes as
+    /// written: `"d .ns"` gives `d .ns`, `"a"` gives `a`. A char atom and a
+    /// string are different token kinds; this reads either.
+    #[must_use]
+    pub fn chars(&self) -> Option<String> {
+        let token = self
+            .token()
+            .filter(|t| matches!(t.kind(), K::Char | K::String))?;
+        let text = token.text();
+        Some(text[1..text.len() - 1].to_string())
+    }
 }
 
 impl Dict {
@@ -514,6 +526,23 @@ mod tests {
         assert_eq!(
             (int("-2"), int("1j"), int("1.5"), int("`a")),
             (Some(-2), Some(1), None, None)
+        );
+        let chars = |src| first(src, Literal::cast).chars();
+        assert_eq!(
+            (
+                chars("\"d .ns\""),
+                chars("\"a\""),
+                chars("\"\""),
+                chars(r#""\n""#),
+                chars("`a")
+            ),
+            (
+                Some("d .ns".into()),
+                Some("a".into()),
+                Some(String::new()),
+                Some(r"\n".into()), // escapes as written
+                None
+            )
         );
         assert_eq!(first("([a:1;])", Dict::cast).entries().len(), 2);
         let columns = |src| {

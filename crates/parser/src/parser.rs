@@ -1,7 +1,7 @@
 use logos::Logos;
 use smol_str::SmolStr;
 
-use crate::grammar::expressions::is_scalar_literal;
+use crate::grammar::expressions::{is_literal, is_scalar_literal};
 use crate::syntax_kind::SyntaxKind;
 
 #[derive(Debug, Clone)]
@@ -192,15 +192,11 @@ fn block_comment_len(rest: &str) -> usize {
 
 /// Can a token end a noun (so a following `-` is subtraction)?
 fn ends_noun(kind: SyntaxKind) -> bool {
-    is_scalar_literal(kind)
+    is_literal(kind)
         || matches!(
             kind,
             SyntaxKind::Ident
                 | SyntaxKind::DottedIdent
-                | SyntaxKind::Boolean
-                | SyntaxKind::ByteList
-                | SyntaxKind::String
-                | SyntaxKind::Symbol
                 | SyntaxKind::FileSymbol
                 | SyntaxKind::RParen
                 | SyntaxKind::RBracket
