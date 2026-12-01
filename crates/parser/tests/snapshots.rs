@@ -197,6 +197,7 @@ fn diagnostics() {
         .chain(COLUMN_TARGETS)
         .chain(CUT_SHORT)
         .chain(PARAM_SLOTS)
+        .chain(ENTRY_NAMES)
         .chain(TOO_MANY_PARAMS)
     {
         let p = parse(src);
@@ -356,6 +357,16 @@ const CUT_SHORT: &[(&str, &str)] = &[
     ("select a by b, from t", ","), ("select from t where b,", ","),
     ("select from t where", "where"), ("delete a from t where", "where"),
     ("exec a by from t", "by"), ("update a by from t", "by"), ("delete a by b from t", "by"),
+];
+
+/// Dictionary and table literal entries named by anything but a name or a
+/// bare symbol (q 4.1 signals `'parse`), with the name the error spans.
+#[rustfmt::skip]
+const ENTRY_NAMES: &[(&str, &str)] = &[
+    ("([(a;b):1])", "(a;b)"), ("([a[0]:1])", "a[0]"), ("([a::1])", "a"), ("([]a[0]:1)", "a[0]"),
+    ("([k[0]:1]v:2)", "k[0]"), ("([k:1](a;b):2)", "(a;b)"), ("([(`a):1])", "`a"),
+    ("([\"a\":1])", "\"a\""), ("([{x}:1])", "{x}"), ("([(a:`j):1])", "a:`j"),
+    ("{[([(a;b):`j])] a}", "(a;b)"), ("([a:([b[0]:1])])", "b[0]"), // one error, nested
 ];
 
 /// Lambda parameter slots q can't bind (`'nyi`), with the part the error
