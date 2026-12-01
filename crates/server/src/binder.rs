@@ -447,7 +447,8 @@ fn named_symbol(lit: &SyntaxNode) -> Option<(SyntaxToken, Role, Option<SyntaxNod
 }
 
 /// The namespace `node` switches to: `\d .ns` / `\d .`, or
-/// `system "d .ns"`.
+/// `system "d .ns"`. A bare `\d` (`system "d"`) only shows the current
+/// one.
 fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
     let directive = match node.kind() {
         SyntaxKind::SystemCmdStmt => {
@@ -466,7 +467,7 @@ fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
         _ => return None,
     };
     match directive.trim() {
-        "" | "." => Some(SmolStr::default()),
+        "." => Some(SmolStr::default()),
         ns if ns.starts_with('.') => Some(SmolStr::new(ns)),
         _ => None,
     }
