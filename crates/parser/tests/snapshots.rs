@@ -160,6 +160,14 @@ fn qsql_clause_lists() {
 fn diagnostics() {
     let errors =
         |src: &str| -> Vec<String> { parse(src).errors.into_iter().map(|e| e.message).collect() };
+    // An unclosed parameter list is one error per missing closer.
+    for src in ["{[", "{[a;", "{[a:"] {
+        assert_eq!(
+            errors(src),
+            ["expected RBracket", "expected RBrace"],
+            "{src:?}"
+        );
+    }
     // `"a" 32` must not loop forever trying to build a VectorExpr; errors fine.
     let _ = parse(r#"f["a" 32 "b"]"#);
     // System commands are only valid at line start.
@@ -186,6 +194,7 @@ fn diagnostics() {
         .chain(BUILTIN_ASSIGNS)
         .chain(NESTED_QUERIES)
         .chain(COLON_OPERANDS)
+        .chain(TOO_MANY_PARAMS)
     {
         let p = parse(src);
         let spans: Vec<_> = p
@@ -285,6 +294,15 @@ const NESTED_QUERIES: &[(&str, &str)] = &[
     ("select a:exec b from u from t", "exec"), ("update a:select from u from t", "select"),
     ("select a+select b from u from t", "select"),
     ("select a,select from t where b in select from u from v", "select"), // reported once
+];
+
+/// Lambdas with more than 8 parameter slots, empty ones included (q 4.1
+/// signals `'params`), with the parameter list the error spans.
+#[rustfmt::skip]
+const TOO_MANY_PARAMS: &[(&str, &str)] = &[
+    ("{[a;b;c;d;e;f;g;h;i]1}", "[a;b;c;d;e;f;g;h;i]"),
+    ("{[a;b;c;d;e;f;g;h;]1}", "[a;b;c;d;e;f;g;h;]"),
+    ("f:{[;;;;;;;;] x}", "[;;;;;;;;]"),
 ];
 
 /// A verb's right operand can't be a `:` return (q 4.1 signals `':`).
