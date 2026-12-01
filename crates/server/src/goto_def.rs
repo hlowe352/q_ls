@@ -91,6 +91,10 @@ pub mod tests {
         "{[p] (»a;b;c):p; «a+b+c}",                         // list-pattern binding
         "\\d .cache\n»trackperf:{[id] id}\nadd:{«trackperf[1]}\n\\d .",
         "\\d .cache\n»trackperf:{[id] id}\n\\d .\nuse:«.cache.trackperf",
+        "\\d .ns\n\\d\n»a:1\n\\d .\n«.ns.a",                     // a bare `\d` only shows the namespace
+        "\\d .ns\nsystem \"d\"\n»a:1\n\\d .\n«.ns.a",            // ...as does `system "d"`
+        "\\d .ns\n\\d   \n»a:1\n\\d .\n«.ns.a",                  // ...with trailing blanks
+        "\\d .ns\nsystem \"d \"\n»a:1\n\\d .\n«.ns.a",
         "f:{[path] »a,:raze 1 2 3; «a}",                    // `,:` on a non-local amends a global
         "f:{a,:1 2; »a,:3 4; «a}",                          // ...last amend before use
         "f:{a:0; »a,:1; «a}",                               // `,:` on a local stays local
