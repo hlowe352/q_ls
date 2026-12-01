@@ -76,6 +76,9 @@ pub mod tests {
         "a:1;\n»a:2;\n«a",                                  // last definition before use
         "«a;\n»a:1",                                        // forward reference
         "f:{[x] x+«y}",                                     // undefined
+        "([a;»b]):d;\n«b",                                   // a dictionary pattern names its entries
+        "([k:»a]v:b):kt;\n«a",                               // ...a keyed table's, by value
+        "([k:a]v:b):kt;\n«k",                               // ...not by key
         "»a:100;\nselect r:{«a+x} each a from t",           // a lambda in qSQL: a global, not a column
         "select r:{[»p] «p+1} each a from t",               // ...and its own parameters
         "»a:100;\nselect by {«a+x} b from t",               // ...in every clause
