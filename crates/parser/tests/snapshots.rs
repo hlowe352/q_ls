@@ -376,7 +376,7 @@ const INVALID_LITERALS: &[&str] = &[
     "3b", "2032.12.511", "12:42:62346.123", "32D12:3", "0Wg", "1E5", "12:60",
     "0D12:30:", "2000.01.01D12:30:", "0D12:30:45.5:", "1.5:", "2000.01.01:", "1b:", "3:",
     "-0N", "-0Ni", "-0Nd", "-0Ng", "-0nh", "-0nj", "-0nf", "-0np", "-0nd", "-0nt",
-    "-2020.01.01", "1xc", "1cd", "0Wcd",
+    "-2020.01.01", "1e-", "1.5e-", "1e-x", "1xc", "1cd", "0Wcd",
     r#""\a""#, r#""\400""#, r#""a\qb""#, "\"a\u{1}b\"",
 ];
 
@@ -397,6 +397,8 @@ const SHAPES: &[(&str, &[&str], &[&str])] = &[
     ("([]a:1 2)", &["TableExpr"], &["DictExpr", "TableKeys"]),
     // An item ending in `:` only starts a vector, so `1` is not a vector.
     ("1 12:", &["ApplyExpr"], &["VectorExpr"]),
+    // `1e` then `+`: a projection of the real `1e`.
+    ("1e+", &["InfixProjection"], &["Error"]),
     // A sign is part of a char's word.
     ("-1c", &["LiteralExpr"], &["ApplyExpr", "VerbExpr"]),
     ("-0Nc", &["LiteralExpr"], &["ApplyExpr", "VerbExpr"]),
