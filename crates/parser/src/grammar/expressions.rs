@@ -22,10 +22,11 @@ use crate::parser::{CompletedMarker, ParseError, Parser, QsqlStop};
 #[allow(clippy::enum_glob_use)]
 use crate::syntax_kind::SyntaxKind::{self, *};
 
-/// Parse an expression (empty before `;`: `(;1)`, `f[;1]`), returning
+/// Parse an expression (empty before `;`, `(;1)`, `f[;1]`, and before a
+/// closer an open construct expects, which belongs to it: `{(}`), returning
 /// whether it is verb-valued.
 pub fn expr(p: &mut Parser) -> bool {
-    if p.at(Semi) {
+    if p.at(Semi) || p.at_closing() {
         return false;
     }
     let start = p.token_index();
@@ -278,15 +279,17 @@ fn parse_bracketed(p: &mut Parser, kind: SyntaxKind) -> CompletedMarker {
     let m = p.start();
     with_qsql_flags(p, QsqlStop::No, false, |p| {
         p.expect(LBracket);
-        while !p.at(RBracket) && !p.at_end() {
-            if p.eat(Semi) {
-                continue;
+        p.enclose(RBracket, |p| {
+            while !p.at_closing() && !p.at_end() {
+                if p.eat(Semi) {
+                    continue;
+                }
+                stmt(p);
+                if !p.eat(Semi) {
+                    break;
+                }
             }
-            stmt(p);
-            if !p.eat(Semi) {
-                break;
-            }
-        }
+        });
         p.expect(RBracket);
     });
     m.complete(p, kind)
@@ -298,45 +301,50 @@ fn parse_paren(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
     let kind = with_qsql_flags(p, QsqlStop::No, false, |p| {
         p.bump(); // (
-        if p.eat(RParen) {
-            return ListExpr;
-        }
-        if p.at(LBracket) {
-            if p.nth(1) == Some(RBracket) {
-                p.bump(); // [
-                p.bump(); // ]
-            } else {
-                let keys = parse_bracketed(p, ArgList);
-                // Nothing after the brackets: a dictionary, `([a:1;b:2])`.
-                if p.eat(RParen) {
-                    return DictExpr;
-                }
-                keys.precede(p).complete(p, TableKeys);
-            }
-            while !p.at(RParen) && !p.at_end() {
-                stmt(p);
-                if !p.eat(Semi) {
-                    break;
-                }
-            }
-            p.expect(RParen);
-            return TableExpr;
-        }
-        stmt(p);
-        let kind = if p.at(Semi) {
-            while p.eat(Semi) {
-                if !p.at(RParen) {
-                    stmt(p);
-                }
-            }
-            ListExpr
-        } else {
-            ParenExpr
-        };
-        p.expect(RParen);
-        kind
+        p.enclose(RParen, paren_body)
     });
     m.complete(p, kind)
+}
+
+/// What follows `(` up to its `)`, which it consumes: the kind it makes.
+fn paren_body(p: &mut Parser) -> SyntaxKind {
+    if p.eat(RParen) {
+        return ListExpr;
+    }
+    if p.at(LBracket) {
+        if p.nth(1) == Some(RBracket) {
+            p.bump(); // [
+            p.bump(); // ]
+        } else {
+            let keys = parse_bracketed(p, ArgList);
+            // Nothing after the brackets: a dictionary, `([a:1;b:2])`.
+            if p.eat(RParen) {
+                return DictExpr;
+            }
+            keys.precede(p).complete(p, TableKeys);
+        }
+        while !p.at_closing() && !p.at_end() {
+            stmt(p);
+            if !p.eat(Semi) {
+                break;
+            }
+        }
+        p.expect(RParen);
+        return TableExpr;
+    }
+    stmt(p);
+    let kind = if p.at(Semi) {
+        while p.eat(Semi) {
+            if !p.at_closing() {
+                stmt(p);
+            }
+        }
+        ListExpr
+    } else {
+        ParenExpr
+    };
+    p.expect(RParen);
+    kind
 }
 
 /// `{[params] body}` or `{body}`.
@@ -344,15 +352,17 @@ fn parse_lambda(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
     with_qsql_flags(p, QsqlStop::No, false, |p| {
         p.bump(); // {
-        if p.at(LBracket) {
-            parse_params(p);
-        }
-        while !p.at(RBrace) && !p.at_end() {
-            stmt(p);
-            if !p.eat(Semi) {
-                break;
+        p.enclose(RBrace, |p| {
+            if p.at(LBracket) {
+                parse_params(p);
             }
-        }
+            while !p.at_closing() && !p.at_end() {
+                stmt(p);
+                if !p.eat(Semi) {
+                    break;
+                }
+            }
+        });
         p.expect(RBrace);
     });
     m.complete(p, Lambda)

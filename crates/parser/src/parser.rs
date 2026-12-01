@@ -230,6 +230,9 @@ pub struct Parser {
     /// When `true`, comma is a separator rather than the join dyad (qSQL
     /// column lists and where clauses).
     pub(crate) qsql_comma_stop: bool,
+    /// The closers the open brackets, parentheses and braces expect,
+    /// innermost last ([`Parser::enclose`]).
+    closing: Vec<SyntaxKind>,
 }
 
 impl Parser {
@@ -250,6 +253,7 @@ impl Parser {
             errors: Vec::new(),
             qsql_stop: QsqlStop::No,
             qsql_comma_stop: false,
+            closing: Vec::new(),
         }
     }
 
@@ -376,10 +380,34 @@ impl Parser {
         at
     }
 
-    /// Consume `kind` or emit a parse error.
+    /// Parse a construct that `closer` ends, with `closer` expected: a
+    /// closer closes the innermost open construct that expects it.
+    pub fn enclose<T>(&mut self, closer: SyntaxKind, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.closing.push(closer);
+        let out = f(self);
+        self.closing.pop();
+        out
+    }
+
+    /// Is the current token a closer an open construct expects? A construct
+    /// stops there, so a missing `]` in `{f[a}` leaves the `}` to the lambda.
+    #[must_use]
+    pub fn at_closing(&self) -> bool {
+        self.current().is_some_and(|k| self.closing.contains(&k))
+    }
+
+    /// Consume `kind` or emit a parse error. The error consumes the token,
+    /// unless it is one an open construct expects ([`Self::at_closing`]) or
+    /// starts a new statement on a line of its own: `x:(1` then `g:1`.
     pub fn expect(&mut self, kind: SyntaxKind) {
-        if !self.eat(kind) {
-            self.error(format!("expected {kind:?}"));
+        if self.eat(kind) {
+            return;
+        }
+        let message = format!("expected {kind:?}");
+        if self.at_closing() || self.has_preceding_newline() {
+            self.error_since(message, self.token_index());
+        } else {
+            self.error(message);
         }
     }
 

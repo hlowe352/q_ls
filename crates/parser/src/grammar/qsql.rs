@@ -39,16 +39,16 @@ pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
     if kind == SyntaxKind::SelectExpr && p.at(SyntaxKind::LBracket) {
         let lm = p.start();
         p.bump(); // [
-        if !p.at(SyntaxKind::RBracket) && !p.at(SyntaxKind::Semi) {
+        p.enclose(SyntaxKind::RBracket, |p| {
             if at_order(p) {
                 parse_order(p);
             } else {
                 expr(p);
             }
-        }
-        if p.eat(SyntaxKind::Semi) && at_order(p) {
-            parse_order(p);
-        }
+            if p.eat(SyntaxKind::Semi) && at_order(p) {
+                parse_order(p);
+            }
+        });
         p.expect(SyntaxKind::RBracket);
         lm.complete(p, SyntaxKind::LimitClause);
     }

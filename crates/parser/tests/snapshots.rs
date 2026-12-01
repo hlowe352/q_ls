@@ -262,6 +262,40 @@ fn diagnostics() {
     }
 }
 
+/// Missing closers, with each error and the text it spans: the error sits
+/// on the token after the gap, which isn't consumed when an open construct
+/// expects it (`{f[a;b}`: the lambda keeps its `}`) or it starts a new
+/// statement (`x:(1` then `g:1`), so the next line stays top level.
+#[rustfmt::skip]
+const RECOVERY: &[(&str, &[(&str, &str)])] = &[
+    ("{f[a;b}\ng:1", &[("expected RBracket", "}")]),
+    ("{f[1;2+}\ng:1", &[("expected RBracket", "}")]),
+    ("{[a}\ng:1", &[("expected RBracket", "}")]),
+    ("{(a;b}\ng:1", &[("expected RParen", "}")]),
+    ("{(}\ng:1", &[("expected RParen", "}")]),
+    ("{select[}\ng:1", &[("expected RBracket", "}")]),
+    ("{([a:1;b:2}\ng:1", &[("expected RBracket", "}"), ("expected RParen", "}")]),
+    ("f:{[a;b\n  a}\ng:1", &[("expected RBracket", "a")]),
+    ("x:(1;2]\ng:1", &[("expected RParen", "]")]),          // a stray `]` is consumed
+    ("x:(1\ng:1", &[("expected RParen", "g")]),             // a new statement isn't
+    ("{f[a;b\ng:1", &[("expected RBracket", "g"), ("expected RBrace", "g")]),
+];
+
+#[test]
+fn recovery() {
+    for (src, want) in RECOVERY {
+        let p = parse(src);
+        let errors: Vec<_> = p
+            .errors
+            .iter()
+            .map(|e| (e.message.as_str(), &src[e.offset..e.offset + e.len]))
+            .collect();
+        assert_eq!(errors, *want, "{src:?}");
+        let last = p.syntax().children().last().map(|n| n.to_string());
+        assert_eq!(last.as_deref(), Some("g:1"), "{src:?}");
+    }
+}
+
 /// `(source, verb term the prefix-verb error spans)`.
 #[rustfmt::skip]
 const PREFIX_VERBS: &[(&str, &str)] = &[
