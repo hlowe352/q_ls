@@ -76,6 +76,19 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("", "set[(`aa);1]", &["aa"]),
     ("", "(`bb) set 1", &["bb"]),
     ("", "d:([(a):1;b:2])", &["d", "a"]),
+    // Functional amend of a named global, and of a namespace's entry.
+    ("a:1 2;.ns.a:1 2", "@[`a;0;:;5]", &["a"]),
+    ("a:1 2;.ns.a:1 2", "@[`a;0;neg]", &["a"]),
+    ("a:1 2;.ns.a:1 2", ".[`a;();neg]", &["a"]),
+    ("", ".[`g;();:;{x}]", &["g"]),
+    ("", "@[`.;`k;:;7]", &["k"]),
+    ("", "@[`.;`k`l;:;7 8]", &["k", "l"]),
+    (".ns.z:0", "@[`.ns;`n;:;1]", &[".ns.n"]),
+    (".x.z:0", "@[`.x;`n`m;:;1]", &[".x.n", ".x.m"]),
+    ("a:1 2;.ns.a:1 2", "@[`a;1]", &["a"]),           // indexes
+    ("a:1 2;.ns.a:1 2", "p:@[`a;;neg]", &["a"]),      // projects
+    ("", "@[`.; `k; :; 7]", &["k"]),
+    ("a:{x};.ns.a:{x}", "@[a;1;{0}]", &["a"]),        // traps
 ];
 
 /// Cases where our symbol table deliberately differs from q, with why.
@@ -103,6 +116,10 @@ const KNOWN: &[(&str, Ctx, &str)] = &[
     ("(set)[`u;1]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("set[(`aa);1]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("(`bb) set 1", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("@[`a;0;:;5]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("@[`a;0;neg]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    (".[`a;();neg]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    (".[`g;();:;{x}]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
