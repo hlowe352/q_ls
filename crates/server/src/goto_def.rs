@@ -81,6 +81,7 @@ pub mod tests {
         "f:{[([k:»a]v:b)] «a}",
         "»g:1;\nf:{[a:«g] a}",                              // the check reads globals
         "a:1;\nf:{[»a b] «a}",                              // an item slot amends the global
+        "f:{[».x.q:`j] 1};\n«.x.q",                         // a dotted slot with a check assigns it
         "([a;»b]):d;\n«b",                                   // a dictionary pattern names its entries
         "([k:»a]v:b):kt;\n«a",                               // ...a keyed table's, by value
         "([k:a]v:b):kt;\n«k",                               // ...not by key
