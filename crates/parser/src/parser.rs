@@ -149,9 +149,8 @@ fn lex(source: &str) -> Vec<LexedToken> {
             let span = lexer.span();
             // `-` right before a number or time is its sign unless it follows
             // a noun (`x-1`, `f[a]-1` subtract; `x -1`, `x*-1` are literals).
-            // q cannot negate dates or guids.
+            let text = &source[span.clone()];
             let sign = is_scalar_literal(kind)
-                && !matches!(kind, SyntaxKind::Date | SyntaxKind::Guid)
                 && tokens.last().is_some_and(|t| t.kind == SyntaxKind::Minus)
                 && !tokens
                     .iter()
@@ -161,10 +160,15 @@ fn lex(source: &str) -> Vec<LexedToken> {
             if sign {
                 tokens.pop();
             }
-            // q reads `-0N` as no literal, and `-0n` as the timespan `-0`.
-            let kind = match &source[span.clone()] {
+            // q reads `-0N` as no literal, and `-0n` as the timespan `-0`,
+            // which takes no type letter: `-0Nd`, `-0Ng` and `-0nh` are
+            // errors. It signs a date infinity (`-0Wd`) but no written date
+            // (`-2020.01.01`, one bad literal; `-2020.01m` is a month).
+            let kind = match text {
                 t if sign && t.starts_with("0N") => SyntaxKind::Error,
                 "0n" if sign => SyntaxKind::Timespan,
+                t if sign && t.starts_with("0n") => SyntaxKind::Error,
+                t if sign && kind == SyntaxKind::Date && t.contains('.') => SyntaxKind::Error,
                 _ => kind,
             };
             tokens.push(LexedToken::new(

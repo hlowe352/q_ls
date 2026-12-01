@@ -3772,3 +3772,68 @@ select a::b from t
 select (a):b from t
 select a+:b from t
 select x:(y;z):b from t
+-0W
+-0Wh
+-0Wi
+-0Wj
+-0We
+-0Wf
+-0Wp
+-0Wm
+-0Wd
+-0Wz
+-0Wn
+-0Wu
+-0Wv
+-0Wt
+-0Wg
+-0N
+-0Nh
+-0Ni
+-0Nj
+-0Ne
+-0Nf
+-0Np
+-0Nm
+-0Nd
+-0Nz
+-0Nn
+-0Nu
+-0Nv
+-0Nt
+-0Ng
+-0w
+-0wh
+-0wi
+-0wj
+-0we
+-0wf
+-0wp
+-0wm
+-0wd
+-0wz
+-0wn
+-0wu
+-0wv
+-0wt
+-0wg
+-0n
+-0nh
+-0ni
+-0nj
+-0ne
+-0nf
+-0np
+-0nm
+-0nd
+-0nz
+-0nn
+-0nu
+-0nv
+-0nt
+-0ng
+-2020.01.01
+2020.01.01 -0Wd
+1 -0Wd
+-0Wd 1
+-0Wd 0Wd
