@@ -93,6 +93,15 @@ pub mod tests {
         "a:100;\nselect c:{select «a from x} each b from t", // a query inside has its columns
         "`a`b set 1 2;\n«a",                               // a vector names no table
         "`a`b upsert ([]c:1);\n«a",                        // ...for any verb
+        "@[`»f;0;:;1];\n«f",                               // functional amend defines
+        "@[`.;`»f;:;1];\n«f",                              // ...a namespace's entry
+        "\\d .ns\n@[`.;`»f;:;1]\n\\d .\n«f",              // ...the root's, under `\d`
+        "@[`.ns;`a`»b;:;1 2];\n«.ns.b",
+        "@[`».ns;k;:;1];\n«.ns",                           // ...or the namespace, by a computed key
+        "@[`f;;:;1];\n«f",                                 // a projection amends nothing
+        "@[`f`g;0;neg];\n«f",                              // ...nor does a list of names
+        "(@)[`»f;0;neg];\n«f",
+        "@[(`»f);0;neg];\n«f",
         "set[`a`b;1 2];\n«a",                              // ...or call
         "»year:2026;\nyear+«year",                          // not reserved: q assigns it
         "f:{[»year] «year+1}",                              // ...so it can be a parameter

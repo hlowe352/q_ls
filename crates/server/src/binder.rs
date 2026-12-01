@@ -28,7 +28,7 @@
 use std::collections::{HashMap, HashSet};
 
 use q_parser::ast::{
-    self, Apply, Assign, Binary, Call, Dict, Lambda, Literal, Select, Table, Target, unparen,
+    self, Amend, Apply, Assign, Binary, Call, Dict, Lambda, Literal, Select, Table, Target, unparen,
 };
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 use smol_str::SmolStr;
@@ -290,12 +290,13 @@ impl Builder {
                     }
                 }
                 SyntaxKind::LiteralExpr => {
-                    if let Some((token, role, set)) = named_symbol(&node) {
-                        if let Some(value) = set {
+                    if let Some(named) = named_symbol(&node) {
+                        if let Some(value) = named.value {
                             self.values
-                                .insert(token.text_range().start().into(), Value::of(&value));
+                                .insert(named.token.text_range().start().into(), Value::of(&value));
                         }
-                        self.push(token, true, role, lambda, &ns);
+                        let ns = named.ns.unwrap_or_else(|| ns.clone());
+                        self.push(named.token, true, named.role, lambda, &ns);
                     }
                 }
                 _ => {}
@@ -482,19 +483,39 @@ fn signals_on_dot(value: SyntaxNode) -> bool {
         })
 }
 
+/// A backtick symbol that names a global ([`named_symbol`]).
+struct NamedSymbol {
+    token: SyntaxToken,
+    role: Role,
+    /// The value it is given, when the whole of it is replaced.
+    value: Option<SyntaxNode>,
+    /// The namespace it is in, when the code says (`` @[`.ns;`a;…] ``).
+    ns: Option<SmolStr>,
+}
+
 /// A backtick symbol naming a global, with its role: the table of a qSQL
-/// `from` (a use), or the first argument of `set`, `upsert` or `insert`,
-/// which assign it (`` `t upsert x ``, `` set[`a;1] ``). For `set`, which
-/// replaces the value (`upsert` and `insert` add rows), also the value.
-fn named_symbol(lit: &SyntaxNode) -> Option<(SyntaxToken, Role, Option<SyntaxNode>)> {
+/// `from` (a use), the first argument of `set`, `upsert` or `insert`, which
+/// assign it (`` `t upsert x ``, `` set[`a;1] ``), or a global a
+/// [functional amend](amended) changes. For `set`, which replaces the value
+/// (`upsert` and `insert` add rows), and an amend that replaces it whole,
+/// also the value.
+fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
+    let symbol = Literal::cast(lit.clone())?;
+    let name = symbol.symbol().filter(|s| !s.is_empty())?;
+    let token = symbol.token()?;
+    if let Some(named) = amended(lit, &token, &name) {
+        return Some(named);
+    }
     // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q, and
     // an item of a vector is no operand or argument, so the match rejects it.
-    let symbol = Literal::cast(lit.clone())?;
-    let token = symbol
-        .token()
-        .filter(|_| symbol.symbol().is_some_and(|s| !s.is_empty()))?;
+    let named = |role, value| NamedSymbol {
+        token: token.clone(),
+        role,
+        value,
+        ns: None,
+    };
     let (verb, value) = match ast::outer(lit)? {
-        around if around.kind() == SyntaxKind::FromClause => return Some((token, Role::Use, None)),
+        around if around.kind() == SyntaxKind::FromClause => return Some(named(Role::Use, None)),
         // `` `t verb x ``, `` (`t) verb x ``
         around if around.kind() == SyntaxKind::BinExpr => {
             let bin = Binary::cast(around)
@@ -517,7 +538,54 @@ fn named_symbol(lit: &SyntaxNode) -> Option<(SyntaxToken, Role, Option<SyntaxNod
     };
     let set = verb.text() == "set";
     (set || matches!(verb.text(), "upsert" | "insert"))
-        .then(|| (token, Role::Amend, value.filter(|_| set)))
+        .then(|| named(Role::Amend, value.filter(|_| set)))
+}
+
+/// A global that a functional [`Amend`] changes, named by the symbol
+/// `token` (`name`) of `lit`: the amend's target (`` @[`a;0;neg] ``), or,
+/// where that is a [namespace](amended_namespace), each symbol of the
+/// index, which names an entry of it (`` @[`.;`f;:;v] `` is root `f`,
+/// `` @[`.ns;`a`b;…] `` is `.ns.a` and `.ns.b`). A namespace indexed by
+/// anything else is itself the global changed (`` @[`.ns;k;:;v] ``): its
+/// entry can't be named. The value is known where the amend assigns the
+/// whole of it: `` .[`f;();:;v] ``, `` @[`.;`f;:;v] ``. Even an amend that
+/// selects no item changes the global, defining it as `()` if it is
+/// undefined (`` @[`p;();:;1] ``). `` `. `` and `` `.. `` name no global.
+fn amended(lit: &SyntaxNode, token: &SyntaxToken, name: &str) -> Option<NamedSymbol> {
+    // A symbol vector's item is an entry name; anything else is the
+    // argument itself.
+    let vector = ast::vector_of(lit);
+    let (amend, i) = Amend::of_arg(vector.as_ref().unwrap_or(lit))?;
+    let value = amend.value().filter(|_| amend.assigns()).cloned();
+    let (value, ns) = match (i, amended_namespace(&amend)) {
+        (0, None) if vector.is_none() && !matches!(name, "." | "..") => {
+            (value.filter(|_| amend.selects_all()), None)
+        }
+        (1, Some(ns)) => (value.filter(|_| vector.is_none()), Some(ns)),
+        _ => return None,
+    };
+    Some(NamedSymbol {
+        token: token.clone(),
+        role: Role::Amend,
+        value,
+        ns,
+    })
+}
+
+/// The namespace whose entries `amend`'s index names: its target `` `. ``
+/// (the root) or a name starting with `.`, which `@` indexes by symbols
+/// (`` @[`.ns;`a`b;…] ``). q rejects `` `.. `` there, and `.` with a symbol
+/// index (`` .[`.ns;`a;…] ``).
+fn amended_namespace(amend: &Amend) -> Option<SmolStr> {
+    if amend.is_deep() || ast::symbols(amend.index()).is_none() {
+        return None;
+    }
+    let target = Literal::cast(amend.target().clone())?.symbol()?;
+    match target.as_str() {
+        "." => Some(SmolStr::default()),
+        ns if ns.starts_with('.') && ns != ".." => Some(SmolStr::new(ns)),
+        _ => None,
+    }
 }
 
 /// The namespace `node` switches to: `\d .ns` / `\d .`, or

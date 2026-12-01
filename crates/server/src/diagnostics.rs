@@ -278,6 +278,9 @@ mod tests {
         ("t:([]a:1 2); t.a", &[]),
         ("d:([a:1]); d:([]a:1 2); d.a", &[]),               // not only a dictionary
         ("d:get`:f; d.a", &[]),                             // value unknown
+        ("d:([a:1]); @[`.;`d;:;([]a:1 2)]; d.a", &[]),      // functional amend replaces it
+        ("d:([a:1]); @[`d;`a;:;1 2]; d.a", &[]),            // ...or changes it
+        ("d:([a:1]); @[`.;`d;:;([b:1])]; d.a", &["d.a"]),   // ...with another dictionary
         ("d.x:1; d.x", &[]),                                // namespace member
         ("([a:1;b:2])", &[]),                               // keys are not names
         ("d:([a:1 2;b:3 4]); d.a", &[]),                    // general list: q reads
@@ -344,6 +347,13 @@ mod tests {
     const RANK: &[(&str, &[&str])] = &[
         ("f:{x}; f[1;2]", &["[1;2]"]),
         ("f:{x+y}; f[1;2]", &[]),
+        ("f:{x}; @[`.;`f;:;{x+y}]; f[1;2]", &[]),           // functional amend replaces it
+        ("f:{x}; .[`f;();:;{x+y}]; f[1;2]", &[]),
+        ("f:{x}; @[`f;0;:;1]; f[1;2]", &[]),                // ...or changes it
+        ("f:{x}; .[`f;();:;{x}]; f[1;2]", &["[1;2]"]),     // ...with another of rank 1
+        ("f:{x}; @[`.; `f; :; {x}]; f[1;2]", &["[1;2]"]),
+        ("@[`.ns;`f;:;{x}]; .ns.f[1;2]", &["[1;2]"]),
+        ("f:{x}; @[f;1;{x}]; f[1;2]", &["[1;2]"]),          // a trap changes nothing
         ("f:{z}; f[1;2;3;4]", &["[1;2;3;4]"]),              // implicit: the highest of x, y, z
         ("f:{[a;b]a}; f[1;;3]", &["[1;;3]"]),                // an empty slot is an argument
         ("f:{x}; f[1;]", &["[1;]"]),

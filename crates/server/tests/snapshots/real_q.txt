@@ -2192,6 +2192,7 @@ gettimers Function 94:1-97:4 94:1-94:10
 28:31 u params@828
 28:108 u at@828
 28:121 u atb@828
+30:12 a .sort.params
 30:21 u params@828
 36:1 d .sort.sorttab
 36:11 p d@1771
@@ -2615,6 +2616,7 @@ execas Function 3:1-4:54 3:1-3:7
 66:70 u dict@2911
 69:1 d .finspace.newrdbup
 70:7 u .lg.o
+71:21 a .finspace.rdbready
 74:1 d .finspace.deletecluster
 74:17 p clustername@3514
 75:25 d fType@3514
@@ -3434,6 +3436,7 @@ fetch Function 5:1-5:120 5:1-5:6
 38:20 d i@1308
 38:22 u .html.w
 38:24 u x@1308
+38:38 a .u.w
 38:44 u x@1308
 38:46 u i@1308
 38:57 u y@1308
@@ -3607,6 +3610,7 @@ readpagereplaceHP Function 96:1-96:104 96:1-96:18
 34:13 u .kafka.lib
 39:2 d .kafka.publish
 39:11 u .kafka.lib
+44:32 a kupd
 44:39 u .kafka.kupd
 45:2 u .lg.o
 45:36 u .kafka.kupd
@@ -4365,6 +4369,7 @@ ren Function 24:1-34:108 24:1-24:4
 92:1 d .stpps.delhandle
 92:13 p t@2951
 92:15 p h@2951
+93:6 a .stpps.subrequestall
 93:27 u t@2951
 93:36 u h@2951
 97:1 d .stpps.delhandlef
@@ -4697,6 +4702,7 @@ checksubs Function 13:1-20:3 13:1-13:10
 69:11 u tabs@2560
 69:16 u realsubs@2560
 70:5 u .lg.o
+71:11 a upd
 71:17 u .sub.replayupd
 71:32 u origupd@2560
 71:40 u subtabs@2560
@@ -4709,6 +4715,7 @@ checksubs Function 13:1-20:3 13:1-13:10
 72:71 u .lg.e
 72:123 u x@3419
 72:133 u logfilelist@2560
+74:9 a upd
 74:15 u origupd@2560
 75:3 u .lg.o
 77:5 u realsubs@2560
@@ -5276,6 +5283,7 @@ repairover Function 41:1-62:3 41:1-41:11
 17:20 d i@441
 17:22 u .u.w
 17:24 u x@441
+17:38 a .u.w
 17:44 u x@441
 17:46 u i@441
 17:57 u y@441
@@ -13022,6 +13030,7 @@ reload Function 2:1-4:14 2:1-2:7
 229:42 u newval@9964
 229:93 u current@9964
 229:101 u paramkey@9964
+232:6 a checkconfig
 232:19 u checkid@9964
 232:35 u paramkey@9964
 232:47 u newval@9964
@@ -13031,6 +13040,7 @@ reload Function 2:1-4:14 2:1-2:7
 238:10 u checkid@10569
 238:39 u checkconfig
 241:19 u newconfig@10569
+242:6 a checkconfig
 242:19 u checkid@10569
 242:38 u newconfig@10569
 246:1 d updateconfigfammet
@@ -14667,6 +14677,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 198:20 p queryid@12138
 198:28 p servertype@12138
 198:39 p serverh@12138
+198:51 a .gw.results
 198:64 u queryid@12138
 198:78 u x@12195
 198:81 u y@12195
@@ -14686,11 +14697,13 @@ splaytables Function 158:1-183:3 158:1-158:12
 205:30 u .gw.servers
 206:5 u queryid@12364
 206:20 u .gw.results
+207:6 a .gw.results
 207:19 u queryid@12364
 207:29 u .gw.results
 207:41 u queryid@12364
 207:55 u serverid@12364
 207:69 u results@12364
+208:6 a .gw.results
 208:19 u queryid@12364
 208:29 u .gw.results
 208:41 u queryid@12364
@@ -17135,7 +17148,9 @@ init Function 78:1-87:3 78:1-78:5
 186:4 u .replay.firstmessage
 187:3 u .lg.o
 187:43 u .replay.firstmessage
+188:16 a upd
 188:22 u .replay.initialupd
+189:8 a upd
 189:14 u .replay.realupd
 190:2 d .replay.tablecounts
 190:22 d .replay.errorcounts
@@ -17286,6 +17301,7 @@ init Function 78:1-87:3 78:1-78:5
 265:5 u .replay.msgcount
 265:17 u .replay.firstmessage
 266:2 a .replay.msgcount
+268:8 a upd
 268:14 u .replay.realupd
 272:1 d .replay.mergemaxrows
 272:16 p tabname@17805
@@ -18160,6 +18176,8 @@ src Variable 82:1-82:51 82:1-82:4
 224:42 u .wdb.writedownmode
 224:59 u .wdb.partwritemodes
 225:7 u r@15142
+225:20 a .merge.partsizes
+225:43 a .wdb.tabsizes
 227:8 u .finspace.enabled
 227:26 u .finspace.notifyhdb
 227:47 u changeset@15142
@@ -19498,7 +19516,9 @@ upd Function 52:1-55:3 52:1-52:4
 64:21 u t@2621
 64:37 u t@2621
 64:56 u t@2621
+65:10 a .stplg.msgcount
 65:26 u t@2621
+66:10 a .stplg.rowcount
 66:26 u t@2621
 66:42 u t@2621
 67:7 u .stpps.pubclear
@@ -19517,7 +19537,9 @@ upd Function 52:1-55:3 52:1-52:4
 74:17 u t@2928
 74:32 u t@2928
 74:34 u x@2928
+76:6 a .stplg.tmpmsgcount
 76:25 u t@2928
+77:6 a .stplg.tmprowcount
 77:25 u t@2928
 77:41 u x@2928
 80:1 a .stplg.zts
@@ -19546,7 +19568,9 @@ upd Function 52:1-55:3 52:1-52:4
 94:35 u .stpps.tabcols
 94:50 u t@3525
 94:53 u x@3525
+95:6 a .stplg.msgcount
 95:22 u t@3525
+96:6 a .stplg.rowcount
 96:22 u t@3525
 96:32 u x@3525
 97:3 u .stpps.pub
@@ -19652,6 +19676,7 @@ upd Function 52:1-55:3 52:1-52:4
 170:39 u p@6334
 171:3 u .stplg.closelog
 171:17 u tabs@6334
+172:6 a .stplg.msgcount
 172:22 u tabs@6334
 173:5 p m@6452
 173:7 p d@6452
@@ -21566,6 +21591,7 @@ updates Variable 2:1-2:118 2:1-2:8
 13:20 d i@249
 13:22 u .u.w
 13:24 u x@249
+13:38 a .u.w
 13:44 u x@249
 13:46 u i@249
 13:57 u y@249
@@ -22899,6 +22925,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 190:2 a .proc.params
 193:24 u .proc.params
 193:40 a .proc.params
+199:7 a logmsg
 204:1 d .lg.format
 204:27 u .proc.params
 205:5 p loglevel@10774
@@ -23138,10 +23165,12 @@ stopproc Variable 21:1-21:45 21:1-21:9
 364:4 d .proc.reqset
 365:4 u .lg.o
 367:8 u .proc.reqset
+367:19 a .proc
 367:25 u .proc.req
 369:9 u .proc.req
 369:22 u .proc.req
 369:36 u .proc.params
+370:6 a .proc
 370:12 u .proc.req
 370:31 u .proc.params
 370:38 u .proc.req
@@ -23233,6 +23262,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 444:1 u .lg.o
 444:78 u .proc.req
 444:104 u .proc.file
+446:5 a .proc
 446:11 u y@20889
 446:15 u x@20889
 446:17 u y@20889
@@ -23843,6 +23873,7 @@ getcommand Function 615:1-615:77 615:1-615:11
 23:36 u x@1413
 23:43 u x@1413
 23:51 u tabmaxrowpairs@16
+25:12 a upd
 25:20 u .wdb.upd
 --
 startup Function 2:1-26:3 2:1-2:8
