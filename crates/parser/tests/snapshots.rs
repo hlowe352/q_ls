@@ -316,6 +316,7 @@ const BAD_VECTORS: &[(&str, &str)] = &[
     ("1j 2", "1j"), ("0Ni 1", "0Ni"), ("1e 2", "1e"), ("1.5 2f 3", "2f"),
     ("1 -1 -344.11f 5999", "-344.11f"), ("2020.01m 1", "2020.01m"), ("5p 2020.01.02", "5p"),
     ("0Ng 1", "0Ng"), ("-0Wd 1", "-0Wd"), ("-0Wd 0Wd", "-0Wd"), ("1 -0Wd", "1"),
+    ("1 2c 3", "2c"), ("1c 0N", "1c"), ("2c 1", "2c"),
     // The last item sets the type; an earlier item that doesn't fit it is the error.
     ("12:00 1", "12:00"), ("0D 1", "0D"), ("2000.01.01 1", "2000.01.01"), ("1 2020.01.02", "1"),
     ("1.5 12:00", "1.5"), ("1 2.5 12:00", "2.5"), ("0D10:23 2020.01.02", "0D10:23"),
@@ -374,7 +375,7 @@ const INVALID_LITERALS: &[&str] = &[
     "3b", "2032.12.511", "12:42:62346.123", "32D12:3", "0Wg", "1E5", "12:60",
     "0D12:30:", "2000.01.01D12:30:", "0D12:30:45.5:", "1.5:", "2000.01.01:", "1b:", "3:",
     "-0N", "-0Ni", "-0Nd", "-0Ng", "-0nh", "-0nj", "-0nf", "-0np", "-0nd", "-0nt",
-    "-2020.01.01",
+    "-2020.01.01", "1xc", "1cd", "0Wcd",
     r#""\a""#, r#""\400""#, r#""a\qb""#, "\"a\u{1}b\"",
 ];
 
@@ -395,6 +396,9 @@ const SHAPES: &[(&str, &[&str], &[&str])] = &[
     ("([]a:1 2)", &["TableExpr"], &["DictExpr", "TableKeys"]),
     // An item ending in `:` only starts a vector, so `1` is not a vector.
     ("1 12:", &["ApplyExpr"], &["VectorExpr"]),
+    // A sign is part of a char's word.
+    ("-1c", &["LiteralExpr"], &["ApplyExpr", "VerbExpr"]),
+    ("-0Nc", &["LiteralExpr"], &["ApplyExpr", "VerbExpr"]),
     // A verb-valued argument or right operand composes (checked against q).
     ("g f+", &["Composition", "InfixProjection"], &["ApplyExpr"]),
     ("x+y+", &["Composition", "InfixProjection"], &["BinExpr"]),
