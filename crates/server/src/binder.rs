@@ -458,7 +458,8 @@ fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
             let apply = Apply::cast(node.clone())?;
             let f = first_token(&apply.callee()?)?;
             let arg = Literal::cast(apply.arg()?)?.token()?;
-            if f.text() != "system" || arg.kind() != SyntaxKind::String {
+            if f.text() != "system" || !matches!(arg.kind(), SyntaxKind::String | SyntaxKind::Char)
+            {
                 return None;
             }
             let cmd = arg.text().strip_prefix('"')?.strip_suffix('"')?;

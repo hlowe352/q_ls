@@ -107,10 +107,10 @@ fn classify_token(tok: &SyntaxToken, bindings: &Bindings) -> Option<(u32, u32)> 
     match kind {
         LineComment | CommentBlock | Shebang => Some((TYPE_COMMENT, 0)),
 
-        String | Symbol | FileSymbol => Some((TYPE_STRING, 0)),
+        Char | String | Symbol | FileSymbol => Some((TYPE_STRING, 0)),
 
-        Integer | Float | Timestamp | Date | Month | Guid | Timespan | Datetime | Minute
-        | Second | Time | ByteList => Some((TYPE_NUMBER, 0)),
+        Boolean | BooleanList | Integer | Float | Timestamp | Date | Month | Guid | Timespan
+        | Datetime | Minute | Second | Time | Byte | ByteList => Some((TYPE_NUMBER, 0)),
 
         DslLine | SystemCmd | Exit => Some((TYPE_KEYWORD, 0)),
 

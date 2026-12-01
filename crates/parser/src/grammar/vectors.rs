@@ -248,7 +248,7 @@ fn fits(ty: Ty, item: Item) -> bool {
 pub fn joins_to_vector(node: &SyntaxNode) -> bool {
     let node = &unparen(node);
     if let Some(token) = Literal::cast(node.clone()).and_then(|l| l.token()) {
-        return is_vector_token(&token);
+        return atom_type(&token).is_none();
     }
     // A dictionary's values, or a list's items; an assignment in a list is
     // computed, so unknown.
@@ -274,47 +274,22 @@ pub fn joins_to_vector(node: &SyntaxNode) -> bool {
         .is_some_and(|ty| types.all(|t| t == Some(ty)))
 }
 
-/// Is `token` a literal q reads as a vector: `10b`, `0x0102` or `0x`,
-/// `"xy"` or `""`? (A symbol token is one symbol: `` `x`y `` is a
-/// `VectorExpr`.)
-fn is_vector_token(token: &SyntaxToken) -> bool {
-    use SyntaxKind as K;
-    let text = token.text();
-    match token.kind() {
-        K::Boolean => text.len() > 2,
-        K::ByteList => !(3..=4).contains(&text.len()),
-        K::String => !is_one_char(&text[1..text.len() - 1]),
-        _ => false,
-    }
-}
-
-/// The q type of a literal node's token, or `None` if it is a vector.
+/// The q type of a literal node's token, or `None` for a list token
+/// (`10b`, `0x0102`, `"ab"`).
 fn atom_type(token: &SyntaxToken) -> Option<Ty> {
     use SyntaxKind as K;
-    let text = token.text();
-    let atom = !is_vector_token(token);
     match token.kind() {
-        K::Boolean => atom.then_some(Ty::Bool),
-        K::ByteList => atom.then_some(Ty::Byte),
-        K::String => atom.then_some(Ty::Char),
+        K::BooleanList | K::ByteList | K::String => None,
+        K::Boolean => Some(Ty::Bool),
+        K::Byte => Some(Ty::Byte),
+        K::Char => Some(Ty::Char),
         K::Symbol | K::FileSymbol => Some(Ty::Symbol),
         // A literal node holds only literal tokens: the rest are scalars.
         kind => {
             debug_assert!(super::expressions::is_scalar_literal(kind), "{kind:?}");
-            let item = item(kind, text);
+            let item = item(kind, token.text());
             Some(item.letter.unwrap_or(item.ty))
         }
-    }
-}
-
-/// Is a string's body one character: one byte (`é` is two), or one
-/// escape (`\n`, `\012`)?
-fn is_one_char(body: &str) -> bool {
-    match body.as_bytes() {
-        [_] => true,
-        [b'\\', c] => b"ntr\\\"".contains(c),
-        [b'\\', d @ ..] => d.len() == 3 && d.iter().all(u8::is_ascii_digit),
-        _ => false,
     }
 }
 
@@ -409,6 +384,7 @@ mod tests {
         ("d:(1;0W)", true), ("d:(1b;0b)", true), ("d:(`;`y)", true), ("d:(\"\\n\";\"y\")", true),
         ("d:(\"\\012\";\"y\")", true), ("d:(0x1;0x02)", true), ("d:(12:30u;12:00)", true), ("d:(12:30:45t;12:00:00.000)", true),
         ("d:(`:a;`b)", true), ("d:0x123", true),
+        ("d:(\"\\t\";\"y\")", true), ("d:(\"\\/\";\"y\")", true), ("d:(0x0;0x01)", true), ("d:(\"ab\";\"y\")", false),
         ("d:([a:1;b:2])", true), ("d:([a:1])", true), ("d:([a:2020.01.02;b:2020.01.03])", true),
         ("d:([a:`x;b:`y])", true), ("d:([a:1;2])", true), ("d:((1);2)", true), ("d:([a:(1);b:2])", true), ("d:(1 2)", true), ("d:(a:1;b:2)", false), ("d:(x[0]:1;2)", false),
         ("d:(0N;0Nd)", false), ("d:(0n;0N)", false), ("d:0x1", false), ("d:(\"\u{e9}\";\"y\")", false),
