@@ -277,22 +277,33 @@ fn parse_symbols(p: &mut Parser) -> CompletedMarker {
 /// (`$[c;t;]`) are allowed.
 fn parse_bracketed(p: &mut Parser, kind: SyntaxKind) -> CompletedMarker {
     let m = p.start();
+    bracketed(p);
+    m.complete(p, kind)
+}
+
+/// The `[…;…]` of [`parse_bracketed`], returning how many slots it has
+/// (`[]` one, `[;]` two).
+fn bracketed(p: &mut Parser) -> usize {
     with_qsql_flags(p, QsqlStop::No, false, |p| {
         p.expect(LBracket);
-        p.enclose(RBracket, |p| {
+        let slots = p.enclose(RBracket, |p| {
+            let mut slots = 1;
             while !p.at_closing() && !p.at_end() {
                 if p.eat(Semi) {
+                    slots += 1;
                     continue;
                 }
                 stmt(p);
                 if !p.eat(Semi) {
                     break;
                 }
+                slots += 1;
             }
+            slots
         });
         p.expect(RBracket);
-    });
-    m.complete(p, kind)
+        slots
+    })
 }
 
 /// `(expr)`, `(a;b;c)`, `()`, a table `([keys] col:val; ...)`, or a
@@ -371,35 +382,15 @@ fn parse_lambda(p: &mut Parser) -> CompletedMarker {
 /// The most parameters a lambda takes (q signals `'params` beyond it).
 const MAX_PARAMS: usize = 8;
 
-/// `[a;b]`: a lambda's parameters, `;`-separated slots like an argument
-/// list's, so `[]` is one slot and `[;]` two. A slot is a name, a literal
-/// q reads as a pattern (tree-sitter-q allows literal "names"; a symbol
-/// vector is one, `` {[`a`b]1} ``), or empty (q names it by position), with
-/// an optional type annotation (`a:type`).
+/// `[a;b]`: a lambda's parameters, slots like an argument list's (`[]` is
+/// one, `[;]` two). Each is a pattern, as an assignment's target is in q
+/// 4.1: a name, a literal, a list, dictionary or table of patterns
+/// (`(a;b)`, `([a;b])`, `([]a;b)`), any of them with a type check
+/// (`` a:`j ``, `` (a;b):`J ``), or empty (q names it by position).
 fn parse_params(p: &mut Parser) {
     let m = p.start();
     let first = p.token_index();
-    p.bump(); // [
-    let mut slots = 1;
-    let slot_end = |p: &Parser| p.at(Semi) || p.at(RBracket) || p.at_end();
-    loop {
-        if matches!(p.current(), Some(Ident | Integer | Float | Symbol)) {
-            while joins_symbols(p) {
-                p.bump();
-            }
-            p.bump();
-        } else if !slot_end(p) {
-            p.expect(Ident);
-        }
-        if p.eat(Colon) && !slot_end(p) {
-            expr(p);
-        }
-        if !p.eat(Semi) {
-            break;
-        }
-        slots += 1;
-    }
-    p.expect(RBracket);
+    let slots = bracketed(p);
     if slots > MAX_PARAMS {
         p.error_since(
             format!("a lambda takes at most {MAX_PARAMS} parameters"),

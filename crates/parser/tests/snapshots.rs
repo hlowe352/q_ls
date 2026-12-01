@@ -275,7 +275,8 @@ const RECOVERY: &[(&str, &[(&str, &str)])] = &[
     ("{(}\ng:1", &[("expected RParen", "}")]),
     ("{select[}\ng:1", &[("expected RBracket", "}")]),
     ("{([a:1;b:2}\ng:1", &[("expected RBracket", "}"), ("expected RParen", "}")]),
-    ("f:{[a;b\n  a}\ng:1", &[("expected RBracket", "a")]),
+    ("f:{[a;b\n  a}\ng:1", &[("expected RBracket", "}")]),
+    ("f:{[a;b\n  a+b}\ng:1", &[("expected RBracket", "}")]),
     ("x:(1;2]\ng:1", &[("expected RParen", "]")]),          // a stray `]` is consumed
     ("x:(1\ng:1", &[("expected RParen", "g")]),             // a new statement isn't
     ("{f[a;b\ng:1", &[("expected RBracket", "g"), ("expected RBrace", "g")]),
@@ -660,6 +661,37 @@ const SNAPSHOTS: &[(&str, &str)] = &[
       LiteralExpr
         Float "3.0""#),
     // symbol_list: adjacent backtick symbols are one vector, an item each
+    // signature_pattern: a slot is a pattern expression; `:` checks a type
+    ("{[(a;b);c:`long] c}", r#"Root
+  ExprStmt
+    Lambda
+      LBrace "{"
+      ParamList
+        LBracket "["
+        ExprStmt
+          ListExpr
+            LParen "("
+            ExprStmt
+              IdentExpr
+                Ident "a"
+            Semi ";"
+            ExprStmt
+              IdentExpr
+                Ident "b"
+            RParen ")"
+        Semi ";"
+        ExprStmt
+          BinExpr
+            IdentExpr
+              Ident "c"
+            Colon ":"
+            LiteralExpr
+              Symbol "`long"
+        RBracket "]"
+      ExprStmt
+        IdentExpr
+          Ident "c"
+      RBrace "}""#),
     ("`a`b`c", r#"Root
   ExprStmt
     VectorExpr

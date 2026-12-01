@@ -278,7 +278,7 @@ impl Builder {
             let lambda = stack.last().copied();
             match node.kind() {
                 SyntaxKind::Lambda => {
-                    stack.push(self.lambda(&node, &ns));
+                    stack.push(self.lambda(&node));
                     work.push(Step::Leave);
                 }
                 SyntaxKind::BinExpr => self.assignment(&node, lambda),
@@ -306,8 +306,9 @@ impl Builder {
         self.resolve()
     }
 
-    /// Open a lambda scope, recording its parameters.
-    fn lambda(&mut self, node: &SyntaxNode, ns: &SmolStr) -> usize {
+    /// Open a lambda scope, recording its parameters' names, which the walk
+    /// then records as parameters.
+    fn lambda(&mut self, node: &SyntaxNode) -> usize {
         let idx = self.lambdas.len();
         let lambda = Lambda::cast(node.clone());
         let params = lambda.as_ref().and_then(Lambda::params);
@@ -316,9 +317,17 @@ impl Builder {
             slots: lambda.as_ref().and_then(Lambda::param_slots),
             ..Scope::default()
         };
-        for t in params.into_iter().flatten() {
-            scope.locals.insert(SmolStr::new(t.text()));
-            self.push(t, false, Role::Param, Some(idx), ns);
+        for (Target { name, item }, bare) in params.into_iter().flatten() {
+            // As `slot:argument` would, unless the slot is the name alone.
+            let role = if bare || !(item || name.text().contains('.')) {
+                scope.locals.insert(SmolStr::new(name.text()));
+                Role::Param
+            } else if item {
+                Role::Amend
+            } else {
+                Role::Declare
+            };
+            self.targets.insert(name.text_range().start().into(), role);
         }
         self.lambdas.push(scope);
         idx
@@ -327,7 +336,12 @@ impl Builder {
     /// Record the targets of an assignment `BinExpr`; plain `name:` in a
     /// lambda makes the name one of its locals.
     fn assignment(&mut self, bin: &SyntaxNode, lambda: Option<usize>) {
-        let Some(assign) = Assign::cast(bin.clone()).filter(|a| !a.is_entry()) else {
+        // In a signature `:` applies a check to the argument (a type, or any
+        // function): `{[f:{x}] f}` binds `f` to `{x}[argument]`, an unknown
+        // value, not to the lambda.
+        let Some(assign) =
+            Assign::cast(bin.clone()).filter(|a| !a.is_entry() && !ast::in_signature(bin))
+        else {
             return;
         };
         let op = assign.op();
