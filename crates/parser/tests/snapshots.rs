@@ -194,6 +194,7 @@ fn diagnostics() {
         .chain(BUILTIN_ASSIGNS)
         .chain(NESTED_QUERIES)
         .chain(COLON_OPERANDS)
+        .chain(COLUMN_TARGETS)
         .chain(TOO_MANY_PARAMS)
     {
         let p = parse(src);
@@ -338,6 +339,19 @@ const TOO_MANY_PARAMS: &[(&str, &str)] = &[
     ("{[a;b;c;d;e;f;g;h;i]1}", "[a;b;c;d;e;f;g;h;i]"),
     ("{[a;b;c;d;e;f;g;h;]1}", "[a;b;c;d;e;f;g;h;]"),
     ("f:{[;;;;;;;;] x}", "[;;;;;;;;]"),
+];
+
+/// qSQL columns and groups that name anything but a single column (q 4.1
+/// signals `'parse`), with the target the error spans.
+#[rustfmt::skip]
+const COLUMN_TARGETS: &[(&str, &str)] = &[
+    ("select a[0]:b by a from t", "a[0]"), ("select (a;c):b by a from t", "(a;c)"),
+    ("select by a[0]:b from t", "a[0]"), ("select by (a;c):b from t", "(a;c)"),
+    ("exec a[0]:b from t", "a[0]"), ("exec (a;c):b from t", "(a;c)"),
+    ("update a[0]:b from t", "a[0]"), ("update (a;c):b from t", "(a;c)"),
+    ("select (a:`j):b from t", "a:`j"), ("select (a b):c from t", "a b"),
+    ("select (`a):b from t", "`a"), ("select \"a\":b from t", "\"a\""),
+    ("select ([a;b]):c from t", "([a;b])"), ("select a::b from t", "a"),
 ];
 
 /// A verb's right operand can't be a `:` return (q 4.1 signals `':`).
