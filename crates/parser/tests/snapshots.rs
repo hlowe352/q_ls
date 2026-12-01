@@ -397,6 +397,9 @@ const SHAPES: &[(&str, &[&str], &[&str])] = &[
     ("([]a:1 2)", &["TableExpr"], &["DictExpr", "TableKeys"]),
     // An item ending in `:` only starts a vector, so `1` is not a vector.
     ("1 12:", &["ApplyExpr"], &["VectorExpr"]),
+    // Before `from`, `where` is the function: no where clause.
+    ("select a where b from t", &["FromClause"], &["WhereClause"]),
+    ("select a by b where c from t", &["ByClause", "FromClause"], &["WhereClause"]),
     // `1e` then `+`: a projection of the real `1e`.
     ("1e+", &["InfixProjection"], &["Error"]),
     // A sign is part of a char's word.

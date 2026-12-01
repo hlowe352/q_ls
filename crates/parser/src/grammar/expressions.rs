@@ -418,8 +418,11 @@ fn at_infix_word(p: &Parser) -> bool {
 fn at_boundary(p: &Parser) -> bool {
     matches!(p.current(), None | Some(Semi | RBrace | RBracket | RParen))
         || p.has_preceding_newline()
-        || (p.qsql_stop != QsqlStop::No
-            && matches!(p.current_text(), Some("from" | "by" | "where")))
+        || match p.qsql_stop {
+            QsqlStop::No => false,
+            QsqlStop::Keywords => matches!(p.current_text(), Some("from" | "by" | "where")),
+            QsqlStop::Columns => matches!(p.current_text(), Some("from" | "by")),
+        }
         || (p.qsql_comma_stop && at_separator(p))
 }
 

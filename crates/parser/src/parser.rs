@@ -217,8 +217,10 @@ pub(crate) enum QsqlStop {
     No,
     /// Before `from`, `by` and `where`: a from clause.
     Keywords,
-    /// As [`Self::Keywords`], in a column list, where a query needs
-    /// parentheses: q ends the list at the query's own `from`.
+    /// Before `from` and `by`: a column or `by` list, where a query needs
+    /// parentheses (q ends the list at the query's own `from`), and
+    /// `where` is still the function (`select a where b from t` selects
+    /// `a where b`).
     Columns,
 }
 
