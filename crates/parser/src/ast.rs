@@ -18,6 +18,22 @@ pub fn unparen(node: &SyntaxNode) -> SyntaxNode {
     n
 }
 
+/// What `node` evaluates to as far as the tree says: through parentheses
+/// and assignments that give a whole new value, whose value is the value
+/// assigned (`{x}` of `g:{x}` and of `(g:({x}))`, so `f:g:{x}` assigns `f`
+/// the lambda). `g+:{x}` computes, so it is itself.
+#[must_use]
+pub fn value_of(node: &SyntaxNode) -> SyntaxNode {
+    let mut node = unparen(node);
+    while let Some(value) = Assign::cast(node.clone())
+        .filter(|a| a.replaces() && !a.is_entry())
+        .and_then(|a| a.value())
+    {
+        node = unparen(&value);
+    }
+    node
+}
+
 /// The node around `node` outside any `ExprStmt` and parenthesis wrappers,
 /// the inverse of [`unparen`]: the argument list for `b` of `f[a;(b)]`.
 #[must_use]
@@ -288,16 +304,32 @@ impl Apply {
 }
 
 impl Lambda {
+    fn param_list(&self) -> Option<SyntaxNode> {
+        self.0.children().find(|c| c.kind() == K::ParamList)
+    }
+
     /// The names of its signature, or `None` without one (`{x+y}`).
     #[must_use]
     pub fn params(&self) -> Option<Vec<SyntaxToken>> {
-        let list = self.0.children().find(|c| c.kind() == K::ParamList)?;
         Some(
-            list.children_with_tokens()
+            self.param_list()?
+                .children_with_tokens()
                 .filter_map(SyntaxElement::into_token)
                 .filter(|t| t.kind() == K::Ident)
                 .collect(),
         )
+    }
+
+    /// How many slots its signature has, the arguments it takes (`[a;b]`
+    /// 2, `[]` 1, `[;]` 2), or `None` without one (`{x+y}`).
+    #[must_use]
+    pub fn param_slots(&self) -> Option<usize> {
+        let semis = self
+            .param_list()?
+            .children_with_tokens()
+            .filter(|e| e.kind() == K::Semi)
+            .count();
+        Some(semis + 1)
     }
 }
 
@@ -522,6 +554,30 @@ mod tests {
         assert_eq!(names("{[a;b] a}"), Some(vec!["a".into(), "b".into()]));
         assert_eq!(names("{[] 1}"), Some(vec![]));
         assert_eq!(names("{x}"), None);
+        let value = |src| {
+            let node = first(src, |n| (n.kind() == K::ExprStmt).then_some(n));
+            value_of(&node).text().to_string()
+        };
+        assert_eq!(
+            [
+                value("f:g:{x}"),
+                value("f:(g:({x}))"),
+                value("f:g+:1"),
+                value("(1)")
+            ],
+            ["{x}", "{x}", "g+:1", "1"]
+        );
+        let slots = |src| first(src, Lambda::cast).param_slots();
+        assert_eq!(
+            [
+                slots("{[a;b] a}"),
+                slots("{[] 1}"),
+                slots("{[;] 1}"),
+                slots("{[a:(1;2)] a}"),
+                slots("{x}")
+            ],
+            [Some(2), Some(1), Some(2), Some(1), None]
+        );
         let int = |src| first(src, Literal::cast).integer();
         assert_eq!(
             (int("-2"), int("1j"), int("1.5"), int("`a")),

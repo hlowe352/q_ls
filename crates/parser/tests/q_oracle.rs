@@ -12,6 +12,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use q_parser::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken};
+use q_test_support::qstr;
 
 /// q helpers. `G` turns a glyph or name into what `parse` puts in its tree
 /// (verbs and keywords as values, other names as symbols); `N` renders a
@@ -24,22 +25,6 @@ T:{[i;s;o] p:P s; $[`QERR~p; -1"QONLY\t",string i; not(N p)~N v:@[value;o;{`OERR
 E:{[i;s] if[not`QERR~P s; -1"OURSONLY\t",string i]};
 A:{[i;s] if[`QERR~P s; -1"QONLY\t",string i]};
 "#;
-
-/// A q string literal.
-fn qstr(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' | '\\' => out.extend(['\\', c]),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
 
 /// q code building the value `parse` gives for the glyph or name `s`.
 fn g(s: &str) -> String {

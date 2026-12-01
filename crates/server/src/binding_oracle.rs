@@ -3,6 +3,7 @@
 //! a lambda defined in `.ns` (called there and from the root), and
 //! `system "d .ns"`. The globals q creates or changes must be exactly the
 //! names the binder records a global definition for inside the case.
+//! And every lambda in the fixtures has the rank q gives it.
 
 use std::path::Path;
 
@@ -212,5 +213,63 @@ fn bindings_match_q() {
         "{}\n\nnow matching q, remove from KNOWN:\n{}",
         failures.join("\n"),
         matched_known.join("\n")
+    );
+}
+
+/// Every lambda in the `real_q` and `corpus` fixtures that parses cleanly
+/// has the rank ([`crate::binder::Bindings::rank`]) q gives it: the count
+/// of its parameters, `count (value f) 1`.
+#[test]
+fn ranks_match_q() {
+    use std::fmt::Write as _;
+    let Some(q) = q_test_support::q_bin() else {
+        eprintln!("skipping: no q binary (set Q_BIN)");
+        return;
+    };
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../parser/tests/data");
+    let mut lambdas = std::collections::BTreeMap::new();
+    for dir in ["real_q", "corpus"] {
+        for entry in std::fs::read_dir(data.join(dir)).unwrap() {
+            let doc = Document::new(std::fs::read_to_string(entry.unwrap().path()).unwrap(), 0);
+            let errors: Vec<usize> = doc.parse().errors.iter().map(|e| e.offset).collect();
+            for node in doc.parse().syntax().descendants() {
+                let Some(first) = q_parser::first_token(&node)
+                    .filter(|_| node.kind() == q_parser::SyntaxKind::Lambda)
+                else {
+                    continue;
+                };
+                let start: usize = first.text_range().start().into();
+                let end: usize = node.text_range().end().into();
+                if errors.iter().any(|&e| (start..end).contains(&e)) {
+                    continue;
+                }
+                let rank = doc.bindings().rank(node.text_range().start().into());
+                lambdas.insert(doc.text()[start..end].to_string(), rank);
+            }
+        }
+    }
+    let lambdas: Vec<_> = lambdas.into_iter().collect();
+    let mut script = String::new();
+    for (i, (text, rank)) in lambdas.iter().enumerate() {
+        let rank = rank.map_or(-1, |r| i64::try_from(r).unwrap());
+        writeln!(
+            script,
+            "if[not {rank}~@[{{count (value value x) 1}};{};-2]; -1 \"{i}\"];",
+            q_test_support::qstr(text)
+        )
+        .unwrap();
+    }
+    let stdout = q_test_support::run_q(&q, &script).unwrap_or_else(|e| panic!("q failed:\n{e}"));
+    let wrong: Vec<_> = stdout
+        .lines()
+        .filter_map(|l| lambdas.get(l.parse::<usize>().ok()?))
+        .map(|(text, rank)| format!("{text} (rank {rank:?})"))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "{} of {} lambdas have a rank q disagrees with:\n{}",
+        wrong.len(),
+        lambdas.len(),
+        wrong.join("\n")
     );
 }
