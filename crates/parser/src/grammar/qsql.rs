@@ -133,10 +133,8 @@ pub(crate) fn column_targets(stmt: &SyntaxNode, errors: &mut Vec<ParseError>) ->
         .chain(by.flat_map(|b| b.children().collect::<Vec<_>>()))
         .filter(|c| c.kind() == K::ColumnList);
     for item in lists.flat_map(|l| l.children().collect::<Vec<_>>()) {
-        let Some(assign) = Assign::cast(item).filter(|a| a.op() != K::CompoundAssign) else {
-            continue;
-        };
-        let Some(target) = assign.target() else {
+        let named = Assign::cast(item).filter(|a| a.op() != K::CompoundAssign);
+        let Some((target, assign)) = named.and_then(|a| Some((a.target()?, a))) else {
             continue;
         };
         let message = if assign.op() == K::ColonColon {
