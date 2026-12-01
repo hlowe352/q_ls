@@ -3,6 +3,9 @@
 //! `` `t upsert x ``) — with its role and the symbol it means. q's rules,
 //! each checked against a real q in `binding_oracle`:
 //!
+//! - A lambda's **rank**, the arguments it takes, is its signature's slot
+//!   count (`[]` is one), else the highest of `x`, `y`, `z` among its own
+//!   locals ([`Bindings::rank`]).
 //! - A name is **local** to a lambda iff it is a parameter, an implicit
 //!   `x`/`y`/`z` (no `[...]` list), or the target of a plain `name:` anywhere
 //!   in that lambda's body: q fixes locals when a lambda compiles, and a
@@ -114,8 +117,29 @@ pub struct Bindings {
     names: Vec<Name>,
     /// Definition offsets of each symbol, sorted.
     defs: HashMap<Symbol, Vec<u32>>,
-    /// Definitions whose value dot notation certainly signals on.
-    dot_signals: HashSet<u32>,
+    /// What each definition that gives a whole new value assigns.
+    values: HashMap<u32, Value>,
+    /// The rank of each lambda, by its start offset.
+    ranks: HashMap<u32, usize>,
+}
+
+/// What the tree says about a value a definition assigns.
+#[derive(Clone, Copy, Debug, Default)]
+struct Value {
+    /// Dot notation certainly signals on it ([`signals_on_dot`]).
+    signals_on_dot: bool,
+    /// It is a lambda, starting here.
+    lambda: Option<u32>,
+}
+
+impl Value {
+    fn of(value: &SyntaxNode) -> Self {
+        let value = ast::value_of(value);
+        Self {
+            signals_on_dot: signals_on_dot(value.clone()),
+            lambda: (value.kind() == SyntaxKind::Lambda).then(|| value.text_range().start().into()),
+        }
+    }
 }
 
 impl Bindings {
@@ -157,7 +181,20 @@ impl Bindings {
     /// Does the definition at `offset` assign a value q's dot notation
     /// signals on ([`signals_on_dot`]: `d:([a:1])`, `` `d set 1!t ``)?
     pub fn dot_signals(&self, offset: u32) -> bool {
-        self.dot_signals.contains(&offset)
+        self.values.get(&offset).is_some_and(|v| v.signals_on_dot)
+    }
+
+    /// The rank of the lambda starting at `lambda`: its signature's slot
+    /// count, else the highest implicit parameter it uses (`{z}` takes 3,
+    /// `{1}` and `{{y}x}` take 1).
+    pub fn rank(&self, lambda: u32) -> Option<usize> {
+        self.ranks.get(&lambda).copied()
+    }
+
+    /// The rank of the lambda the definition at `offset` assigns
+    /// (`f:{x+y}`, `` `f set {x} ``), if it assigns one.
+    pub fn def_rank(&self, offset: u32) -> Option<usize> {
+        self.rank(self.values.get(&offset)?.lambda?)
     }
 
     /// Globals defined in this document, with their definition offsets.
@@ -173,13 +210,23 @@ impl Bindings {
 #[derive(Default)]
 struct Scope {
     start: u32,
-    implicit: bool,
+    /// Its signature's slot count, `None` without one.
+    slots: Option<usize>,
     locals: HashSet<SmolStr>,
 }
 
 impl Scope {
+    /// An implicit parameter's position: `x` 1, `y` 2, `z` 3.
+    fn implicit(&self, name: &str) -> Option<usize> {
+        self.slots
+            .is_none()
+            .then(|| ["x", "y", "z"].iter().position(|&p| p == name))
+            .flatten()
+            .map(|i| i + 1)
+    }
+
     fn has_local(&self, name: &str) -> bool {
-        self.locals.contains(name) || (self.implicit && matches!(name, "x" | "y" | "z"))
+        self.locals.contains(name) || self.implicit(name).is_some()
     }
 }
 
@@ -202,8 +249,9 @@ struct Builder {
     targets: HashMap<u32, Role>,
     /// Offsets of top-level `name::` targets, which are root globals.
     root: HashSet<u32>,
-    /// Offsets of assignment targets whose value dot notation signals on.
-    dot_signals: HashSet<u32>,
+    /// What each assignment target that gets a whole new value is given,
+    /// by token offset.
+    values: HashMap<u32, Value>,
 }
 
 impl Builder {
@@ -243,8 +291,9 @@ impl Builder {
                 }
                 SyntaxKind::LiteralExpr => {
                     if let Some((token, role, set)) = named_symbol(&node) {
-                        if set.is_some_and(|v| signals_on_dot(&v)) {
-                            self.dot_signals.insert(token.text_range().start().into());
+                        if let Some(value) = set {
+                            self.values
+                                .insert(token.text_range().start().into(), Value::of(&value));
                         }
                         self.push(token, true, role, lambda, &ns);
                     }
@@ -260,10 +309,11 @@ impl Builder {
     /// Open a lambda scope, recording its parameters.
     fn lambda(&mut self, node: &SyntaxNode, ns: &SmolStr) -> usize {
         let idx = self.lambdas.len();
-        let params = Lambda::cast(node.clone()).and_then(|l| l.params());
+        let lambda = Lambda::cast(node.clone());
+        let params = lambda.as_ref().and_then(Lambda::params);
         let mut scope = Scope {
             start: node.text_range().start().into(),
-            implicit: params.is_none(),
+            slots: lambda.as_ref().and_then(Lambda::param_slots),
             ..Scope::default()
         };
         for t in params.into_iter().flatten() {
@@ -283,7 +333,10 @@ impl Builder {
         let op = assign.op();
         // A top-level `name::` declares a root global whatever `\d` says.
         let root = op == SyntaxKind::ColonColon && lambda.is_none();
-        let dot_signals = assign.replaces() && assign.value().is_some_and(|v| signals_on_dot(&v));
+        let value = assign
+            .value()
+            .filter(|_| assign.replaces())
+            .map(|v| Value::of(&v));
         for Target { name: t, item } in assign.targets() {
             // Declaring decides scope (`a:` and `(a;b):` make locals in a
             // lambda; `a[i]:` changes an item of an existing `a`), a
@@ -297,8 +350,8 @@ impl Builder {
             if root {
                 self.root.insert(off);
             }
-            if dot_signals {
-                self.dot_signals.insert(off);
+            if let Some(value) = value {
+                self.values.insert(off, value);
             }
             self.targets.insert(off, role);
         }
@@ -324,6 +377,9 @@ impl Builder {
     /// Resolve every pending name now that all lambdas' locals are known.
     fn resolve(self) -> Bindings {
         let mut out = Bindings::default();
+        for scope in &self.lambdas {
+            out.ranks.insert(scope.start, scope.slots.unwrap_or(1));
+        }
         for p in self.pending {
             let skip = u32::from(p.symbol);
             let text = &p.token.text()[skip as usize..];
@@ -333,6 +389,12 @@ impl Builder {
                 p.role == Role::Param
                     || (!p.symbol && !text.contains('.') && self.lambdas[l].has_local(text))
             });
+            if let Some(l) = local
+                && let Some(n) = self.lambdas[l].implicit(text)
+            {
+                let rank = out.ranks.entry(self.lambdas[l].start).or_default();
+                *rank = (*rank).max(n);
+            }
             let symbol = match local {
                 Some(l) => Symbol::Local {
                     lambda: self.lambdas[l].start,
@@ -341,8 +403,8 @@ impl Builder {
                 None if self.root.contains(&start) => Symbol::Global(SmolStr::new(text)),
                 None => Symbol::Global(qualify(text, &p.ns)),
             };
-            if p.role != Role::Use && self.dot_signals.contains(&start) {
-                out.dot_signals.insert(range.start().into());
+            if let Some(&value) = self.values.get(&start).filter(|_| p.role != Role::Use) {
+                out.values.insert(range.start().into(), value);
             }
             if p.role != Role::Use {
                 out.defs
@@ -386,9 +448,9 @@ fn is_name(node: &SyntaxNode, token: &SyntaxToken) -> bool {
 /// a keyed table (`([k:1] v:2)`, `select … by …`, `1!t`) and on a
 /// dictionary of atoms of one type, which q joins into a simple vector
 /// (`([a:1;b:2])`, `` `a`b!1 2 ``; see [`q_parser::joins_to_vector`]).
-/// Anything computed is unknown, so it doesn't.
-fn signals_on_dot(value: &SyntaxNode) -> bool {
-    let value = unparen(value);
+/// Anything computed is unknown, so it doesn't. `value` is evaluated
+/// ([`ast::value_of`]).
+fn signals_on_dot(value: SyntaxNode) -> bool {
     if let Some(table) = Table::cast(value.clone()) {
         return table.is_keyed();
     }

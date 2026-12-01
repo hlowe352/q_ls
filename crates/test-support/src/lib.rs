@@ -6,6 +6,23 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// `s` as a q string literal: `a"b` gives `"a\"b"`.
+#[must_use]
+pub fn qstr(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// The q binary: `$Q_BIN`, else `~/.kx/bin/q`, if it exists.
 #[must_use]
 pub fn q_bin() -> Option<PathBuf> {

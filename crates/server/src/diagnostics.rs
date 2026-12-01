@@ -4,6 +4,7 @@ use crate::document::Document;
 use crate::syntax::tokens;
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::SyntaxKind;
+use q_parser::ast::Call;
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
 
@@ -25,6 +26,7 @@ pub fn compute_diagnostics(
         .chain(unindented_close_warnings(doc))
         .chain(unresolved_reference_warnings(doc, workspace, config))
         .chain(dictionary_dot_warnings(doc, workspace))
+        .chain(rank_warnings(doc, workspace))
         .collect()
 }
 
@@ -152,6 +154,66 @@ fn dictionary_dot_warnings<'a>(
     })
 }
 
+/// Warn on a call with more arguments than its function takes, as q
+/// signals `'rank`: `{x}[1;2]`, or `f[1;2;3]` where every definition of `f`
+/// (in the workspace, for a global) assigns a lambda of lower rank
+/// (`f:{x+y}`). Argument slots count as q counts them (`f[]` is one,
+/// `f[1;]` two); a function from anything but a lambda is unknown. Only
+/// definitions the binder sees count: one by functional amend
+/// (`` @[`.;`f;:;g] ``) or `value "f:…"` goes unseen.
+fn rank_warnings<'a>(
+    doc: &'a Document,
+    workspace: &'a WorkspaceIndex,
+) -> impl Iterator<Item = Diagnostic> + 'a {
+    let bindings = doc.bindings();
+    let root = doc.parse().syntax();
+    root.descendants()
+        .filter_map(Call::cast)
+        .filter_map(move |call| {
+            let callee = call.callee()?;
+            let rank = if callee.kind() == SyntaxKind::Lambda {
+                bindings.rank(callee.text_range().start().into())?
+            } else {
+                let token = q_parser::first_token(&callee)
+                    .filter(|_| callee.kind() == SyntaxKind::IdentExpr)?;
+                let name = bindings
+                    .name_at(token.text_range().start().into())
+                    .filter(|n| n.range == token.text_range() && !n.is_def())?;
+                // `d.f` reading into a defined `d` calls a member, not `d`.
+                let symbol = Some(workspace.target(doc, name).0).filter(|s| *s == name.symbol)?;
+                let here = bindings
+                    .defs(&symbol)
+                    .iter()
+                    .map(|&off| bindings.def_rank(off));
+                let elsewhere = match &symbol {
+                    Symbol::Global(q) => workspace.resolve_global(q).map_or(&[][..], Vec::as_slice),
+                    Symbol::Local { .. } => &[],
+                };
+                let elsewhere = elsewhere
+                    .iter()
+                    .map(|(uri, off)| workspace.get(uri)?.bindings().def_rank(*off));
+                // Every definition must assign a lambda; the highest rank counts.
+                let ranks: Option<Vec<usize>> = here.chain(elsewhere).collect();
+                ranks?.into_iter().max()?
+            };
+            let args = call.args().len();
+            let list = call
+                .syntax()
+                .children()
+                .find(|c| c.kind() == SyntaxKind::ArgList)?;
+            (args > rank).then(|| {
+                let s = if rank == 1 { "" } else { "s" };
+                diagnostic(
+                    doc,
+                    list.text_range().start().into(),
+                    list.text_range().len().into(),
+                    DiagnosticSeverity::WARNING,
+                    format!("takes {rank} argument{s}, given {args}: q signals 'rank"),
+                )
+            })
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,6 +303,8 @@ mod tests {
         ("t,:([a:5;b:6]); t.a", &[]),
         ("n[`k]:([a:5;b:6]); n.x", &[]),
         ("f:{d::([a:1])}; d.a", &["d.a"]),                  // `::` replaces the global
+        ("d:e:([a:1;b:2]); d.a", &["d.a"]),                 // a chained assignment passes its value on
+        ("d:(e:([a:1;b:2])); d.a", &["d.a"]),
     ];
 
     /// The text of each dot-notation warning on `doc`.
@@ -270,6 +334,82 @@ mod tests {
             let workspace = index(&[("a.q", other), ("b.q", "d:([a:1]); d.a")]);
             let doc = workspace.get(&uri("b.q")).expect("b.q");
             assert_eq!(dot_warnings(doc, &workspace), warns, "other file {other:?}");
+        }
+    }
+
+    /// `(source, exact argument lists flagged for too many arguments)`,
+    /// each checked against q 4.1 (`'rank`).
+    #[rustfmt::skip]
+    const RANK: &[(&str, &[&str])] = &[
+        ("f:{x}; f[1;2]", &["[1;2]"]),
+        ("f:{x+y}; f[1;2]", &[]),
+        ("f:{z}; f[1;2;3;4]", &["[1;2;3;4]"]),              // implicit: the highest of x, y, z
+        ("f:{[a;b]a}; f[1;;3]", &["[1;;3]"]),                // an empty slot is an argument
+        ("f:{x}; f[1;]", &["[1;]"]),
+        ("f:{[]1}; f[]", &[]),                               // `[]` is one slot either side
+        ("f:{[]1}; f[1;2]", &["[1;2]"]),
+        ("f:{[a;b;c]a}; f[1;2]", &[]),                       // fewer is a projection
+        ("{x}[1;2]", &["[1;2]"]),                            // a lambda called directly
+        ("({x})[1;2]", &["[1;2]"]),
+        ("f:({x}); f[1;2]", &["[1;2]"]),
+        ("f:{{y}x}; f[1;2]", &["[1;2]"]),                    // a nested lambda's y isn't f's
+        ("f:{select from t where y>0}; f[1;2]", &["[1;2]"]), // nor is a column
+        ("f:{z:1}; f[1;2;3]", &[]),                          // an assigned z is a parameter
+        ("`f set {x}; f[1;2]", &["[1;2]"]),
+        ("g:{f:{x}; f[1;2]}", &["[1;2]"]),                   // a local
+        ("f:{x}; g:{f[1;2]}", &["[1;2]"]),
+        ("\\d .ns\nf:{x}\n\\d .\n.ns.f[1;2]", &["[1;2]"]),
+        ("f:{x}; f:1 2; f[1;2]", &[]),                       // every definition must be a lambda
+        ("f:{x}[1]; f[1;2]", &[]),                           // a projection's rank is unknown
+        ("f[1;2]", &[]),                                     // undefined
+        ("f:{x}; f'[1;2]", &[]),                             // derived functions aren't tracked
+        ("d:{x}; d.f[1;2]", &[]),                            // a member of d, not d
+        ("f:{x}; (f)[1;2]", &["[1;2]"]),
+        ("f:g:{x}; f[1;2]", &["[1;2]"]),                     // a chained assignment passes its value on
+        ("f:(g:{x}); f[1;2]", &["[1;2]"]),
+        ("f:g+:{x}; f[1;2]", &[]),                           // ...a compound one computes
+        ("{if[not 100h=type x; x:{x}]; x[1;2]}", &[]),      // x is also the parameter
+        ("f:{select from y}; f[1;2]", &[]),                  // a table's name is no column
+        ("f:{exec y from t}; f[1;2]", &["[1;2]"]),           // a column is no parameter
+    ];
+
+    /// The text of each rank warning on `doc`.
+    fn rank_flagged<'a>(doc: &'a Document, workspace: &WorkspaceIndex) -> Vec<&'a str> {
+        compute_diagnostics(doc, workspace, &Config::default())
+            .iter()
+            .filter(|d| d.message.contains("'rank"))
+            .map(|d| &doc.text()[doc.offset_of(d.range.start)..doc.offset_of(d.range.end)])
+            .collect()
+    }
+
+    #[test]
+    fn rank() {
+        for (src, warns) in RANK {
+            let doc = Document::new((*src).to_string(), 0);
+            assert_eq!(
+                rank_flagged(&doc, &WorkspaceIndex::default()),
+                *warns,
+                "source {src:?}"
+            );
+        }
+        let doc = Document::new("f:{x+y}; f[1;2;3]".to_string(), 0);
+        let messages: Vec<_> =
+            compute_diagnostics(&doc, &WorkspaceIndex::default(), &Config::default())
+                .into_iter()
+                .map(|d| d.message)
+                .filter(|m| m.contains("'rank"))
+                .collect();
+        assert_eq!(messages, ["takes 2 arguments, given 3: q signals 'rank"]);
+    }
+
+    /// Every definition counts, in any file: the highest rank decides.
+    #[test]
+    fn rank_across_files() {
+        use crate::workspace_index::tests::{index, uri};
+        for (other, warns) in [("f:{x+y}", &["[1;2;3]"][..]), ("f:{z}", &[]), ("f:1", &[])] {
+            let workspace = index(&[("a.q", other), ("b.q", "f:{x}; f[1;2;3]")]);
+            let doc = workspace.get(&uri("b.q")).expect("b.q");
+            assert_eq!(rank_flagged(doc, &workspace), warns, "other file {other:?}");
         }
     }
 
