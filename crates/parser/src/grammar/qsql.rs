@@ -104,10 +104,10 @@ fn parse_column_list(p: &mut Parser) {
 }
 
 /// Parse `expr, expr, ...` until a statement end (or, if `stop_at_kw`, a
-/// `from`/`by`/`where` keyword).
+/// `from` or `by`: before `from`, `where` is the function).
 fn comma_separated(p: &mut Parser, stop_at_kw: bool) {
     loop {
-        let at_kw = stop_at_kw && (at_kw(p, "from") || at_kw(p, "by") || at_kw(p, "where"));
+        let at_kw = stop_at_kw && (at_kw(p, "from") || at_kw(p, "by"));
         if at_kw || p.at_end() || p.at(SyntaxKind::Semi) {
             break;
         }

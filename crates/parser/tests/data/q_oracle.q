@@ -4601,3 +4601,11 @@ x:1;1e-x
 123:30:45.
 12:30:45.6t
 12:30:45.t
+select a by b where c from t
+exec a where b from t
+update a where b from t
+select where b from t
+select a from t where b where c
+select price where {x>0} each price from trade
+select a where b,c from t
+select a by b where c,d from t
