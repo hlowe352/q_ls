@@ -195,6 +195,7 @@ fn diagnostics() {
         .chain(NESTED_QUERIES)
         .chain(COLON_OPERANDS)
         .chain(COLUMN_TARGETS)
+        .chain(CUT_SHORT)
         .chain(TOO_MANY_PARAMS)
     {
         let p = parse(src);
@@ -274,7 +275,7 @@ const RECOVERY: &[(&str, &[(&str, &str)])] = &[
     ("{[a}\ng:1", &[("expected RBracket", "}")]),
     ("{(a;b}\ng:1", &[("expected RParen", "}")]),
     ("{(}\ng:1", &[("expected RParen", "}")]),
-    ("{select[}\ng:1", &[("expected RBracket", "}")]),
+    ("{select[}\ng:1", &[("a query needs `from` and a table", "select"), ("expected RBracket", "}")]),
     ("{([a:1;b:2}\ng:1", &[("expected RBracket", "}"), ("expected RParen", "}")]),
     ("f:{[a;b\n  a}\ng:1", &[("expected RBracket", "}")]),
     ("f:{[a;b\n  a+b}\ng:1", &[("expected RBracket", "}")]),
@@ -341,6 +342,19 @@ const TOO_MANY_PARAMS: &[(&str, &str)] = &[
     ("{[a;b;c;d;e;f;g;h;i]1}", "[a;b;c;d;e;f;g;h;i]"),
     ("{[a;b;c;d;e;f;g;h;]1}", "[a;b;c;d;e;f;g;h;]"),
     ("f:{[;;;;;;;;] x}", "[;;;;;;;;]"),
+];
+
+/// qSQL queries cut short, or with an empty item in a list (q 4.1 signals
+/// `'from`, `',` or `'by`), with the keyword or `,` the error spans.
+#[rustfmt::skip]
+const CUT_SHORT: &[(&str, &str)] = &[
+    ("select a from t where ,b", ","), ("select a by ,b from t", ","), ("select a by b,,c from t", ","),
+    ("select", "select"), ("select a", "select"), ("select a by b", "select"),
+    ("select a from", "from"), ("exec a from", "from"), ("{select a from}", "from"),
+    ("select a, from t", ","), ("select a,,b from t", ","), ("select ,a from t", ","),
+    ("select a by b, from t", ","), ("select from t where b,", ","),
+    ("select from t where", "where"), ("delete a from t where", "where"),
+    ("exec a by from t", "by"), ("update a by from t", "by"), ("delete a by b from t", "by"),
 ];
 
 /// qSQL columns and groups that name anything but a single column (q 4.1

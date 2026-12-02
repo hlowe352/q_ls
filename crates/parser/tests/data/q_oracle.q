@@ -4609,3 +4609,78 @@ select a from t where b where c
 select price where {x>0} each price from trade
 select a where b,c from t
 select a by b where c,d from t
+select
+select a
+select a from
+select a by
+select a where
+select a,
+select a from t where
+select a from t where b,
+select a by b,
+select a by b from
+select from t
+select a from t,
+select,a from t
+select a by from t
+select from t where
+select a,,b from t
+{select a from}
+{select a,}
+exec
+exec a
+exec a from
+exec a by
+exec a where
+exec a,
+exec a from t where
+exec a from t where b,
+exec a by b,
+exec a by b from
+exec from t
+exec a from t,
+exec,a from t
+exec a by from t
+exec from t where
+exec a,,b from t
+{exec a from}
+{exec a,}
+update
+update a
+update a from
+update a by
+update a where
+update a,
+update a from t where
+update a from t where b,
+update a by b,
+update a by b from
+update from t
+update a from t,
+update,a from t
+update a by from t
+update from t where
+update a,,b from t
+{update a from}
+{update a,}
+delete
+delete a
+delete a from
+delete a by
+delete a where
+delete a,
+delete a from t where
+delete a from t where b,
+delete a by b,
+delete a by b from
+delete from t
+delete a from t,
+delete,a from t
+delete a by from t
+delete from t where
+delete a,,b from t
+{delete a from}
+{delete a,}
+select[2] a from
+select distinct a from
+select a from t where b,,c

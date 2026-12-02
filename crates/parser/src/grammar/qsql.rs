@@ -17,8 +17,11 @@ pub fn at_qsql_keyword(p: &Parser) -> bool {
 /// Parse a qSQL expression. Call only when [`at_qsql_keyword`] is true.
 ///
 /// `select[n;>col]` limits are select-only, `distinct` is select/exec-only,
-/// `by` is valid everywhere but `delete`; every form takes optional `from`
-/// and `where`.
+/// `by` is valid everywhere but `delete`, and only `select` takes an empty
+/// one. Every query needs `from` and a table, and `where`, if any, a
+/// condition; q rejects a query cut short (`select a from`, `'from`), and
+/// an empty item in any of its lists (`select a,`, `',`). Each gets an
+/// error on the keyword or `,` it concerns.
 pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
     let kind = match p.current_text() {
         Some("select") => SyntaxKind::SelectExpr,
@@ -26,7 +29,6 @@ pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
         Some("update") => SyntaxKind::UpdateExpr,
         _ => SyntaxKind::DeleteExpr,
     };
-    let has_by = kind != SyntaxKind::DeleteExpr;
     let m = p.start();
     if p.qsql_stop == QsqlStop::Columns {
         p.error_since(
@@ -34,6 +36,7 @@ pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
             p.token_index(),
         );
     }
+    let keyword = p.token_index();
     p.bump(); // keyword
 
     if kind == SyntaxKind::SelectExpr && p.at(SyntaxKind::LBracket) {
@@ -57,29 +60,40 @@ pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
         p.bump();
     }
 
-    let at_clause_end =
-        at_kw(p, "from") || (has_by && at_kw(p, "by")) || p.at_end() || p.at(SyntaxKind::Semi);
+    let at_clause_end = at_kw(p, "from") || at_kw(p, "by") || p.at_end() || p.at(SyntaxKind::Semi);
     if !at_clause_end {
         parse_column_list(p);
     }
 
-    if has_by && at_kw(p, "by") {
+    if at_kw(p, "by") {
+        let by = p.token_index();
         let bm = p.start();
         p.bump();
-        parse_column_list(p);
+        let columns = parse_column_list(p);
         bm.complete(p, SyntaxKind::ByClause);
+        if kind == SyntaxKind::DeleteExpr {
+            p.error_tokens("`delete` takes no `by`", by..by + 1);
+        } else if !columns && kind != SyntaxKind::SelectExpr {
+            p.error_tokens("only `select` takes an empty `by`", by..by + 1);
+        }
     }
 
     // Table expression: stop juxtaposition at `where`.
     if at_kw(p, "from") {
+        let from = p.token_index();
         let fm = p.start();
         p.bump();
         let comma = p.qsql_comma_stop;
-        with_qsql_flags(p, QsqlStop::Keywords, comma, expr);
+        if !with_qsql_flags(p, QsqlStop::Keywords, comma, some_expr) {
+            p.error_tokens("`from` needs a table", from..from + 1);
+        }
         fm.complete(p, SyntaxKind::FromClause);
+    } else {
+        p.error_tokens("a query needs `from` and a table", keyword..keyword + 1);
     }
 
     if at_kw(p, "where") {
+        let condition = p.token_index();
         let wm = p.start();
         p.bump();
         // Still stop at an enclosing query's keywords, but this is no
@@ -89,32 +103,60 @@ pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
         } else {
             QsqlStop::Keywords
         };
-        with_qsql_flags(p, stop, true, |p| comma_separated(p, false));
+        if !with_qsql_flags(p, stop, true, |p| comma_separated(p, false)) {
+            p.error_tokens("`where` needs a condition", condition..condition + 1);
+        }
         wm.complete(p, SyntaxKind::WhereClause);
     }
 
     m.complete(p, kind)
 }
 
-/// Comma-separated column expressions, stopping at qSQL keywords.
-fn parse_column_list(p: &mut Parser) {
+/// Parse an expression: did it hold anything (`select a from` has no
+/// table)?
+fn some_expr(p: &mut Parser) -> bool {
+    let start = p.token_index();
+    expr(p);
+    p.token_index() > start
+}
+
+/// Comma-separated column expressions, stopping at qSQL keywords. Does
+/// it hold any?
+fn parse_column_list(p: &mut Parser) -> bool {
     let m = p.start();
-    with_qsql_flags(p, QsqlStop::Columns, true, |p| comma_separated(p, true));
+    let any = with_qsql_flags(p, QsqlStop::Columns, true, |p| comma_separated(p, true));
     m.complete(p, SyntaxKind::ColumnList);
+    any
 }
 
 /// Parse `expr, expr, ...` until a statement end (or, if `stop_at_kw`, a
-/// `from` or `by`: before `from`, `where` is the function).
-fn comma_separated(p: &mut Parser, stop_at_kw: bool) {
+/// `from` or `by`: before `from`, `where` is the function), with an error
+/// on a `,` with nothing on one side (`a,`, `a,,b`, `,a`). Does it hold any
+/// item?
+fn comma_separated(p: &mut Parser, stop_at_kw: bool) -> bool {
+    let (mut any, mut comma) = (false, None);
     loop {
         let at_kw = stop_at_kw && (at_kw(p, "from") || at_kw(p, "by"));
-        if at_kw || p.at_end() || p.at(SyntaxKind::Semi) {
-            break;
+        let end = at_kw || p.at_end() || p.at(SyntaxKind::Semi);
+        // A `,` here is no item (`a,,b`), though it could start one.
+        let item = !end && !at_separator(p) && some_expr(p);
+        any |= item;
+        let more = !end && at_separator(p);
+        // An empty item's `,`: the one after it, or at the end the one before.
+        let lone = if item {
+            None
+        } else if more {
+            Some(p.token_index())
+        } else {
+            comma
+        };
+        if let Some(c) = lone {
+            p.error_tokens("nothing on one side of `,`", c..c + 1);
         }
-        expr(p);
-        if !at_separator(p) {
-            break;
+        if !more {
+            return any;
         }
+        comma = Some(p.token_index());
         p.bump();
     }
 }
