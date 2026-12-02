@@ -400,6 +400,91 @@ fn parse_params(p: &mut Parser) {
     m.complete(p, ParamList);
 }
 
+/// q compiles a lambda only if each signature slot is a pattern it can
+/// bind (`'nyi` otherwise): a name, a literal, a verb or lambda, `::`, a
+/// list, dictionary or table of such patterns, one with a check
+/// (`` a:`j ``, whatever the check), or an item of a name with no value of
+/// its own (`a b`, `a[0]`, `do a`; not `count a`). Any other part gets an
+/// error: an expression (`a+1`, `a,b`, `a b+`), a derived verb (`a/`), a
+/// `::` assignment (`a::1`), an item of anything else (`(a;b) c`,
+/// `a[0] b`), a signal, a conditional, or a query.
+pub(crate) fn param_slot_errors(lambda: &crate::SyntaxNode) -> Vec<ParseError> {
+    let slots = crate::ast::Lambda::cast(lambda.clone()).and_then(|l| l.signature());
+    let bad = slots
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|s| unbindable(&s));
+    bad.map(|n| {
+        let start: usize = crate::first_token(&n)
+            .map_or(n.text_range(), |t| t.text_range())
+            .start()
+            .into();
+        ParseError {
+            message: "q can't bind a parameter to this (`'nyi`)".into(),
+            offset: start,
+            len: usize::from(n.text_range().end()) - start,
+        }
+    })
+    .collect()
+}
+
+/// The first part of slot pattern `slot` that q can't bind, if any (see
+/// [`param_slot_errors`]).
+fn unbindable(slot: &crate::SyntaxNode) -> Option<crate::SyntaxNode> {
+    use crate::ast::{Apply, Assign, Call, Dict, Projection, Table, entry_value, slots, unparen};
+    let slot = unparen(slot);
+    let first_bad = |parts: Vec<Option<crate::SyntaxNode>>| {
+        parts.into_iter().flatten().find_map(|p| unbindable(&p))
+    };
+    // A dictionary or table pattern binds its entries' values.
+    let values = |entries: Vec<Option<crate::SyntaxNode>>| {
+        entries
+            .into_iter()
+            .map(|e| e.map(|e| entry_value(&e)))
+            .collect()
+    };
+    // An item of a name with no value of its own: `a b`, `a[0]`, `do a`.
+    let of_name = |callee: Option<crate::SyntaxNode>| {
+        callee
+            .filter(|c| c.kind() == IdentExpr)
+            .and_then(|c| crate::first_token(&c))
+            .is_some_and(|n| !super::keywords::has_value(n.text()))
+    };
+    match slot.kind() {
+        ListExpr => first_bad(slots(&slot)),
+        DictExpr => first_bad(values(Dict::cast(slot)?.entries())),
+        TableExpr => {
+            let table = Table::cast(slot)?;
+            first_bad(values(
+                table.keys().into_iter().chain(table.columns()).collect(),
+            ))
+        }
+        // A check binds its target: `` a:`j ``, `a+:1`; and without a
+        // check, `a:`.
+        BinExpr => match Assign::cast(slot.clone()) {
+            Some(assign) if assign.op() != ColonColon => unbindable(&assign.target()?),
+            _ => Some(slot),
+        },
+        InfixProjection => {
+            let projection = Projection::cast(slot.clone())?;
+            let check = projection
+                .verb()
+                .is_some_and(|v| matches!(v.kind(), Colon | CompoundAssign));
+            if check {
+                unbindable(&projection.left()?)
+            } else {
+                Some(slot)
+            }
+        }
+        ApplyExpr => (!of_name(Apply::cast(slot.clone())?.callee())).then_some(slot),
+        IndexExpr => (!of_name(Call::cast(slot.clone())?.callee())).then_some(slot),
+        IdentExpr | Namespace | LiteralExpr | VectorExpr | FileSymbolExpr | VerbExpr | Lambda
+        | ReturnExpr => None,
+        _ => Some(slot),
+    }
+}
+
 /// At a bare primitive verb (`+`, `:`, `in`) with no adverb or `[args]`?
 /// After a noun it is infix with the verb as a token of the `BinExpr`.
 fn at_primitive(p: &Parser) -> bool {

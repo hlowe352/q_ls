@@ -9,7 +9,7 @@ use crate::parser::{ParseError, Parser};
 use crate::syntax_kind::{SyntaxKind, SyntaxNode};
 
 /// Checks that need the built tree, in one walk: qSQL column and group
-/// names, and assignments to reserved names.
+/// names, assignments to reserved names, and lambda parameter slots.
 pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
     for node in root.descendants() {
         match node.kind() {
@@ -23,6 +23,7 @@ pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
                 qsql::column_targets(&node, errors);
             }
             SyntaxKind::BinExpr => errors.extend(expressions::reserved_assignment(&node)),
+            SyntaxKind::Lambda => errors.extend(expressions::param_slot_errors(&node)),
             _ => {}
         }
     }
