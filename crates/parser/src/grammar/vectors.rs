@@ -8,7 +8,8 @@
 //!    a long vector to float if any item is a float (`1 2.5`), and a clock
 //!    vector (minute, second, time) to its widest clock (`12:00 12:30:45`),
 //!    or to a timespan if any item is a timestamp or datetime with a time
-//!    of day (`2020.01.02D12:00 12:00`).
+//!    of day (`2020.01.02D12:00 12:00`), or a clock with a timespan's
+//!    fraction (`12:00 12:00:00.12345`).
 //! 2. **Every other item must fit that type.** A type letter fits only on
 //!    the last item (`1j 2` is an error), except on a clock: q ignores its
 //!    letter and reads its text as the vector's type, so it fits a clock
@@ -72,7 +73,8 @@ enum Form {
     Infinity,
     /// `1e5`.
     Exponent,
-    /// A clock time: `12:00`.
+    /// A clock time: `12:00`, or with a fraction of five or more digits a
+    /// timespan, `12:30:45.12345`, which makes a clock vector a timespan.
     Clock,
     /// A clock with a type letter: `12:30u`. Earlier in a vector q ignores
     /// its letter and reads its text as the vector's type: as the widest
@@ -150,6 +152,8 @@ pub(super) fn item(kind: SyntaxKind, text: &str) -> Item {
         K::Timestamp if text.contains(':') => plain(Ty::Timestamp, Form::Instant),
         K::Timestamp => plain(Ty::Timestamp, Form::Plain),
         K::Timespan if text.ends_with('n') => typed(Ty::Timespan),
+        // `12:30:45.12345`: a clock, but with a timespan's fraction.
+        K::Timespan if !text.contains('D') => plain(Ty::Timespan, Form::Clock),
         K::Timespan => plain(Ty::Timespan, Form::Plain),
         K::Datetime if text.ends_with('z') => typed(Ty::Datetime),
         K::Datetime if text.contains(':') => plain(Ty::Datetime, Form::Instant),
@@ -185,7 +189,14 @@ fn clock(text: &str) -> Item {
             _ => item(Ty::Time, None, Form::ClockOnly),
         };
     }
-    let shape = if text.contains('.') {
+    // A fraction's digits make a time (`12:30:45.678`); an empty one
+    // leaves a second (`12:30:45.`), but a time after a longer hour
+    // (`123:30:45.`).
+    let fraction = text
+        .split_once('.')
+        .map(|(_, f)| f.bytes().take_while(u8::is_ascii_digit).count());
+    let long = text.split(':').next().is_some_and(|h| h.len() > 2);
+    let shape = if fraction.is_some_and(|n| n > 0 || long) {
         Ty::Time
     } else if text.matches(':').count() >= 2 {
         Ty::Second
@@ -236,14 +247,19 @@ impl<'a> ClockText<'a> {
     }
 
     /// The type it fits as earlier in a widened vector, if a whole clock:
-    /// `hh:mm` a minute, `hh:mm:ss` a second, `hh:mm:ss.fff` a time, and a
-    /// longer hour's `hhh:mm:ss` or `hhh:mm:ss:` a time too.
+    /// `hh:mm` a minute, `hh:mm:ss` a second, `hh:mm:ss.fff` a time, a
+    /// longer hour's `hhh:mm:ss` or `hhh:mm:ss:` a time too, and with a
+    /// fraction of nine or more digits a timespan.
     fn whole(&self) -> Option<Ty> {
         let short = self.hour.len() == 2;
         match (self.seconds, self.rest) {
             (false, "") if short => Some(Ty::Minute),
             (true, "") if short => Some(Ty::Second),
-            (true, r) if short && r.len() == 4 && self.fraction_digits() == 3 => Some(Ty::Time),
+            (true, r) if short && !r.ends_with(':') && self.fraction_digits() == 3 => {
+                Some(Ty::Time)
+            }
+            // A timespan's fraction: `12:30:45.123456789u`.
+            (true, _) if short && self.fraction_digits() >= 9 => Some(Ty::Timespan),
             (true, "" | ":") if !short => Some(Ty::Time),
             _ => None,
         }
@@ -307,7 +323,12 @@ fn widen(items: &[Item], ty: Ty) -> Ty {
     if !ty.is_clock() {
         return ty;
     }
-    if items.iter().any(|i| i.form == Form::Instant) {
+    let timespan = |i: &Item| match i.form {
+        Form::Clock => i.ty == Ty::Timespan,
+        Form::Lettered { whole, .. } => whole == Some(Ty::Timespan),
+        _ => false,
+    };
+    if items.iter().any(|i| i.form == Form::Instant || timespan(i)) {
         return Ty::Timespan;
     }
     let clocks = items.iter().filter_map(|i| match i.form {
@@ -327,9 +348,11 @@ fn fits(ty: Ty, item: Item, lettered: bool) -> bool {
         _ if ty == Ty::Char => true,
         Form::Null => true,
         Form::Infinity => ty != Ty::Guid,
+        Form::Clock if ty.is_clock() => true,
         Form::Lettered { whole, reads } => {
             let widest = if lettered { reads } else { whole };
-            ty.is_clock() && widest.is_some_and(|w| ty <= w)
+            // No wider than the clock it reads as, or the timespan.
+            widest.is_some_and(|w| ty == w || (ty.is_clock() && w.is_clock() && ty <= w))
         }
         _ if item.letter.is_some() => false,
         Form::ClockOnly => ty.is_clock(),
@@ -482,6 +505,18 @@ mod tests {
         ("123:45v 00:00u", Some(Ty::Minute)),
         ("12:v 00:00u", None),                          // no minutes
         ("12:30: 00:00u", Some(Ty::Minute)),
+        // A clock's fraction sets its type: none a second, 1 to 4 digits a
+        // time, 5 or more a timespan, which makes a clock vector one.
+        ("12:00:00. 12:00", Some(Ty::Second)),
+        ("12:00:00.1234 12:00", Some(Ty::Time)),
+        ("12:00:00.12345 12:00", Some(Ty::Timespan)),
+        ("12:00 12:00:00.12345", Some(Ty::Timespan)),
+        ("12:00:00.12345 00:00u", Some(Ty::Minute)),
+        ("0D12:00 12:00", None),
+        ("12:30:45.123456789u 12:00", Some(Ty::Timespan)), // nine digits, lettered
+        ("12:30:45.123456789u 0D12:00", Some(Ty::Timespan)),
+        ("12:30:45.12345u 12:00", None),
+        ("123:30:45. 12:00", Some(Ty::Time)),
         ("1 2c", Some(Ty::Char)),
         ("1h 0Ng 2020.01.02D12:00 1c 2c", Some(Ty::Char)),
         ("1 2c 3", None),
