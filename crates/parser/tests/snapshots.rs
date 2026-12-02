@@ -156,6 +156,32 @@ fn qsql_clause_lists() {
     assert_eq!(conds.children().count(), 2, "{conds:#?}");
 }
 
+/// Each input of the one-error tables has exactly one error, spanning its
+/// listed text.
+#[test]
+fn error_spans() {
+    for (src, item) in BAD_VECTORS
+        .iter()
+        .chain(BUILTIN_ASSIGNS)
+        .chain(NESTED_QUERIES)
+        .chain(COLON_OPERANDS)
+        .chain(COLUMN_TARGETS)
+        .chain(CUT_SHORT)
+        .chain(DELETE_COLUMNS)
+        .chain(PARAM_SLOTS)
+        .chain(ENTRY_NAMES)
+        .chain(TOO_MANY_PARAMS)
+    {
+        let p = parse(src);
+        let spans: Vec<_> = p
+            .errors
+            .iter()
+            .map(|e| &src[e.offset..e.offset + e.len])
+            .collect();
+        assert_eq!(spans, [*item], "{src:?}: {:?}", p.errors);
+    }
+}
+
 #[test]
 fn diagnostics() {
     let errors =
@@ -188,25 +214,6 @@ fn diagnostics() {
             .map(|e| &src[e.offset..e.offset + e.len])
             .collect();
         assert_eq!(spans, [*verb], "{src:?}: {:?}", p.errors);
-    }
-    for (src, item) in BAD_VECTORS
-        .iter()
-        .chain(BUILTIN_ASSIGNS)
-        .chain(NESTED_QUERIES)
-        .chain(COLON_OPERANDS)
-        .chain(COLUMN_TARGETS)
-        .chain(CUT_SHORT)
-        .chain(PARAM_SLOTS)
-        .chain(ENTRY_NAMES)
-        .chain(TOO_MANY_PARAMS)
-    {
-        let p = parse(src);
-        let spans: Vec<_> = p
-            .errors
-            .iter()
-            .map(|e| &src[e.offset..e.offset + e.len])
-            .collect();
-        assert_eq!(spans, [*item], "{src:?}: {:?}", p.errors);
     }
     // A select column and a group can't share a name (q 4.1).
     for (src, item) in [
@@ -344,6 +351,14 @@ const TOO_MANY_PARAMS: &[(&str, &str)] = &[
     ("{[a;b;c;d;e;f;g;h;i]1}", "[a;b;c;d;e;f;g;h;i]"),
     ("{[a;b;c;d;e;f;g;h;]1}", "[a;b;c;d;e;f;g;h;]"),
     ("f:{[;;;;;;;;] x}", "[;;;;;;;;]"),
+];
+
+/// `delete` columns that aren't names (q 4.1 signals `'type`), each with
+/// the item the error spans.
+#[rustfmt::skip]
+const DELETE_COLUMNS: &[(&str, &str)] = &[
+    ("delete a where b from t", "a where b"), ("delete a+1 from t", "a+1"), ("delete a b from t", "a b"),
+    ("delete (a;b) from t", "(a;b)"), ("delete a:1 from t", "a:1"), ("delete `a from t", "`a"),
 ];
 
 /// qSQL queries cut short, or with an empty item in a list (q 4.1 signals
