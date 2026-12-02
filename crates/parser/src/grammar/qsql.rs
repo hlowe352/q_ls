@@ -161,11 +161,9 @@ fn comma_separated(p: &mut Parser, stop_at_kw: bool) -> bool {
     }
 }
 
-/// q rejects a column or group of `select`, `exec` or `update` that names
-/// anything but a single column (`'parse`): an item (`a[0]:b`), a pattern
-/// (`(a;c):b`), a check (`` (a:`j):b ``), a literal, or with `::`. Each gets
-/// an error covering its target; a compound `a+:b` and a parenthesised
-/// name `(a):b` are fine. Are they all fine?
+/// q rejects a column or group of `select`, `exec` or `update` that isn't
+/// [named by a name](super::misnamed_entry), each with an error. Are they
+/// all fine?
 pub(crate) fn column_targets(stmt: &SyntaxNode, errors: &mut Vec<ParseError>) -> bool {
     use SyntaxKind as K;
     let before = errors.len();
@@ -175,23 +173,7 @@ pub(crate) fn column_targets(stmt: &SyntaxNode, errors: &mut Vec<ParseError>) ->
         .chain(by.flat_map(|b| b.children().collect::<Vec<_>>()))
         .filter(|c| c.kind() == K::ColumnList);
     for item in lists.flat_map(|l| l.children().collect::<Vec<_>>()) {
-        let named = Assign::cast(item).filter(|a| a.op() != K::CompoundAssign);
-        let Some((target, assign)) = named.and_then(|a| Some((a.target()?, a))) else {
-            continue;
-        };
-        let message = if assign.op() == K::ColonColon {
-            "a column is named with `:`, not `::`"
-        } else if target.kind() == K::IdentExpr {
-            continue;
-        } else {
-            "a column's name must be a name"
-        };
-        let start = first_offset(&target);
-        errors.push(ParseError {
-            message: message.into(),
-            offset: start,
-            len: usize::from(target.text_range().end()) - start,
-        });
+        errors.extend(super::misnamed_entry(&item, "a column"));
     }
     errors.len() == before
 }
