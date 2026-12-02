@@ -220,6 +220,8 @@ const CLEAN: &[&str] = &[
     "select `a:b from t",
     "select .a:b from t",
     "delete a,(b),.c from t",
+    "select from select from t where where c",
+    "exec from select from t where where c",
     "([.a:1])",
     "([a;b]):d",
     "([(a;b)]):d",

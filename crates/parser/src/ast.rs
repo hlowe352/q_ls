@@ -215,13 +215,17 @@ views! {
     Apply: ApplyExpr;
 }
 
+/// `node`'s children, nodes and tokens, without trivia: an operator node's
+/// parts, as q's parse list has them (`a+b` is `a`, `+`, `b`).
+pub(crate) fn parts(node: &SyntaxNode) -> impl Iterator<Item = SyntaxElement> + use<> {
+    node.children_with_tokens()
+        .filter(|e| !e.kind().is_trivia())
+}
+
 impl Binary {
     /// The `i`th part: left, verb, right.
     fn part(&self, i: usize) -> Option<SyntaxElement> {
-        self.0
-            .children_with_tokens()
-            .filter(|e| !e.kind().is_trivia())
-            .nth(i)
+        parts(&self.0).nth(i)
     }
 
     #[must_use]
@@ -243,23 +247,16 @@ impl Binary {
 }
 
 impl Projection {
-    /// The left argument and the verb, as [`Binary`]'s.
-    fn part(&self, i: usize) -> Option<SyntaxElement> {
-        self.0
-            .children_with_tokens()
-            .filter(|e| !e.kind().is_trivia())
-            .nth(i)
-    }
-
+    /// The left argument, as [`Binary::left`].
     #[must_use]
     pub fn left(&self) -> Option<SyntaxNode> {
-        self.part(0)?.into_node()
+        parts(&self.0).next()?.into_node()
     }
 
     /// The verb: a token (`+`, `:`, `+:`), or a node for a derived verb.
     #[must_use]
     pub fn verb(&self) -> Option<SyntaxElement> {
-        self.part(1)
+        parts(&self.0).nth(1)
     }
 }
 

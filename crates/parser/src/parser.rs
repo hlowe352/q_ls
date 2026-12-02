@@ -2,13 +2,28 @@ use logos::Logos;
 use smol_str::SmolStr;
 
 use crate::grammar::expressions::{is_literal, is_scalar_literal};
-use crate::syntax_kind::SyntaxKind;
+use crate::syntax_kind::{SyntaxKind, SyntaxNode};
 
 #[derive(Debug, Clone)]
 pub struct ParseError {
     pub message: String,
     pub offset: usize,
     pub len: usize,
+}
+
+impl ParseError {
+    /// An error covering `node`, from its first non-trivia token to its end.
+    pub(crate) fn covering(node: &SyntaxNode, message: impl Into<String>) -> Self {
+        let range = node.text_range();
+        let start = crate::first_token(node)
+            .map_or(range, |t| t.text_range())
+            .start();
+        Self {
+            message: message.into(),
+            offset: start.into(),
+            len: (range.end() - start).into(),
+        }
+    }
 }
 
 /// Parser output, converted to a tree by [`crate::sink::build`].
