@@ -18,6 +18,11 @@ use logos::Logos;
 // not `D12:30:` or `D12:30:45.5:`). q also takes a bare `T:`.
 #[logos(subpattern hmsn = r"([0-9]{1,2}|[0-9]{2}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]{0,8}|\.[0-9]{9,}:?)?)?)?)?")]
 #[logos(subpattern hmsm = r"(:|[0-9]{1,2}|[0-9]{2}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]{0,2}|\.[0-9]{3,}:?)?)?)?)?")]
+// A clock with seconds: `12:30:45`.
+#[logos(subpattern hms = r"[0-9]{2,}:[0-5][0-9]:[0-5][0-9]")]
+// A clock body any of `u`, `v` or `t` may follow: `12:`, `12:30`,
+// `12:30:45`, `12:30:45:`, `12:30:45.678`; not `12:30:` (only `u`).
+#[logos(subpattern clock = r"[0-9]{2,}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]*)?)?)?")]
 // One char of a string, as q 4.1 reads it: a printable ASCII byte, a tab,
 // newline, form feed, carriage return or DEL (other control bytes are
 // errors), or an escape (`\n \r \t \/ \\ \"`, octal `\000` to `\377`; any
@@ -72,19 +77,28 @@ pub enum Token {
     #[regex(r"(?&ymd)T(?&hmsm)|0[NWnw]z")]
     Datetime,
 
+    // A clock time's type is its type letter's, `u`, `v` or `t`, which may
+    // follow any clock (`12:30v` is a second, `12:30:45.678u` a minute,
+    // `12:30:45.6:u` too, but `12:30:45.6:t` an error: a `:` between a
+    // fraction and `t` needs three digits),
+    // else its shape's. A trailing `:` ends a time early, and may follow a
+    // seconds clock's letter, making a time (`12:30:45u:`).
     /// Minute literal: `12:30`, `12:` and `12:30:` (a trailing colon ends a
-    /// time early), `325:`, `12:30u`, `5u`, `0Nu`
-    #[regex(r"[0-9]{2,}:([0-5][0-9]:?)?u?|[0-9]+u|0[NWnw]u")]
+    /// time early), `325:`, `12:30u`, `12:30:45u`, `5u`, `0Nu`
+    #[regex(r"[0-9]{2,}:([0-5][0-9]:?)?|((?&clock)|(?&hms)\.[0-9]*:|[0-9]{2,}:[0-5][0-9]:)u|[0-9]+u|0[NWnw]u")]
     Minute,
 
-    /// Second literal: `12:30:45`, `12:30:45:`, `12:30:45:v`, `12:30:45v:`,
-    /// `5v`, `0Nv`
-    #[regex(r"[0-9]{2,}:[0-5][0-9]:[0-5][0-9](:?v?|v:)|[0-9]+v|0[NWnw]v")]
+    /// Second literal: `12:30:45`, `12:30:45:`, `12:30:45:v`, `12:30v`,
+    /// `5v`, `0Nv`; not `12:30:v`
+    #[regex(r"(?&hms):?|((?&clock)|(?&hms)\.[0-9]*:)v|[0-9]+v|0[NWnw]v")]
     Second,
 
-    /// Time literal: `12:30:45.678`, `12:30:45t`, `5t`, `0Nt`; a trailing `:`
-    /// after `t` or exactly three decimals (`12:30:45.678:`)
-    #[regex(r"[0-9]{2,}:[0-5][0-9]:[0-5][0-9](\.[0-9]*t?|t:?|\.[0-9]{3}:)|[0-9]+t|0[NWnw]t")]
+    /// Time literal: `12:30:45.678`, `12:30:45t`, `12:30t`, `5t`, `0Nt`; a
+    /// trailing `:` after exactly three decimals (`12:30:45.678:`) or a
+    /// seconds clock's letter (`12:30:45t:`, `12:30:45v:`)
+    #[regex(
+        r"(?&hms)(\.[0-9]*|\.[0-9]{3}:|[uvt]:)|((?&clock)|(?&hms)\.[0-9]{3,}:)t|[0-9]+t|0[NWnw]t"
+    )]
     Time,
 
     /// Byte atom: one or two hex digits, `0x2A`, `0x0`
@@ -537,7 +551,31 @@ mod tests {
     ("2000.01.01T12:30:45:", "Datetime"),
     ("2000.01.01T12:30:45.123:", "Datetime"),
     ("2000.01.01T:", "Datetime"),
-    ("12:30:45v:", "Second"),
+    ("12:30:45v:", "Time"),     // a letter then `:` makes a time
+    ("12:30:45u:", "Time"),
+    ("12:30v", "Second"),
+    ("12:30t", "Time"),
+    ("12:v", "Second"),
+    ("12:t", "Time"),
+    ("123:45v", "Second"),
+    ("12:30:45u", "Minute"),
+    ("12:30:45:u", "Minute"),
+    ("12:30:45:t", "Time"),
+    ("12:30:45.678u", "Minute"),
+    ("12:30:45.678v", "Second"),
+    ("12:30:45.u", "Minute"),
+    ("12:30:u", "Minute"),
+    ("12:30:v", "Error"),       // only `u` follows `12:30:`
+    ("12:30:t", "Error"),
+    ("12:30u:", "Error"),
+    ("12:30:45.678t:", "Error"),
+    ("12:30:45.678:u", "Minute"),  // a fraction, then `:`, then a letter
+    ("12:30:45.6:v", "Second"),
+    ("12:30:45.:u", "Minute"),
+    ("12:30:45.678:t", "Time"),
+    ("12:30:45.6789:t", "Time"),
+    ("12:30:45.6:t", "Error"),     // ...`t` only after three digits
+    ("12:30:45.6:", "Error"),
     ("12:30:45:v", "Second"),
     ("12:30:45t:", "Time"),
     ("12:30:45.123:", "Time"),
