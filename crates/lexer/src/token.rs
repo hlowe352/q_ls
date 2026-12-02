@@ -23,6 +23,12 @@ use logos::Logos;
 // A clock body any of `u`, `v` or `t` may follow: `12:`, `12:30`,
 // `12:30:45`, `12:30:45:`, `12:30:45.678`; not `12:30:` (only `u`).
 #[logos(subpattern clock = r"[0-9]{2,}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]*)?)?)?")]
+// What continues a number-like word (`2b`, `1e-5`, `12:30v`): a letter,
+// digit or `.`, or a `link`: `e-`, but `e+` only before a digit (`1e-` is
+// one bad word, `1e+` the real `1e` then `+`), or a `:` between a digit
+// and a letter or digit. `NumChar` leaves `x` out of its second step.
+#[logos(subpattern link = r"e-|e\+[0-9]|[0-9]:[0-9A-Za-z]")]
+#[logos(subpattern word = r"[0-9A-Za-z.]|(?&link)")]
 // One char of a string, as q 4.1 reads it: a printable ASCII byte, a tab,
 // newline, form feed, carriage return or DEL (other control bytes are
 // errors), or an escape (`\n \r \t \/ \\ \"`, octal `\000` to `\377`; any
@@ -119,10 +125,9 @@ pub enum Token {
     /// is a blank, `" "`, as each item of a char vector is (`1 2c` is
     /// `"12"`). Any number-like word takes the `c` except one q reads as a
     /// byte, whose second char is `x` (`1xc` is an error, `0xc` the byte
-    /// `0x0c`); the `c` ends the word (`1cd` is an error). One gap: q reads
-    /// `1e-c` as a char, but the `-` ends the word here, as for any word.
+    /// `0x0c`); the `c` ends the word (`1cd` is an error).
     #[regex(
-        r"(\.[0-9]|[0-9]([0-9A-Za-wyz.]|e[-+][0-9]|[0-9]:[0-9A-Za-z]))([0-9A-Za-z.]|e[-+][0-9]|[0-9]:[0-9A-Za-z])*:?c|[0-9]c",
+        r"(\.[0-9]|[0-9]([0-9A-Za-wyz.]|(?&link)))(?&word)*:?c|[0-9]c",
         priority = 2
     )]
     NumChar,
@@ -314,10 +319,7 @@ pub enum Token {
     /// (`2b`, `1.5i`), and a literal q doesn't let a `:` follow (`1.5:`,
     /// `0D12:30:`). Lowest priority, so only wins as the longest match: `12:`
     /// stays a minute and `1:` a file verb.
-    #[regex(
-        r"\.?[0-9]([0-9A-Za-z.]|e[-+][0-9]|[0-9]:[0-9A-Za-z])*:?",
-        priority = 0
-    )]
+    #[regex(r"\.?[0-9](?&word)*:?", priority = 0)]
     #[regex(r#""([^"\\]|\\.)*""#, priority = 0)]
     Error,
 }
@@ -394,6 +396,13 @@ mod tests {
     ("1e+", "Float Plus"),       // the `1e` an exponent might have followed
     ("1.5e+", "Float Plus"),
     ("1e+x", "Float Plus Ident"),
+    ("1e-", "Error"),             // `e-` continues the word
+    ("1.5e-", "Error"),
+    ("1e-x", "Error"),
+    ("1e- 2", "Error Integer"),
+    ("1e-c", "NumChar"),
+    ("1e-5", "Float"),
+    ("1e+5", "Float"),
     ("0e", "Float"),
     ("100e", "Float"),
     ("3e10", "Float"),
