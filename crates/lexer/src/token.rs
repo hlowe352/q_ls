@@ -284,7 +284,8 @@ pub enum Token {
     CommentBlock,
 
     /// Shebang: `#!/usr/bin/env q`
-    #[regex(r"#![^\r\n]*")]
+    // Greedy by design: it runs to the end of the line.
+    #[regex(r"#![^\r\n]*", allow_greedy = true)]
     Shebang,
 
     /// Exit command: `\\`
@@ -293,7 +294,8 @@ pub enum Token {
 
     /// System command: `\l file.q`, `\t expr`, `\p 5001`, etc.
     /// Must come after `\\` (Exit).
-    #[regex(r"\\[a-zA-Z][^\r\n]*")]
+    // Greedy by design: it runs to the end of the line.
+    #[regex(r"\\[a-zA-Z][^\r\n]*", allow_greedy = true)]
     SystemCmd,
 
     /// Backslash — scan adverb (bare `\` not followed by a letter or `\`;
@@ -389,6 +391,9 @@ mod tests {
     ("0f", "Float"),
     ("100f", "Float"),
     ("3e", "Float"),
+    ("1e+", "Float Plus"),       // the `1e` an exponent might have followed
+    ("1.5e+", "Float Plus"),
+    ("1e+x", "Float Plus Ident"),
     ("0e", "Float"),
     ("100e", "Float"),
     ("3e10", "Float"),
