@@ -6,10 +6,11 @@ ci_report.py failures JUNIT_XML
     (`panicked at crates/x/tests/y.rs:5:5`).
 
 ci_report.py pr BASE_DIR HEAD_DIR DIFF_COVER_JSON OUT_MD
-    Write the PR comment comparing main (BASE_DIR) with the PR (HEAD_DIR),
-    each holding `cov.json` (`cargo llvm-cov report --json --summary-only`)
-    and `junit.xml`, and print a `::warning` on each run of changed lines no
-    test covers (from diff-cover's JSON report).
+    Write the PR comment comparing main (BASE_DIR, main's latest coverage
+    artifact) with the PR (HEAD_DIR), each holding `cov.json` (`cargo
+    llvm-cov report --json --summary-only`) and `junit.xml`, main's also
+    `sha`, the commit measured, and print a `::warning` on each run of
+    changed lines no test covers (from diff-cover's JSON report).
 """
 
 import json
@@ -135,6 +136,11 @@ def tests_section(base_dir, head_dir):
     return "\n\n".join(parts)
 
 
+def sha(run_dir):
+    """The short commit a coverage run measured."""
+    return f"`{(run_dir / 'sha').read_text().strip()[:8]}`"
+
+
 def pr(base_dir, head_dir, diff_cover, out):
     base_dir, head_dir = Path(base_dir), Path(head_dir)
     report = json.loads(Path(diff_cover).read_text())
@@ -148,7 +154,8 @@ def pr(base_dir, head_dir, diff_cover, out):
             "## Coverage and tests against main",
             coverage_section(base_dir, head_dir, report, uncovered),
             tests_section(base_dir, head_dir),
-            "<sub>From `cargo llvm-cov nextest`, on main and on this PR.</sub>",
+            f"<sub>From `cargo llvm-cov nextest`, on main at {sha(base_dir)} (its latest "
+            "coverage) and on this PR. Changed lines are this PR's own.</sub>",
         ]
     )
     Path(out).write_text(body + "\n")
