@@ -4844,3 +4844,5 @@ delete a:1 from t
 delete (a) from t
 delete `a from t
 delete .a from t
+select from select from t where where c
+exec from select from t where where c
