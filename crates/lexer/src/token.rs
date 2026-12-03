@@ -191,11 +191,14 @@ pub enum Token {
     At,
     #[token(",")]
     Comma,
-    #[token("<>")]
+    // q's comparison words: `<>` or `>>` (both not-equal), then any `>`s
+    // and `=`s, then any `:`s (`x>>=:y` is `x<>y`); `<=` and `>=`, then any
+    // `:`s (`x<=:y` is `x<=y`, no assignment).
+    #[regex(r"(<>|>>)[>=]*:*")]
     NotEq,
-    #[token("<=")]
+    #[regex(r"<=:*")]
     LtEq,
-    #[token(">=")]
+    #[regex(r">=:*")]
     GtEq,
     #[token("=")]
     Eq,
@@ -484,6 +487,22 @@ mod tests {
     ("`:a+b", "FileSymbol Plus Ident"),
     ("`a``", "Symbol Symbol Symbol"),
     ("x+:1", "Ident CompoundAssign Integer"),
+    ("x>>y", "Ident NotEq Ident"),    // `>>` is `<>`
+    ("x<>>=:y", "Ident NotEq Ident"), // ...either, then `>`s and `=`s, then `:`s
+    (">>>", "NotEq"),
+    ("x<>:y", "Ident NotEq Ident"),   // no assignment
+    ("x>><y", "Ident NotEq Lt Ident"),
+    ("x<>=:>y", "Ident NotEq Gt Ident"),
+    ("x<=:y", "Ident LtEq Ident"),    // `<=`, `>=` take `:`s
+    ("x>=::y", "Ident GtEq Ident"),
+    ("x<=>y", "Ident LtEq Gt Ident"),
+    ("x<:y", "Ident CompoundAssign Ident"),
+    ("x<<y", "Ident Lt Lt Ident"),
+    ("a>=:1", "Ident GtEq Integer"),
+    ("{x<>:}", "LBrace Ident NotEq RBrace"),
+    ("x<>-1", "Ident NotEq Minus Integer"), // the parser joins the sign
+    ("x>>/:y", "Ident NotEq EachRight Ident"),
+    ("x>>\\:y", "Ident NotEq EachLeft Ident"),
     ("x,:y", "Ident CompoundAssign Ident"),
     ("0Nm", "Month"),
     ("0Ng", "Guid"),
