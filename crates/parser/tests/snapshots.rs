@@ -453,6 +453,10 @@ const SHAPES: &[(&str, &[&str], &[&str])] = &[
     ("1 12:", &["ApplyExpr"], &["VectorExpr"]),
     // Before `from`, `where` is the function: no where clause.
     ("select a where b from t", &["FromClause"], &["WhereClause"]),
+    // Only `where` ends a `from` clause: `by` there is a name.
+    ("select from t by a", &["FromClause"], &["ByClause"]),
+    // `by` ends a `where` clause, and the query applies to the rest.
+    ("select from t where b by c", &["ApplyExpr", "WhereClause"], &["ByClause"]),
     ("select a by b where c from t", &["ByClause", "FromClause"], &["WhereClause"]),
     // `1e` then `+`: a projection of the real `1e`.
     ("1e+", &["InfixProjection"], &["Error"]),

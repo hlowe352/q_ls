@@ -4901,3 +4901,17 @@ exec from select from t where where c
 12:30D45v 12:00
 12:30D45.5t 12:00
 12:00 12:30D45v
+/ Only `where` ends a `from` clause; `by` and `from` end a `where` clause (#151).
+select from t by a
+select a from t by b where c
+select from t from u
+update from&by
+select from t where b by c
+select from t where b from u
+select from t where a in exec b from u by c
+select from select a from t by b
+exec a from t where b by c
+select a by b from t where c by d
+select from t where b,by
+select from t where f by
+select from select a from t where b where c
