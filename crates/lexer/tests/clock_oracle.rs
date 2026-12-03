@@ -44,7 +44,7 @@ impl Rng {
                     // Anything after the minutes, which the minute reader ignores.
                     1 => {
                         let tail = b"0123456789.:abexDTEZnu";
-                        for _ in 0..=self.below(3) {
+                        for _ in 0..=self.below(5) {
                             w.push(tail[self.below(tail.len())].into());
                         }
                     }
@@ -53,7 +53,9 @@ impl Rng {
             }
             _ => {
                 w += &self.digits(2);
-                w.push(':');
+                // The separator before the seconds: any char but a digit.
+                let seps = b":::.aDnuxZ";
+                w.push(seps[self.below(seps.len())].into());
                 w += &self.digits(2);
                 // Text starting with a letter, which may end a clock.
                 let letters = ["a", "D", "T", "Z", "u", "x1", "a:", "a.5", "ab"];
