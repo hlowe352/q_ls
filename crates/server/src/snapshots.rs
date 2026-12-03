@@ -67,16 +67,9 @@ fn tree(out: &mut String, syms: &[DocumentSymbol], depth: usize) {
 }
 
 /// Each fixture's [`render`], under a `== file` header.
-fn render_dir(dir: &Path) -> String {
-    let mut files: Vec<_> = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .collect();
-    files.sort();
+fn render_dir(dir: &str) -> String {
     let mut out = String::new();
-    for f in files {
-        let text = std::fs::read_to_string(&f).unwrap();
-        let name = f.file_name().unwrap().to_string_lossy();
+    for (name, text) in q_test_support::fixtures(dir) {
         let _ = write!(out, "== {name}\n{}", render(&Document::new(text, 0)));
     }
     out
@@ -87,7 +80,7 @@ fn snapshots() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let update = std::env::var("UPDATE_SNAPSHOTS").is_ok_and(|v| v == "1");
     for dir in ["real_q", "corpus"] {
-        let got = render_dir(&root.join("../parser/tests/data").join(dir));
+        let got = render_dir(dir);
         let path = root.join("tests/snapshots").join(format!("{dir}.txt"));
         // The render goes to a temp file to diff against, or with
         // UPDATE_SNAPSHOTS=1 over the snapshot.

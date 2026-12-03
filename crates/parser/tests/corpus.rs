@@ -45,20 +45,12 @@ fn wide_stack(f: impl FnOnce() + Send + 'static) {
 }
 
 fn run_corpus(dir_name: &str) {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/data")
-        .join(dir_name);
-    let mut total = 0;
+    let fixtures = q_test_support::fixtures(dir_name);
+    let total = fixtures.len();
     let mut failures = Vec::new();
-    for entry in std::fs::read_dir(&dir).expect("corpus dir") {
-        let path = entry.unwrap().path();
-        if path.extension().and_then(|s| s.to_str()) != Some("q") {
-            continue;
-        }
-        total += 1;
-        let errs = problems(&std::fs::read_to_string(&path).unwrap());
+    for (name, text) in fixtures {
+        let errs = problems(&text);
         if !errs.is_empty() {
-            let name = path.file_name().unwrap().to_string_lossy().into_owned();
             failures.push(format!("{name}: {}", errs.join("; ")));
         }
     }
