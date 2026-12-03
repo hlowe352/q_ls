@@ -590,12 +590,13 @@ fn amended_namespace(amend: &Amend) -> Option<SmolStr> {
 
 /// The namespace `node` switches to: `\d .ns` / `\d .`, or
 /// `system "d .ns"`. A bare `\d` (`system "d"`) only shows the current
-/// one.
+/// one, and `\d.ns` is a shell command: `d` takes its namespace after a
+/// blank.
 fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
-    let directive = match node.kind() {
+    let cmd = match node.kind() {
         SyntaxKind::SystemCmdStmt => {
             let t = tokens(node).find(|t| t.kind() == SyntaxKind::SystemCmd)?;
-            t.text().strip_prefix("\\d")?.to_string()
+            t.text()[1..].to_string()
         }
         SyntaxKind::ApplyExpr => {
             let apply = Apply::cast(node.clone())?;
@@ -603,11 +604,13 @@ fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
             if f.text() != "system" {
                 return None;
             }
-            let cmd = Literal::cast(apply.arg()?)?.chars()?;
-            cmd.strip_prefix('d')?.to_string()
+            Literal::cast(apply.arg()?)?.chars()?
         }
         _ => return None,
     };
+    let directive = cmd
+        .strip_prefix('d')
+        .filter(|d| d.starts_with([' ', '\t']))?;
     match directive.trim() {
         "." => Some(SmolStr::default()),
         ns if ns.starts_with('.') => Some(SmolStr::new(ns)),
