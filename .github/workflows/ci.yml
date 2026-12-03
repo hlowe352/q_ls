@@ -20,56 +20,35 @@ env:
 
 jobs:
   test:
-    name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: test (ubuntu-latest)
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       checks: write # the test results check
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-
     steps:
       - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/rust-setup
+      - uses: ./.github/actions/checks
         with:
-          tools: cargo-nextest@0.9.152
+          os: ubuntu-latest
 
-      - name: cargo fmt
-        run: |
-          cargo fmt --check
-          cargo fmt --check --manifest-path fuzz/Cargo.toml
-
-      - name: cargo build
-        run: cargo build --workspace --all-targets
-
-      - name: cargo clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings -W clippy::pedantic
-
-      # Like `cargo test --workspace --all-targets`, plus JUnit XML.
-      - name: cargo nextest
-        run: cargo nextest run --workspace --all-targets --profile ci
-
-      # A fork PR's token can't write checks.
-      - name: test results
-        if: ${{ !cancelled() && !github.event.pull_request.head.repo.fork && hashFiles('target/nextest/ci/junit.xml') != '' }}
-        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
+  # macOS runners are scarce (five at once on the free plan), so macOS runs
+  # only on main and on PRs into main: a stacked PR skips it (a skipped job
+  # passes its required check), and runs it on its first push once its base
+  # is main, which the strict ruleset forces before merging (retargeting
+  # alone starts no run). A stacked PR's `base_ref` is its stack's root,
+  # main; `pull_request.base.ref` is its own base.
+  test-macos:
+    name: test (macos-latest)
+    if: github.event_name == 'push' || github.event.pull_request.base.ref == 'main'
+    runs-on: macos-latest
+    permissions:
+      contents: read
+      checks: write # the test results check
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/checks
         with:
-          report_paths: target/nextest/ci/junit.xml
-          check_name: test results (${{ matrix.os }})
-          # They'd land on the suite name: nextest's JUnit names no file.
-          skip_annotations: true
-
-      - name: annotate failing tests
-        if: ${{ failure() && hashFiles('target/nextest/ci/junit.xml') != '' }}
-        run: python3 .github/scripts/ci_report.py failures target/nextest/ci/junit.xml
-
-      - name: cargo doc
-        run: cargo doc --workspace --no-deps
-        env:
-          RUSTDOCFLAGS: "-D warnings"
+          os: macos-latest
 
   # Coverage and tests, measured once per push. On main, kept as the
   # `main-coverage` artifact; on a PR, compared with the latest one as a
