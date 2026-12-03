@@ -4846,3 +4846,28 @@ delete `a from t
 delete .a from t
 select from select from t where where c
 exec from select from t where where c
+1e.h
+1e.
+1e.5
+0xe. 2020.01.01
+2020e.
+12e.D
+1e:2
+1e:
+1e5:
+1.5:
+.5:eac
+.5:each
+1.5:2c
+2b:1c
+1:2c
+12:30e:u
+1e+5.h
+1e-.h
+1ee.h
+1eee.h
+1ee-
+1ee-c
+12::2
+1a:.
+0W:.h

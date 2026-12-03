@@ -23,12 +23,13 @@ use logos::Logos;
 // A clock body any of `u`, `v` or `t` may follow: `12:`, `12:30`,
 // `12:30:45`, `12:30:45:`, `12:30:45.678`; not `12:30:` (only `u`).
 #[logos(subpattern clock = r"[0-9]{2,}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]*)?)?)?")]
-// What continues a number-like word (`2b`, `1e-5`, `12:30v`): a letter,
-// digit or `.`, or a `link`: `e-`, but `e+` only before a digit (`1e-` is
-// one bad word, `1e+` the real `1e` then `+`), or a `:` between a digit
-// and a letter or digit. `NumChar` leaves `x` out of its second step.
-#[logos(subpattern link = r"e-|e\+[0-9]|[0-9]:[0-9A-Za-z]")]
-#[logos(subpattern word = r"[0-9A-Za-z.]|(?&link)")]
+// A number-like word (`2b`, `1e-5`, `12:30v`) is a digit and a run of
+// steps: a letter or digit, where an `e` takes the next char with it (a
+// letter, digit or `-`, or a `+` or `.` before a digit); then any `.`s and
+// `:`s. A `.` or `:` can't follow an unpaired `e`, which can only come last:
+// `1e.h` is the real `1e` applied to `.h` and `1e+` is `1e` then `+`, but
+// `1ee.h`, `1e-.h` and `12::2` are each one bad word.
+#[logos(subpattern step = r"([0-9A-Za-df-z]|e([0-9A-Za-z-]|[+.][0-9]))[.:]*")]
 // One char of a string, as q 4.1 reads it: a printable ASCII byte, a tab,
 // newline, form feed, carriage return or DEL (other control bytes are
 // errors), or an escape (`\n \r \t \/ \\ \"`, octal `\000` to `\377`; any
@@ -131,7 +132,7 @@ pub enum Token {
     /// byte, whose second char is `x` (`1xc` is an error, `0xc` the byte
     /// `0x0c`); the `c` ends the word (`1cd` is an error).
     #[regex(
-        r"(\.[0-9]|[0-9]([0-9A-Za-wyz.]|(?&link)))(?&word)*:?c|[0-9]c",
+        r"((\.[0-9]|[0-9]\.)[.:]*|[0-9]([0-9A-Za-df-wyz][.:]*|e([0-9A-Za-z-]|[+.][0-9])[.:]*))(?&step)*e?c|[0-9]e?c",
         priority = 2
     )]
     NumChar,
@@ -323,7 +324,7 @@ pub enum Token {
     /// (`2b`, `1.5i`), and a literal q doesn't let a `:` follow (`1.5:`,
     /// `0D12:30:`). Lowest priority, so only wins as the longest match: `12:`
     /// stays a minute and `1:` a file verb.
-    #[regex(r"\.?[0-9](?&word)*:?", priority = 0)]
+    #[regex(r"((\.[0-9]|[0-9]\.)[.:]*|[0-9])(?&step)*e?|[0-9]:", priority = 0)]
     #[regex(r#""([^"\\]|\\.)*""#, priority = 0)]
     Error,
 }
@@ -405,6 +406,24 @@ mod tests {
     ("1e-x", "Error"),
     ("1e- 2", "Error Integer"),
     ("1e-c", "NumChar"),
+    ("1e.h", "Float DottedIdent"), // an unpaired `e` stops a `.`
+    ("1e.", "Float Dot"),
+    ("1e:2", "Float Colon Integer"), // ...and a `:`
+    ("1e:", "Float Colon"),
+    ("0xe.", "Byte Dot"),
+    ("12:30e:u", "Error Colon Ident"),
+    ("1e.5", "Error"),            // `e` takes the next char: a digit after `.`
+    ("1e+5.h", "Error"),
+    ("1e-.h", "Error"),           // ...a `-`
+    ("1ee.h", "Error"),           // ...or a letter, then `.`s and `:`s may follow
+    ("1eee.h", "Error DottedIdent"),            // the third `e` is unpaired
+    ("1ee-", "Error Minus"),
+    ("1ee-c", "Error Minus Ident"),
+    ("12::2", "Error"),           // `.`s and `:`s follow any other char
+    ("1a:.", "Error"),
+    (".5:eac", "NumChar"),
+    (".5:each", "Error"),         // ...but the `c` must end the word
+    ("1:2c", "FileOp1 NumChar"),  // a first digit's `:` is the file verb
     ("1e-5", "Float"),
     ("1e+5", "Float"),
     ("0e", "Float"),
