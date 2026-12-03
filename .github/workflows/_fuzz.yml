@@ -20,9 +20,6 @@ on:
         type: string
         required: true
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   fuzz:
     name: ${{ matrix.target }} target

@@ -1,7 +1,8 @@
 name: rust setup
 description: >-
-  Install the toolchain a rust-toolchain.toml pins, restore the cargo cache,
-  and install cargo tools. Runs after actions/checkout.
+  Colour cargo's output, install the toolchain a rust-toolchain.toml pins,
+  restore the cargo cache, and install cargo tools. Runs after
+  actions/checkout.
 
 inputs:
   directory:
@@ -20,6 +21,10 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: colour cargo's output
+      shell: bash
+      run: echo "CARGO_TERM_COLOR=always" >> "$GITHUB_ENV"
+
     - name: install toolchain from rust-toolchain.toml
       shell: bash
       working-directory: ${{ inputs.directory }}
