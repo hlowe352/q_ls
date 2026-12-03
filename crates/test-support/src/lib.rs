@@ -2,11 +2,13 @@
 //! which are skipped when no q binary is found; and the q fixtures the
 //! tests and benchmarks run over.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// `s` as a q string literal: `a"b` gives `"a\"b"`.
+/// `s` as a q string literal: `a"b` gives `"a\"b"`, and a control char
+/// other than `\n` `\r` `\t` an octal escape (`\001`), as q rejects most raw.
 #[must_use]
 pub fn qstr(s: &str) -> String {
     let mut out = String::from("\"");
@@ -16,6 +18,7 @@ pub fn qstr(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
+            c if c < ' ' => write!(out, "\\{:03o}", u32::from(c)).unwrap(),
             c => out.push(c),
         }
     }
@@ -91,4 +94,25 @@ pub fn real_q() -> Vec<String> {
         .into_iter()
         .map(|(_, text)| text)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    /// Text, and the q string literal that reads back as it.
+    const CASES: &[(&str, &str)] = &[
+        ("", r#""""#),
+        ("a b", r#""a b""#),
+        ("a\"b", r#""a\"b""#),
+        ("a\\b", r#""a\\b""#),
+        ("\n\r\t", r#""\n\r\t""#),
+        ("\u{0}\u{1}\u{c}\u{1f}", r#""\000\001\014\037""#),
+        ("é", r#""é""#),
+    ];
+
+    #[test]
+    fn qstr_quotes() {
+        for (text, literal) in CASES {
+            assert_eq!(super::qstr(text), *literal, "{text:?}");
+        }
+    }
 }
