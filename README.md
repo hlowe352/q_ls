@@ -24,9 +24,9 @@ cargo test --workspace --all-targets
 `rustup` installs the pinned toolchain (`rust-toolchain.toml`) on first build.
 Optional tools:
 
-- a q 4.1 binary (`$Q_BIN`, else `~/.kx/bin/q`): two test suites compare the
-  parser's trees and the binder's global definitions against real q, and are
-  skipped without it
+- a q 4.1 binary (`$Q_BIN`, else `~/.kx/bin/q`): the oracle tests compare the
+  lexer's clock readers, the parser's trees and the binder's global
+  definitions against real q, and are skipped without it
 - `cargo-fuzz`: the fuzz targets in `fuzz/`, built with the nightly pinned in `fuzz/rust-toolchain.toml`
 - `cargo-llvm-cov`: coverage
 
