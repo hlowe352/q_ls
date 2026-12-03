@@ -585,6 +585,7 @@ name = "q-lexer"
 version = "0.1.0"
 dependencies = [
  "logos",
+ "q-test-support",
 ]
 
 [[package]]

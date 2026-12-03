@@ -13,6 +13,7 @@
 //! let tokens: Vec<_> = Token::lexer("x:42+y").collect();
 //! ```
 
+pub mod clock;
 pub mod token;
 
 pub use token::Token;
