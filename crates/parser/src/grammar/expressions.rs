@@ -452,11 +452,13 @@ pub(crate) fn at_separator(p: &Parser) -> bool {
 /// A literal token that is a [`LiteralExpr`](SyntaxKind::LiteralExpr)
 /// (`` `:path `` is a `FileSymbolExpr`).
 pub(crate) fn is_literal(kind: SyntaxKind) -> bool {
-    is_scalar_literal(kind)
-        || matches!(
-            kind,
-            Boolean | BooleanList | Byte | ByteList | Char | String | Symbol
-        )
+    is_scalar_literal(kind) || is_bit_literal(kind) || matches!(kind, Char | String | Symbol)
+}
+
+/// Boolean and byte literals, atoms or lists (`1b`, `101b`, `0x2a`,
+/// `0x0102`), which take no sign.
+pub(crate) fn is_bit_literal(kind: SyntaxKind) -> bool {
+    matches!(kind, Boolean | BooleanList | Byte | ByteList)
 }
 
 /// Literals that form a vector when space-separated (`1 2 3`). Other
