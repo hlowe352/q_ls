@@ -18,11 +18,6 @@ use logos::Logos;
 // not `D12:30:` or `D12:30:45.5:`). q also takes a bare `T:`.
 #[logos(subpattern hmsn = r"([0-9]{1,2}|[0-9]{2}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]{0,8}|\.[0-9]{9,}:?)?)?)?)?")]
 #[logos(subpattern hmsm = r"(:|[0-9]{1,2}|[0-9]{2}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]{0,2}|\.[0-9]{3,}:?)?)?)?)?")]
-// A clock with seconds: `12:30:45`.
-#[logos(subpattern hms = r"[0-9]{2,}:[0-5][0-9]:[0-5][0-9]")]
-// A clock body any of `u`, `v` or `t` may follow: `12:`, `12:30`,
-// `12:30:45`, `12:30:45:`, `12:30:45.678`; not `12:30:` (only `u`).
-#[logos(subpattern clock = r"[0-9]{2,}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]*)?)?)?")]
 // A number-like word (`2b`, `1e-5`, `12:30v`) is a digit and a run of
 // steps: a letter or digit, where an `e` takes the next char with it (a
 // letter, digit or `-`, or a `+` or `.` before a digit); then any `.`s and
@@ -76,40 +71,34 @@ pub enum Token {
     #[regex(r"0[Nn]g")]
     Guid,
 
-    /// Timespan literal: `1D`, `0D00`, `0D12:30:00.000000000`, `5n`, `0Nn`,
-    /// and a clock with a fraction of five or more digits,
-    /// `12:30:45.12345`; with nine or more a `:` may follow
-    #[regex(r"[0-9]+D(?&hmsn)|(?&hms)\.([0-9]{5,8}|[0-9]{9,}:?)|[0-9]+n|0[NWnw]n")]
+    /// Timespan literal: `1D`, `0D00`, `0D12:30:00.000000000`, `5n`, `0Nn`
+    /// (a timespan written as a clock is a [`Token::Clock`])
+    #[regex(r"[0-9]+D(?&hmsn)|[0-9]+n|0[NWnw]n")]
     Timespan,
 
     /// Datetime literal: `2024.01.15T12:30:00.000`, `0Nz`
     #[regex(r"(?&ymd)T(?&hmsm)|0[NWnw]z")]
     Datetime,
 
-    // A clock time's type is its type letter's, `u`, `v` or `t`, which may
-    // follow any clock (`12:30v` is a second, `12:30:45.678u` a minute,
-    // `12:30:45.6:u` too, but `12:30:45.6:t` an error: a `:` between a
-    // fraction and `t` needs three digits),
-    // else its shape's. A trailing `:` ends a time early, and may follow a
-    // seconds clock's letter, making a time (`12:30:45u:`).
-    /// Minute literal: `12:30`, `12:` and `12:30:` (a trailing colon ends a
-    /// time early), `325:`, `12:30u`, `12:30:45u`, `5u`, `0Nu`
-    #[regex(r"[0-9]{2,}:([0-5][0-9]:?)?|((?&clock)|(?&hms)\.[0-9]*:|[0-9]{2,}:[0-5][0-9]:)u|[0-9]+u|0[NWnw]u")]
+    /// A clock word: two or more digits, `:`, and the rest of a number-like
+    /// word (`12:30`, `123:45v`, `12:30:45.678`, `12:30:45.12345`). Its type
+    /// is its clock reader's ([`crate::clock::Reader::of_word`]), sign and
+    /// all: `12:30` is a minute, `-12:30:45.6789` a timespan and `12:30b`
+    /// none. The parser retypes it so (it never reaches the tree), and
+    /// checks where it stands whether q reads it (`12:60` is no minute).
+    #[regex(r"[0-9]{2,}:[.:]*(?&step)*e?", priority = 1)]
+    Clock,
+
+    /// Minute literal not written as a clock: `5u`, `0Nu`
+    #[regex(r"[0-9]+u|0[NWnw]u")]
     Minute,
 
-    /// Second literal: `12:30:45`, `12:30:45:`, `12:30:45.` (an empty
-    /// fraction, a time after a longer hour), `12:30:45:v`, `12:30v`, `5v`,
-    /// `0Nv`; not `12:30:v`
-    #[regex(r"(?&hms):?|[0-9]{2}:[0-5][0-9]:[0-5][0-9]\.|((?&clock)|(?&hms)\.[0-9]*:)v|[0-9]+v|0[NWnw]v")]
+    /// Second literal not written as a clock: `5v`, `0Nv`
+    #[regex(r"[0-9]+v|0[NWnw]v")]
     Second,
 
-    /// Time literal: `12:30:45.678`, a fraction of one to four digits,
-    /// `12:30:45t`, `12:30t`, `5t`, `0Nt`; a trailing `:` after exactly
-    /// three decimals (`12:30:45.678:`) or a seconds clock's letter
-    /// (`12:30:45t:`, `12:30:45v:`)
-    #[regex(
-        r"(?&hms)(\.[0-9]{1,4}|\.[0-9]{3}:|[uvt]:)|[0-9]{3,}:[0-5][0-9]:[0-5][0-9]\.|((?&clock)|(?&hms)\.[0-9]{3,}:)t|[0-9]+t|0[NWnw]t"
-    )]
+    /// Time literal not written as a clock: `5t`, `0Nt`
+    #[regex(r"[0-9]+t|0[NWnw]t")]
     Time,
 
     /// Byte atom: one or two hex digits, `0x2A`, `0x0`
@@ -202,11 +191,14 @@ pub enum Token {
     At,
     #[token(",")]
     Comma,
-    #[token("<>")]
+    // q's comparison words: `<>` or `>>` (both not-equal), then any `>`s
+    // and `=`s, then any `:`s (`x>>=:y` is `x<>y`); `<=` and `>=`, then any
+    // `:`s (`x<=:y` is `x<=y`, no assignment).
+    #[regex(r"(<>|>>)[>=]*:*")]
     NotEq,
-    #[token("<=")]
+    #[regex(r"<=:*")]
     LtEq,
-    #[token(">=")]
+    #[regex(r">=:*")]
     GtEq,
     #[token("=")]
     Eq,
@@ -214,7 +206,9 @@ pub enum Token {
     Lt,
     #[token(">")]
     Gt,
-    #[token(".")]
+    /// `.`, or with one or more `:`s the verb `.:` (`value`; `.::` and `.:::`
+    /// are `.:` too).
+    #[regex(r"\.(::*)?")]
     Dot,
 
     // -----------------------------------------------------------------------
@@ -225,35 +219,38 @@ pub enum Token {
     #[regex(r"[-+*%><~=_#$!|&?^,@]::?", priority = 3)]
     CompoundAssign,
 
-    /// File I/O operators `0:`, `1:`, `2:`
-    #[token("0:", priority = 5)]
+    /// File I/O operators `0:`, `1:`, `2:`, and with more `:`s one word,
+    /// another verb (`0::`, `x 2:::y`); no other number takes `::` (`3::`
+    /// is an error).
+    #[regex("0::*", priority = 5)]
     FileOp0,
-    #[token("1:", priority = 5)]
+    #[regex("1::*", priority = 5)]
     FileOp1,
-    #[token("2:", priority = 5)]
+    #[regex("2::*", priority = 5)]
     FileOp2,
 
-    /// Global assign `::` — must come before single `:`
+    /// Global assign `::`
     #[token("::")]
     ColonColon,
 
-    /// Assignment / return `:` (also used in adverbs below)
+    /// Assignment / return `:`
     #[token(":")]
     Colon,
 
     // -----------------------------------------------------------------------
-    // Adverbs (compound tokens — must be before their component tokens)
+    // Adverbs. q reads `':`, `/:` or `\:` followed by more `:`s as one word
+    // with the same meaning: `f'::` is `f':`, `f/:::` is `f/:`.
     // -----------------------------------------------------------------------
     /// Each-prior `':`
-    #[token("':")]
+    #[regex("'::*")]
     EachPrior,
 
     /// Each-right `/:`
-    #[token("/:")]
+    #[regex("/::*")]
     EachRight,
 
     /// Each-left `\:`
-    #[token("\\:")]
+    #[regex(r"\\::*")]
     EachLeft,
 
     /// Each `'`
@@ -324,7 +321,9 @@ pub enum Token {
     /// (`2b`, `1.5i`), and a literal q doesn't let a `:` follow (`1.5:`,
     /// `0D12:30:`). Lowest priority, so only wins as the longest match: `12:`
     /// stays a minute and `1:` a file verb.
-    #[regex(r"((\.[0-9]|[0-9]\.)[.:]*|[0-9])(?&step)*e?|[0-9]:", priority = 0)]
+    // A digit then `:`s is one bad word (`3::`), but `0:`-`2:` and their
+    // `::` forms, which tie in length, are the file verbs.
+    #[regex(r"((\.[0-9]|[0-9]\.)[.:]*|[0-9])(?&step)*e?|[0-9]::*", priority = 0)]
     #[regex(r#""([^"\\]|\\.)*""#, priority = 0)]
     Error,
 }
@@ -411,7 +410,7 @@ mod tests {
     ("1e:2", "Float Colon Integer"), // ...and a `:`
     ("1e:", "Float Colon"),
     ("0xe.", "Byte Dot"),
-    ("12:30e:u", "Error Colon Ident"),
+    ("12:30e:u", "Clock Colon Ident"),
     ("1e.5", "Error"),            // `e` takes the next char: a digit after `.`
     ("1e+5.h", "Error"),
     ("1e-.h", "Error"),           // ...a `-`
@@ -419,7 +418,7 @@ mod tests {
     ("1eee.h", "Error DottedIdent"),            // the third `e` is unpaired
     ("1ee-", "Error Minus"),
     ("1ee-c", "Error Minus Ident"),
-    ("12::2", "Error"),           // `.`s and `:`s follow any other char
+    ("12::2", "Clock"),           // `.`s and `:`s follow any other char
     ("1a:.", "Error"),
     (".5:eac", "NumChar"),
     (".5:each", "Error"),         // ...but the `c` must end the word
@@ -463,6 +462,24 @@ mod tests {
     ("':", "EachPrior"),
     ("/:", "EachRight"),
     ("\\:", "EachLeft"),
+    ("'::", "EachPrior"),     // more `:`s are part of the word
+    ("f/:::", "Ident EachRight"),
+    ("f\\::", "Ident EachLeft"),
+    (".:", "Dot"),
+    (".::", "Dot"),
+    ("x .: y", "Ident Dot Ident"),
+    ("x/::y", "Ident EachRight Ident"),
+    ("x.::y", "Ident ColonColon Ident"),  // `x.` is a name
+    (".:5", "Dot Integer"),
+    (".a::1", "DottedIdent ColonColon Integer"),
+    (".::5", "Dot Integer"),
+    ("..:", "Dot Dot"),           // `.` then `.:`
+    ("x[1].:2", "Ident LBracket Integer RBracket Dot Integer"),
+    ("12:30/::", "Clock EachRight"),
+    ("0D12:30/::", "Timespan EachRight"),
+    ("12:30.::", "Clock"),        // one word, as in q; the parser rejects it
+    ("1.::", "Error"),
+    ("2020.01.01.::", "Error"),
     ("'", "Each"),
     ("a\nb", "Ident Newline Ident"),
     ("\\\\", "Exit"),
@@ -470,7 +487,7 @@ mod tests {
     ("\\", "Backslash"),
     ("2024.01.15", "Date"),
     ("0Nd", "Date"),
-    ("12:30:00.000", "Time"),
+    ("12:30:00.000", "Clock"),
     ("0Nt", "Time"),
     ("2024.01.15D12:30:00.000000000", "Timestamp"),
     ("= < >", "Eq Lt Gt"),
@@ -485,6 +502,15 @@ mod tests {
     ("0: x", "FileOp0 Ident"),
     ("1:", "FileOp1"),
     ("2:", "FileOp2"),
+    ("0::", "FileOp0"),
+    ("2:::", "FileOp2"),
+    ("1 2::", "Integer FileOp2"),
+    ("0::x", "FileOp0 Ident"),
+    ("3::", "Error"),
+    ("00::", "Clock"),  // a clock word q rejects (the parser says so)
+    ("1j::", "Error"),
+    ("11::", "Clock"),
+    ("12:30::", "Clock"),
     ("x:0", "Ident Colon Integer"),
     ("`:data.csv", "FileSymbol"),
     ("`:/abs/path", "FileSymbol"),
@@ -495,6 +521,22 @@ mod tests {
     ("`:a+b", "FileSymbol Plus Ident"),
     ("`a``", "Symbol Symbol Symbol"),
     ("x+:1", "Ident CompoundAssign Integer"),
+    ("x>>y", "Ident NotEq Ident"),    // `>>` is `<>`
+    ("x<>>=:y", "Ident NotEq Ident"), // ...either, then `>`s and `=`s, then `:`s
+    (">>>", "NotEq"),
+    ("x<>:y", "Ident NotEq Ident"),   // no assignment
+    ("x>><y", "Ident NotEq Lt Ident"),
+    ("x<>=:>y", "Ident NotEq Gt Ident"),
+    ("x<=:y", "Ident LtEq Ident"),    // `<=`, `>=` take `:`s
+    ("x>=::y", "Ident GtEq Ident"),
+    ("x<=>y", "Ident LtEq Gt Ident"),
+    ("x<:y", "Ident CompoundAssign Ident"),
+    ("x<<y", "Ident Lt Lt Ident"),
+    ("a>=:1", "Ident GtEq Integer"),
+    ("{x<>:}", "LBrace Ident NotEq RBrace"),
+    ("x<>-1", "Ident NotEq Minus Integer"), // the parser joins the sign
+    ("x>>/:y", "Ident NotEq EachRight Ident"),
+    ("x>>\\:y", "Ident NotEq EachLeft Ident"),
     ("x,:y", "Ident CompoundAssign Ident"),
     ("0Nm", "Month"),
     ("0Ng", "Guid"),
@@ -517,11 +559,11 @@ mod tests {
     ("2D", "Timespan"),
     ("0D", "Timespan"),
     ("0Nz", "Datetime"),
-    ("12:30", "Minute"),
+    ("12:30", "Clock"),
     ("0Nu", "Minute"),
-    ("12:30:45", "Second"),
+    ("12:30:45", "Clock"),
     ("0Nv", "Second"),
-    ("12:30:45.678", "Time"),
+    ("12:30:45.678", "Clock"),
     ("0xABCD", "ByteList"),
     ("0x0011223344", "ByteList"),
     ("0xAB", "Byte"),
@@ -566,19 +608,19 @@ mod tests {
     ("0D1:30", "Error"),
     ("5n", "Timespan"),
     ("0wu", "Minute"),
-    ("12:30u", "Minute"),
-    ("99:59", "Minute"),
-    ("12:30:00t", "Time"),
+    ("12:30u", "Clock"),
+    ("99:59", "Clock"),
+    ("12:30:00t", "Clock"),
     ("0Wd", "Date"),
     ("0x", "ByteList"),
     (".adv.sr.223", "DottedIdent"),
     ("x.", "Ident"),
     ("a.1", "Ident"),
     ("1:2", "FileOp1 Integer"),
-    ("12:", "Minute"),
-    ("325:", "Minute"),
-    ("12:30:", "Minute"),
-    ("12:30:45:", "Second"),
+    ("12:", "Clock"),
+    ("325:", "Clock"),
+    ("12:30:", "Clock"),
+    ("12:30:45:", "Clock"),
     ("100D12:", "Timespan"),
     ("2000.01.01D12:", "Timestamp"),
     // A trailing `:` only after a whole time field (q 4.1).
@@ -588,53 +630,53 @@ mod tests {
     ("2000.01.01T12:30:45:", "Datetime"),
     ("2000.01.01T12:30:45.123:", "Datetime"),
     ("2000.01.01T:", "Datetime"),
-    ("12:30:45v:", "Time"),     // a letter then `:` makes a time
-    ("12:30:45u:", "Time"),
-    ("12:30v", "Second"),
-    ("12:30t", "Time"),
-    ("12:v", "Second"),
-    ("12:t", "Time"),
-    ("123:45v", "Second"),
-    ("12:30:45u", "Minute"),
-    ("12:30:45:u", "Minute"),
-    ("12:30:45:t", "Time"),
-    ("12:30:45.678u", "Minute"),
-    ("12:30:45.678v", "Second"),
-    ("12:30:45.u", "Minute"),
-    ("12:30:u", "Minute"),
-    ("12:30:v", "Error"),       // only `u` follows `12:30:`
-    ("12:30:t", "Error"),
-    ("12:30u:", "Error"),
-    ("12:30:45.678t:", "Error"),
-    ("12:30:45.678:u", "Minute"),  // a fraction, then `:`, then a letter
-    ("12:30:45.6:v", "Second"),
-    ("12:30:45.:u", "Minute"),
-    ("12:30:45.678:t", "Time"),
-    ("12:30:45.6789:t", "Time"),
-    ("12:30:45.6:t", "Error"),     // ...`t` only after three digits
-    ("12:30:45.6:", "Error"),
-    ("12:00:00.", "Second"),       // a fraction's digits set the type
-    ("12:00:00.1", "Time"),
-    ("12:00:00.1234", "Time"),
-    ("12:00:00.12345", "Timespan"),
-    ("12:00:00.123456789", "Timespan"),
-    ("12:00:00.123456789:", "Timespan"),
-    ("12:00:00.12345678:", "Error"),
-    ("12:00:00.12345678u", "Minute"),
-    ("123:30:45.", "Time"),          // ...but a longer hour's is a time
-    ("12:30:45.6t", "Time"),
-    ("12:30:45.t", "Time"),
-    ("12:30:45:v", "Second"),
-    ("12:30:45t:", "Time"),
-    ("12:30:45.123:", "Time"),
+    ("12:30:45v:", "Clock"),     // a letter then `:` makes a time
+    ("12:30:45u:", "Clock"),
+    ("12:30v", "Clock"),
+    ("12:30t", "Clock"),
+    ("12:v", "Clock"),
+    ("12:t", "Clock"),
+    ("123:45v", "Clock"),
+    ("12:30:45u", "Clock"),
+    ("12:30:45:u", "Clock"),
+    ("12:30:45:t", "Clock"),
+    ("12:30:45.678u", "Clock"),
+    ("12:30:45.678v", "Clock"),
+    ("12:30:45.u", "Clock"),
+    ("12:30:u", "Clock"),
+    ("12:30:v", "Clock"),       // only `u` follows `12:30:`
+    ("12:30:t", "Clock"),
+    ("12:30u:", "Clock"),
+    ("12:30:45.678t:", "Clock"),
+    ("12:30:45.678:u", "Clock"),  // a fraction, then `:`, then a letter
+    ("12:30:45.6:v", "Clock"),
+    ("12:30:45.:u", "Clock"),
+    ("12:30:45.678:t", "Clock"),
+    ("12:30:45.6789:t", "Clock"),
+    ("12:30:45.6:t", "Clock"),     // ...`t` only after three digits
+    ("12:30:45.6:", "Clock"),
+    ("12:00:00.", "Clock"),       // a fraction's digits set the type
+    ("12:00:00.1", "Clock"),
+    ("12:00:00.1234", "Clock"),
+    ("12:00:00.12345", "Clock"),
+    ("12:00:00.123456789", "Clock"),
+    ("12:00:00.123456789:", "Clock"),
+    ("12:00:00.12345678:", "Clock"),
+    ("12:00:00.12345678u", "Clock"),
+    ("123:30:45.", "Clock"),          // ...but a longer hour's is a time
+    ("12:30:45.6t", "Clock"),
+    ("12:30:45.t", "Clock"),
+    ("12:30:45:v", "Clock"),
+    ("12:30:45t:", "Clock"),
+    ("12:30:45.123:", "Clock"),
     ("0D12:30:", "Error"),
     ("0D1:", "Error"),
     ("0D:", "Error"),
     ("0D12:30:45.5:", "Error"),
     ("2000.01.01D12:30:", "Error"),
     ("2000.01.01T12:30:", "Error"),
-    ("12:30:45.12:", "Error"),
-    ("12:30u:", "Error"),
+    ("12:30:45.12:", "Clock"),
+    ("12:30u:", "Clock"),
     // Only a time can end in `:`; `0:`, `1:` and `2:` are file verbs.
     ("2000.01.01:", "Error"),
     ("2000.01m:", "Error"),
@@ -645,20 +687,20 @@ mod tests {
     ("0x01:", "Error"),
     ("3:", "Error"),
     ("2000.01.01 :", "Date Colon"),
-    ("10: x", "Minute Ident"),
+    ("10: x", "Clock Ident"),
     ("0:x", "FileOp0 Ident"),
     // Number-like words that are no literal are one error token.
     ("2b", "Error"),
     ("1E5", "Error"),
     ("1.22i", "Error"),
     ("1e22i", "Error"),
-    ("12:60", "Error"),
-    ("10:x", "Error"),
-    ("10:1", "Error"),
-    ("12:5", "Error"),
+    ("12:60", "Clock"),
+    ("10:x", "Clock"),
+    ("10:1", "Clock"),
+    ("12:5", "Clock"),
     ("2024.13.01", "Error"),
     ("1..2", "Error"),
-    ("12:42:62346.123", "Error"),
+    ("12:42:62346.123", "Clock"),
     ];
 
     #[test]

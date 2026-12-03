@@ -4871,3 +4871,144 @@ exec from select from t where where c
 12::2
 1a:.
 0W:.h
+/ Clock words are read by their readers: alone or last by their own, earlier by the vector's.
+100:30:45t 0N
+100:30:45t
+12:60 12:00
+12:00 12:60
+12:60 0N
+0N 12:60
+12:60 2020.01.02D12:00
+12:30:45ab
+12:30:45a.5
+12:30:45:5
+12:30:45a
+12:30:45.123456789xn
+12:30:45.6u 12:00
+12:30v 00:00:00v
+/ Vector clock items: typed by their length, read as the vector's type (#168, #129).
+12:30:v 00:00u
+12:30:t 00:00u
+12:30u: 00:00u
+12:30:45.6:t 00:00u
+12:30:45.6:t 00:00:00v
+2020.01.02D12:00 12:00.4
+2020.01.02T12:00 23:30:45:5
+12:30:45 2020.01.02D12:00
+12:30:45.6789u 2020.01.02D12:00
+24:00:45:5 23:59a00a
+12:30:45t 12:00
+12:30D45v 12:00
+12:30D45.5t 12:00
+12:00 12:30D45v
+/ Only `where` ends a `from` clause; `by` and `from` end a `where` clause (#151).
+select from t by a
+select a from t by b where c
+select from t from u
+update from&by
+select from t where b by c
+select from t where b from u
+select from t where a in exec b from u by c
+select from select a from t by b
+exec a from t where b by c
+select a by b from t where c by d
+select from t where b,by
+select from t where f by
+select from select a from t where b where c
+/ Comparison words: `<>`/`>>` take `>`s, `=`s, then `:`s; `<=`/`>=` take `:`s (#155).
+x>>y
+>>
+x>>
+x>>>y
+x<>>y
+x>>=:y
+x<>:y
+a<>:1
+x<=:y
+x>=::y
+(<>:)
+>>x
+x>><y
+x<=>y
+x>>/y
+a>=:1
+{x<>:}
+x<>-1
+x>>/:y
+x>>\:y
+x<>=y
+/ `0:`, `1:`, `2:` take more `:`s as one word; no other number takes `::` (#153).
+0::
+1::
+2::
+0:::
+1 2::
+x 0::
+x 0::1
+0::/
+(0::)
+f[0::]
+a:0::
+0::[x;y]
+3::
+11::
+00::
+0::1
+-0::
+0::-1
+x 0::-1
+/ A boolean or byte takes no sign (#152).
+x -1b
+x-1b
+x - 1b
+1 -11b
+x -0x01
+x-0x01
+x*-1b
+1 2-1b
+x- 1b
+(x) -1b
+f[a] -1b
+"ab" -1b
+`a -1b
+1b-1b
+x -01b
+1 -0x
+(x)-1b
+`a-1b
+/ `':`, `/:`, `\:` and `.:` take more `:`s as one word (#154).
+'::
+':
+.::
+.:
+f/::
+f/:::
+f\::
+f'::
+f':::
+do/::
+(f/::)
+f/::[x]
+x .: y
+(.:)
+x f/:: y
+a:/::
+f//::
+f/:/::
++/::
+x+/::y
+'::x
+x'::y
+f/::x
+.:x
+x/::
+(/::)
+.:::
+'::::
+(x).::y
+x .:: y
+x .:-1
+x[1].:2
+"a".::y
+12:30/::
+0D12:30/::

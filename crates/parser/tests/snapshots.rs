@@ -171,6 +171,7 @@ fn error_spans() {
         .chain(PARAM_SLOTS)
         .chain(ENTRY_NAMES)
         .chain(TOO_MANY_PARAMS)
+        .chain(SIGNED_BITS)
     {
         let p = parse(src);
         let spans: Vec<_> = p
@@ -314,10 +315,22 @@ const PREFIX_VERBS: &[(&str, &str)] = &[
     ("-x", "-"), ("+ 1", "+"), ("#x", "#"), ("::x", "::"), ("x - - y", "-"),
     ("x*-y", "-"), ("+/x", "+/"), ("+/1 2 3", "+/"), ("+\\'x", "+\\'"),
     ("f/:\\:x", "f/:\\:"), ("-':x", "-':"), ("f'x", "f'"), ("y/z", "y/"),
-    ("set x", "set"), ("setenv 1", "setenv"),
+    ("set x", "set"), ("setenv 1", "setenv"), (">>x", ">>"), ("<>:x", "<>:"),
+    ("0::1", "0::"), ("0:: x", "0::"), ("0::-1", "0::"), (".:x", ".:"), ("f/::x", "f/::"),
+    ("'::x", "'::"), ("x'::y", "x'::"),
     ("raze select from each t", "each"), ("select +/price from trade", "+/"),
     ("1: \"hello\"", "1:"), ("{[a] +1}", "+"), ("+/ x", "+/"), ("+//x", "+//"),
     ("+/ -1 2 3", "+/"), ("{x}/ 1 2", "{x}/"),
+];
+
+/// A boolean or byte takes no sign, after a noun too, where the `-` would
+/// otherwise be a number's sign (`x -1b`); `INVALID_LITERALS` has them
+/// alone, and `SHAPES` a `-` that subtracts.
+#[rustfmt::skip]
+const SIGNED_BITS: &[(&str, &str)] = &[
+    ("x -1b", "-1b"), ("1 -11b", "-11b"), ("b -0x01", "-0x01"), ("1 -0x0102", "-0x0102"),
+    ("x*-1b", "-1b"), ("f[-0x01]", "-0x01"), ("(-1b)", "-1b"), ("x -01b", "-01b"),
+    ("1 -0x", "-0x"), ("(x) -1b", "-1b"), ("\"ab\" -1b", "-1b"), ("`a -1b", "-1b"),
 ];
 
 /// Vectors q rejects, with the item the error spans.
@@ -430,7 +443,8 @@ const INVALID_LITERALS: &[&str] = &[
     "3b", "2032.12.511", "12:42:62346.123", "32D12:3", "0Wg", "1E5", "12:60",
     "0D12:30:", "2000.01.01D12:30:", "0D12:30:45.5:", "1.5:", "2000.01.01:", "1b:", "3:",
     "-0N", "-0Ni", "-0Nd", "-0Ng", "-0nh", "-0nj", "-0nf", "-0np", "-0nd", "-0nt",
-    "-2020.01.01", "1e-", "1.5e-", "1e-x", "1xc", "1cd", "0Wcd",
+    "-2020.01.01", "1e-", "1.5e-", "1e-x", "1xc", "1cd", "0Wcd", "3::", "00::", "11::", "12:30::",
+    "-1b", "-0x01", "-11b", "-0x0102", "-0b", "-0x2A3",
     r#""\a""#, r#""\400""#, r#""a\qb""#, "\"a\u{1}b\"",
 ];
 
@@ -453,6 +467,30 @@ const SHAPES: &[(&str, &[&str], &[&str])] = &[
     ("1 12:", &["ApplyExpr"], &["VectorExpr"]),
     // Before `from`, `where` is the function: no where clause.
     ("select a where b from t", &["FromClause"], &["WhereClause"]),
+    // Only `where` ends a `from` clause: `by` there is a name.
+    ("select from t by a", &["FromClause"], &["ByClause"]),
+    // `by` ends a `where` clause, and the query applies to the rest.
+    ("select from t where b by c", &["ApplyExpr", "WhereClause"], &["ByClause"]),
+    // `0::` is a verb word: infix, with an adverb, or alone.
+    ("x 0::1", &["BinExpr"], &["Error"]),
+    ("0::/", &["AdverbExpr"], &["Error"]),
+    // A `-` after a noun with no space subtracts, from a boolean or byte too.
+    ("x-1b", &["BinExpr"], &["Error"]),
+    ("x - 1b", &["BinExpr"], &["Error"]),
+    ("1 2-1b", &["BinExpr"], &["Error"]),
+    ("(x)-0x01", &["BinExpr"], &["Error"]),
+    // `':`, `/:`, `\:` and `.:` take any further `:`s as one word.
+    ("x .: y", &["BinExpr"], &["Error"]),
+    ("f/:::", &["AdverbExpr"], &["Error"]),
+    ("f/:/::", &["AdverbExpr"], &["Error"]),
+    ("(.:)", &["ParenExpr", "VerbExpr"], &["Error"]),
+    ("x[1].:2", &["BinExpr", "IndexExpr"], &["Error"]),
+    ("\"a\".::y", &["BinExpr"], &["Error"]),
+    // A sign after `.:` makes a literal, as after any verb.
+    ("x .:-1", &["BinExpr"], &["Error", "Minus"]),
+    // After whitespace, or at a line start, `/::` starts a comment.
+    ("x /:: y", &["ExprStmt"], &["EachRight", "\"y\""]),
+    ("/:: y", &[], &["EachRight", "ExprStmt"]),
     ("select a by b where c from t", &["ByClause", "FromClause"], &["WhereClause"]),
     // `1e` then `+`: a projection of the real `1e`.
     ("1e+", &["InfixProjection"], &["Error"]),

@@ -158,6 +158,11 @@ fn atom(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
     let m = p.start();
     let (node, verb) = match kind {
         k if is_literal(k) => {
+            let unread = p.current_text().is_some_and(|t| vectors::unread(k, t));
+            if unread {
+                let i = p.token_index();
+                p.error_tokens(UNREAD, i..i + 1);
+            }
             p.bump();
             (LiteralExpr, false)
         }
@@ -209,6 +214,9 @@ fn atom(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
     Some((m.complete(p, node), verb))
 }
 
+/// The error on a clock word q can't read (`12:60`, `12:30:v`).
+const UNREAD: &str = "q can't read this clock";
+
 /// Can the `n`th token continue a vector? A scalar literal, unless it ends
 /// in `:` (`12:`, `0D12:`): as in q, such an item only starts one, so
 /// `1 12:` applies `1` to `12:`.
@@ -236,7 +244,9 @@ fn parse_vector(p: &mut Parser) -> CompletedMarker {
     }
     let (ty, misfits) = vectors::misfits(&items);
     for i in misfits {
-        let msg = if items[i].has_type_letter() {
+        let msg = if items[i].is_unread() {
+            UNREAD.to_owned()
+        } else if items[i].has_type_letter() {
             "only a vector's last item may have a type letter".to_owned()
         } else {
             format!("a vector of {ty:?}s can't hold this item").to_lowercase()
@@ -418,12 +428,19 @@ fn at_infix_word(p: &Parser) -> bool {
 fn at_boundary(p: &Parser) -> bool {
     matches!(p.current(), None | Some(Semi | RBrace | RBracket | RParen))
         || p.has_preceding_newline()
-        || match p.qsql_stop {
-            QsqlStop::No => false,
-            QsqlStop::Keywords => matches!(p.current_text(), Some("from" | "by" | "where")),
-            QsqlStop::Columns => matches!(p.current_text(), Some("from" | "by")),
-        }
+        || at_qsql_stop(p)
         || (p.qsql_comma_stop && at_separator(p))
+}
+
+/// At a word that ends the current qSQL clause ([`QsqlStop`]).
+pub(super) fn at_qsql_stop(p: &Parser) -> bool {
+    let words: &[&str] = match p.qsql_stop {
+        QsqlStop::No => &[],
+        QsqlStop::Where => &["where"],
+        QsqlStop::FromBy | QsqlStop::Columns => &["from", "by"],
+        QsqlStop::Keywords => &["from", "by", "where"],
+    };
+    p.at(Ident) && p.current_text().is_some_and(|t| words.contains(&t))
 }
 
 /// At a qSQL item separator: `,`, or a `,:` (`,::`), which q splits there as
@@ -435,11 +452,13 @@ pub(crate) fn at_separator(p: &Parser) -> bool {
 /// A literal token that is a [`LiteralExpr`](SyntaxKind::LiteralExpr)
 /// (`` `:path `` is a `FileSymbolExpr`).
 pub(crate) fn is_literal(kind: SyntaxKind) -> bool {
-    is_scalar_literal(kind)
-        || matches!(
-            kind,
-            Boolean | BooleanList | Byte | ByteList | Char | String | Symbol
-        )
+    is_scalar_literal(kind) || is_bit_literal(kind) || matches!(kind, Char | String | Symbol)
+}
+
+/// Boolean and byte literals, atoms or lists (`1b`, `101b`, `0x2a`,
+/// `0x0102`), which take no sign.
+pub(crate) fn is_bit_literal(kind: SyntaxKind) -> bool {
+    matches!(kind, Boolean | BooleanList | Byte | ByteList)
 }
 
 /// Literals that form a vector when space-separated (`1 2 3`). Other

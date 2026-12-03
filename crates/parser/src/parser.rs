@@ -1,7 +1,7 @@
 use logos::Logos;
 use smol_str::SmolStr;
 
-use crate::grammar::expressions::{is_literal, is_scalar_literal};
+use crate::grammar::expressions::{is_bit_literal, is_literal, is_scalar_literal};
 use crate::syntax_kind::{SyntaxKind, SyntaxNode};
 
 #[derive(Debug, Clone)]
@@ -120,6 +120,24 @@ impl CompletedMarker {
     }
 }
 
+/// The kind of a clock word, sign and all, as q types it: its clock reader's
+/// type ([`q_lexer::clock`]), or an error where no reader reads it
+/// (`12:30b`). Whether q reads its text depends on where it stands, so the
+/// parser checks that (`100:30:45t` alone is an error, but `100:30:45t 0N`
+/// a time vector).
+fn clock_kind(word: &str) -> SyntaxKind {
+    use q_lexer::clock::Reader;
+    match Reader::of_word(word) {
+        Some((reader, _)) => match reader {
+            Reader::Minute => SyntaxKind::Minute,
+            Reader::Second => SyntaxKind::Second,
+            Reader::Time => SyntaxKind::Time,
+            Reader::Timespan => SyntaxKind::Timespan,
+        },
+        _ => SyntaxKind::Error,
+    }
+}
+
 /// Lex `source`, re-inserting the whitespace logos skips. Comments and DSL
 /// lines depend on line context the lexer can't see, so they are recognised
 /// here, before the text they cover is lexed:
@@ -129,7 +147,9 @@ impl CompletedMarker {
 /// - `k)` / `p)` at line start make the rest of the line a `DslLine`;
 /// - a `\` outside column 0 is the scan adverb (`x+\y`, `x+ \y`), or with
 ///   `:` each-left: only a column-0 one begins a system command or `\\` exit;
-/// - a `-` is a number's sign unless it follows a noun.
+/// - a `-` is a number's sign unless it follows a noun; a boolean or byte
+///   takes it the same way, but never takes a sign (an error);
+/// - a clock word takes the kind q types it as ([`clock_kind`]).
 fn lex(source: &str) -> Vec<LexedToken> {
     let mut tokens = Vec::new();
     let mut lexer = q_lexer::Token::lexer(source);
@@ -165,13 +185,14 @@ fn lex(source: &str) -> Vec<LexedToken> {
             // `-` right before a number or time is its sign unless it follows
             // a noun (`x-1`, `f[a]-1` subtract; `x -1`, `x*-1` are literals).
             let text = &source[span.clone()];
-            let sign = is_scalar_literal(kind)
-                && tokens.last().is_some_and(|t| t.kind == SyntaxKind::Minus)
-                && !tokens
-                    .iter()
-                    .rev()
-                    .nth(1)
-                    .is_some_and(|t| ends_noun(t.kind));
+            let sign =
+                (is_scalar_literal(kind) || is_bit_literal(kind) || kind == SyntaxKind::Clock)
+                    && tokens.last().is_some_and(|t| t.kind == SyntaxKind::Minus)
+                    && !tokens
+                        .iter()
+                        .rev()
+                        .nth(1)
+                        .is_some_and(|t| ends_noun(t.kind));
             if sign {
                 tokens.pop();
             }
@@ -179,9 +200,14 @@ fn lex(source: &str) -> Vec<LexedToken> {
             // which takes no type letter: `-0Nd`, `-0Ng` and `-0nh` are
             // errors. It signs a date infinity (`-0Wd`) but no written date
             // (`-2020.01.01`, one bad literal; `-2020.01m` is a month). A
-            // char reads its word as text, sign and all (`-0Nc`).
+            // char reads its word as text, sign and all (`-0Nc`). A boolean
+            // or byte takes no sign (`x -1b`, `-0x01`).
             let kind = match text {
+                _ if kind == SyntaxKind::Clock => {
+                    clock_kind(&source[span.start - usize::from(sign)..span.end])
+                }
                 _ if kind == SyntaxKind::NumChar => kind,
+                _ if sign && is_bit_literal(kind) => SyntaxKind::Error,
                 t if sign && t.starts_with("0N") => SyntaxKind::Error,
                 "0n" if sign => SyntaxKind::Timespan,
                 t if sign && t.starts_with("0n") => SyntaxKind::Error,
@@ -230,8 +256,15 @@ fn ends_noun(kind: SyntaxKind) -> bool {
 pub(crate) enum QsqlStop {
     /// Nowhere special.
     No,
-    /// Before `from`, `by` and `where`: a from clause.
+    /// Before `where`: a `from` clause, where `by` and `from` are names
+    /// (`select from t by a` selects from `t by a`).
+    Where,
+    /// Before `from`, `by` and `where`: a clause of a query in a column
+    /// list (an error), which still ends at the list's end.
     Keywords,
+    /// Before `from` and `by`: a `where` clause, where `where` is still the
+    /// function (`select from t where b by c` applies the query to `by c`).
+    FromBy,
     /// Before `from` and `by`: a column or `by` list, where a query needs
     /// parentheses (q ends the list at the query's own `from`), and
     /// `where` is still the function (`select a where b from t` selects
@@ -481,5 +514,96 @@ impl Parser {
     #[must_use]
     pub fn finish(self) -> (Vec<Event>, Vec<ParseError>) {
         (self.events, self.errors)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::SyntaxKind as K;
+
+    /// Clock words, sign and all, alone: the kind q gives each, or `Error`
+    /// where q rejects it.
+    #[rustfmt::skip]
+    const CLOCKS: &[(&str, K)] = &[
+        ("12::2", K::Error), // `.`s and `:`s follow any other char
+        ("12:30:00.000", K::Time),
+        ("12:30", K::Minute),
+        ("12:30:45", K::Second),
+        ("12:30:45.678", K::Time),
+        ("12:30u", K::Minute),
+        ("99:59", K::Minute),
+        ("12:30:00t", K::Time),
+        ("12:", K::Minute),
+        ("325:", K::Minute),
+        ("12:30:", K::Minute),
+        ("12:30:45:", K::Second),
+        ("12:30:45v:", K::Time), // a letter then `:` makes a time
+        ("12:30:45u:", K::Time),
+        ("12:30v", K::Second),
+        ("12:30t", K::Time),
+        ("12:v", K::Second),
+        ("12:t", K::Time),
+        ("123:45v", K::Second),
+        ("12:30:45u", K::Minute),
+        ("12:30:45:u", K::Minute),
+        ("12:30:45:t", K::Time),
+        ("12:30:45.678u", K::Minute),
+        ("12:30:45.678v", K::Second),
+        ("12:30:45.u", K::Minute),
+        ("12:30:u", K::Minute),
+        ("12:30:v", K::Error), // only `u` follows `12:30:`
+        ("12:30:t", K::Error),
+        ("12:30u:", K::Error),
+        ("12:30:45.678t:", K::Error),
+        ("12:30:45.678:u", K::Minute), // a fraction, then `:`, then a letter
+        ("12:30:45.6:v", K::Second),
+        ("12:30:45.:u", K::Minute),
+        ("12:30:45.678:t", K::Time),
+        ("12:30:45.6789:t", K::Time),
+        ("12:30:45.6:t", K::Error), // ...`t` only after three digits
+        ("12:30:45.6:", K::Error),
+        ("12:00:00.", K::Second), // a fraction's digits set the type
+        ("12:00:00.1", K::Time),
+        ("12:00:00.1234", K::Time),
+        ("12:00:00.12345", K::Timespan),
+        ("12:00:00.123456789", K::Timespan),
+        ("12:00:00.123456789:", K::Timespan),
+        ("12:00:00.12345678:", K::Error),
+        ("12:00:00.12345678u", K::Minute),
+        ("123:30:45.", K::Time), // ...but a longer hour's is a time
+        ("12:30:45.6t", K::Time),
+        ("12:30:45.t", K::Time),
+        ("12:30:45:v", K::Second),
+        ("12:30:45t:", K::Time),
+        ("12:30:45.123:", K::Time),
+        ("12:30:45.12:", K::Error),
+        ("12:30u:", K::Error),
+        ("12:60", K::Error),
+        ("10:x", K::Error),
+        ("10:1", K::Error),
+        ("12:5", K::Error),
+        ("12:42:62346.123", K::Error),
+        ("12:30e", K::Error),           // `e` is a type letter
+        ("10:", K::Minute),
+        ("12:30n", K::Timespan),         // `n` picks the timespan reader
+        ("12:30:45.6:", K::Error),       // a fraction cut short, then more
+        ("-12:30:45.678", K::Time),      // 13 characters, sign and all
+        ("-12:30:45.6789", K::Timespan), // 14
+        ("-999:45v", K::Error),          // 9:99:45
+        ("12:30p", K::Error),            // a timestamp: not yet read
+    ];
+
+    #[test]
+    fn clock_kinds() {
+        for &(word, kind) in CLOCKS {
+            let parse = crate::parse(word);
+            let token = parse.syntax().first_token().expect(word);
+            let got = if parse.errors.is_empty() {
+                token.kind()
+            } else {
+                K::Error
+            };
+            assert_eq!(got, kind, "{word:?}: {:?}", parse.errors);
+        }
     }
 }

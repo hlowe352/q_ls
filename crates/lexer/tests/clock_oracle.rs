@@ -33,7 +33,13 @@ impl Rng {
             3 + self.below(22)
         };
         let mut w = if self.below(4) == 0 { "-" } else { "" }.to_string();
-        w += &self.digits(hour_len);
+        // Hours where a 32-bit stage of the reading wraps near the null.
+        let wrapping = ["596523", "35791394", "116322030", "100812426"];
+        if self.below(8) == 0 {
+            w += wrapping[self.below(wrapping.len())];
+        } else {
+            w += &self.digits(hour_len);
+        }
         w.push(':');
         match self.below(10) {
             0 => {}
@@ -57,8 +63,13 @@ impl Rng {
                 let seps = b":::.aDnuxZ";
                 w.push(seps[self.below(seps.len())].into());
                 w += &self.digits(2);
-                // Text starting with a letter, which may end a clock.
-                let letters = ["a", "D", "T", "Z", "u", "x1", "a:", "a.5", "ab"];
+                // Text after the seconds: starting with a letter, which may
+                // end a clock, or with a digit or `:`, which a time reads by
+                // position.
+                let letters = [
+                    "a", "D", "T", "Z", "u", "x1", "a:", "a.5", "ab", "a:5", "a.5:", "1", "12",
+                    "1.5", ":5", "::", ":.5", ":5a", "t:",
+                ];
                 match self.below(6) {
                     0 => w.push(':'),
                     1 => w += letters[self.below(letters.len())],
