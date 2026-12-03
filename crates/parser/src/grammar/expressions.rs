@@ -158,6 +158,11 @@ fn atom(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
     let m = p.start();
     let (node, verb) = match kind {
         k if is_literal(k) => {
+            let unread = p.current_text().is_some_and(|t| vectors::unread(k, t));
+            if unread {
+                let i = p.token_index();
+                p.error_tokens(UNREAD, i..i + 1);
+            }
             p.bump();
             (LiteralExpr, false)
         }
@@ -209,6 +214,9 @@ fn atom(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
     Some((m.complete(p, node), verb))
 }
 
+/// The error on a clock word q can't read (`12:60`, `12:30:v`).
+const UNREAD: &str = "q can't read this clock";
+
 /// Can the `n`th token continue a vector? A scalar literal, unless it ends
 /// in `:` (`12:`, `0D12:`): as in q, such an item only starts one, so
 /// `1 12:` applies `1` to `12:`.
@@ -236,7 +244,9 @@ fn parse_vector(p: &mut Parser) -> CompletedMarker {
     }
     let (ty, misfits) = vectors::misfits(&items);
     for i in misfits {
-        let msg = if items[i].has_type_letter() {
+        let msg = if items[i].is_unread() {
+            UNREAD.to_owned()
+        } else if items[i].has_type_letter() {
             "only a vector's last item may have a type letter".to_owned()
         } else {
             format!("a vector of {ty:?}s can't hold this item").to_lowercase()
