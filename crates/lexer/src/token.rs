@@ -206,7 +206,8 @@ pub enum Token {
     Lt,
     #[token(">")]
     Gt,
-    #[token(".")]
+    /// `.`, and with `:`s the verb `.:` (`x .: y`; `.::` is `.:` too).
+    #[regex(r"\.(::*)?")]
     Dot,
 
     // -----------------------------------------------------------------------
@@ -236,18 +237,20 @@ pub enum Token {
     Colon,
 
     // -----------------------------------------------------------------------
-    // Adverbs (compound tokens — must be before their component tokens)
+    // Adverbs (compound tokens — must be before their component tokens).
+    // q drops any `:`s after one, as one word: `f'::` is `f':`, `f/:::` is
+    // `f/:`.
     // -----------------------------------------------------------------------
     /// Each-prior `':`
-    #[token("':")]
+    #[regex("'::*")]
     EachPrior,
 
     /// Each-right `/:`
-    #[token("/:")]
+    #[regex("/::*")]
     EachRight,
 
     /// Each-left `\:`
-    #[token("\\:")]
+    #[regex(r"\\::*")]
     EachLeft,
 
     /// Each `'`
@@ -459,6 +462,16 @@ mod tests {
     ("':", "EachPrior"),
     ("/:", "EachRight"),
     ("\\:", "EachLeft"),
+    ("'::", "EachPrior"),     // more `:`s are part of the word
+    ("f/:::", "Ident EachRight"),
+    ("f\\::", "Ident EachLeft"),
+    (".:", "Dot"),
+    (".::", "Dot"),
+    ("x .: y", "Ident Dot Ident"),
+    ("x/::y", "Ident EachRight Ident"),
+    ("x.::y", "Ident ColonColon Ident"),  // `x.` is a name
+    (".:5", "Dot Integer"),
+    (".a::1", "DottedIdent ColonColon Integer"),
     ("'", "Each"),
     ("a\nb", "Ident Newline Ident"),
     ("\\\\", "Exit"),
