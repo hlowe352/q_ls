@@ -301,6 +301,52 @@ const RECOVERY: &[(&str, &[(&str, &str)])] = &[
     ("{f[a;b\ng:1", &[("expected RBracket", "g"), ("expected RBrace", "g")]),
 ];
 
+/// `(source, the opener a column-0 line leaves unclosed)`, as q 4.1 signals
+/// it, or `None` where q runs the source.
+#[rustfmt::skip]
+const UNCLOSED_BY_COLUMN0: &[(&str, Option<&str>)] = &[
+    ("(1;\nx)", Some("(")),
+    ("f[\n1]", Some("[")),
+    ("f:{[x]\n    x+1\n}", Some("{")),           // a closer too
+    ("x:(1;f[\n2])", Some("[")),                  // the innermost
+    ("x:(1;\n 2;f[\n3])", Some("[")),
+    ("f[1;\n2;\n3\n]", Some("[")),               // reported once
+    ("(1;\n2;\n3\n)", Some("(")),
+    ("x:`a`b!(1;\n2)", Some("(")),
+    ("([]a:1 2;\nb:3 4)", Some("(")),
+    ("s:\"a\nb\"", Some("\"a\nb\"")),           // a string's
+    ("s:\"a\n\nb\"", Some("\"a\n\nb\"")),
+    ("x:(1;\"a\nb\")", Some("(")),               // a string's bracket
+    ("f[\"a\nb\"]", Some("[")),
+    ("f:{\"a\nb\"}", Some("{")),
+    ("f:{\"a\nb\"\n}", Some("{")),                // once
+    ("f:{a\n/\n\\\n b}", None),                   // a block comment is no line
+    ("x:(1;\n/\nz\n\\\n 2)", None),
+    ("s:\"a\n b\"", None),
+    ("s:\"a\n\n b\"", None),
+    ("f:{[x]\n    x+1\n  }", None),
+    ("f:{a\n\tb}", None),
+    ("f:{a\n/ c\n b}", None),                      // comment and blank lines
+    ("f:{a\n\n b}", None),
+    ("f:{a\n\r\n b}", None),
+    ("f:{a /c\n b}", None),
+    ("x:1\n(u:1)", None),                         // an opener at column 0
+    ("{x+1}", None),
+];
+
+#[test]
+fn unclosed_by_column0() {
+    for (src, want) in UNCLOSED_BY_COLUMN0 {
+        let got: Vec<_> = parse(src)
+            .errors
+            .iter()
+            .filter(|e| e.message.starts_with("a column-0 line"))
+            .map(|e| &src[e.offset..e.offset + e.len])
+            .collect();
+        assert_eq!(got, want.iter().copied().collect::<Vec<_>>(), "{src:?}");
+    }
+}
+
 #[test]
 fn recovery() {
     for (src, want) in RECOVERY {

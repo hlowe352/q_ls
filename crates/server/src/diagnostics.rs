@@ -1,7 +1,6 @@
 use crate::binder::Symbol;
 use crate::config::Config;
 use crate::document::Document;
-use crate::syntax::tokens;
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::SyntaxKind;
 use q_parser::ast::Call;
@@ -23,7 +22,6 @@ pub fn compute_diagnostics(
         )
     });
     errors
-        .chain(unindented_close_warnings(doc))
         .chain(unresolved_reference_warnings(doc, workspace, config))
         .chain(dictionary_dot_warnings(doc, workspace))
         .chain(rank_warnings(doc, workspace))
@@ -44,42 +42,6 @@ fn diagnostic(
         message,
         ..Default::default()
     }
-}
-
-/// Warn on closing brackets at column 0 inside a multi-line construct.
-///
-/// q's line-continuation rule makes a non-indented line a new statement,
-/// so a `}`, `]`, or `)` flush left silently terminates whatever scope it
-/// was meant to close. The parser may still recover, but the resulting
-/// AST diverges from intent and real `q` will reject the file.
-fn unindented_close_warnings(doc: &Document) -> impl Iterator<Item = Diagnostic> + '_ {
-    let src = doc.text();
-    tokens(&doc.parse().syntax()).filter_map(move |tok| {
-        if !matches!(
-            tok.kind(),
-            SyntaxKind::RBrace | SyntaxKind::RBracket | SyntaxKind::RParen
-        ) {
-            return None;
-        }
-        let off: usize = tok.text_range().start().into();
-        let at_col_zero = off == 0 || src.as_bytes()[off - 1] == b'\n';
-        // Only closes of scopes that span multiple lines.
-        let open: usize = tok.parent()?.text_range().start().into();
-        if !at_col_zero || !src[open..off].contains('\n') {
-            return None;
-        }
-        Some(diagnostic(
-            doc,
-            off,
-            tok.text().len(),
-            DiagnosticSeverity::WARNING,
-            format!(
-                "closing `{}` at column 0 ends the surrounding scope as a new statement; \
-                 q expects multi-line closes to be indented",
-                tok.text()
-            ),
-        ))
-    })
 }
 
 /// Warn on uses of a global whose target ([`WorkspaceIndex::target`]: `t`
@@ -435,32 +397,6 @@ mod tests {
     fn unresolved_references() {
         for (src, want) in UNRESOLVED {
             assert_eq!(unresolved(src), *want, "source {src:?}");
-        }
-    }
-
-    /// `(source, closer expected to be flagged at column 0)`.
-    const UNINDENTED_CLOSE: &[(&str, Option<&str>)] = &[
-        ("f:{[x]\n    x+1\n}\n", Some("}")),
-        ("f[1;\n2;\n3\n]\n", Some("]")),
-        ("(1;\n2;\n3\n)\n", Some(")")),
-        ("f:{[x]\n    x+1\n  }\n", None), // indented
-        ("{x+1}\n", None),                // single line
-    ];
-
-    #[test]
-    fn unindented_close_warnings() {
-        for (src, want) in UNINDENTED_CLOSE {
-            let doc = Document::new((*src).to_string(), 0);
-            let got: Vec<String> = super::unindented_close_warnings(&doc)
-                .map(|d| d.message)
-                .collect();
-            match want {
-                Some(close) => assert!(
-                    got.len() == 1 && got[0].contains(&format!("closing `{close}`")),
-                    "source {src:?}: {got:?}"
-                ),
-                None => assert!(got.is_empty(), "source {src:?}: {got:?}"),
-            }
         }
     }
 
