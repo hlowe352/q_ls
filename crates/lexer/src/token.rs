@@ -217,12 +217,14 @@ pub enum Token {
     #[regex(r"[-+*%><~=_#$!|&?^,@]::?", priority = 3)]
     CompoundAssign,
 
-    /// File I/O operators `0:`, `1:`, `2:`
-    #[token("0:", priority = 5)]
+    /// File I/O operators `0:`, `1:`, `2:`, and with more `:`s one word,
+    /// another verb (`0::`, `x 2:::y`); no other number takes `::` (`3::`
+    /// is an error).
+    #[regex("0::*", priority = 5)]
     FileOp0,
-    #[token("1:", priority = 5)]
+    #[regex("1::*", priority = 5)]
     FileOp1,
-    #[token("2:", priority = 5)]
+    #[regex("2::*", priority = 5)]
     FileOp2,
 
     /// Global assign `::` — must come before single `:`
@@ -316,7 +318,9 @@ pub enum Token {
     /// (`2b`, `1.5i`), and a literal q doesn't let a `:` follow (`1.5:`,
     /// `0D12:30:`). Lowest priority, so only wins as the longest match: `12:`
     /// stays a minute and `1:` a file verb.
-    #[regex(r"((\.[0-9]|[0-9]\.)[.:]*|[0-9])(?&step)*e?|[0-9]:", priority = 0)]
+    // A digit then `:`s is one bad word (`3::`), but `0:`-`2:` and their
+    // `::` forms, which tie in length, are the file verbs.
+    #[regex(r"((\.[0-9]|[0-9]\.)[.:]*|[0-9])(?&step)*e?|[0-9]::*", priority = 0)]
     #[regex(r#""([^"\\]|\\.)*""#, priority = 0)]
     Error,
 }
@@ -477,6 +481,15 @@ mod tests {
     ("0: x", "FileOp0 Ident"),
     ("1:", "FileOp1"),
     ("2:", "FileOp2"),
+    ("0::", "FileOp0"),
+    ("2:::", "FileOp2"),
+    ("1 2::", "Integer FileOp2"),
+    ("0::x", "FileOp0 Ident"),
+    ("3::", "Error"),
+    ("00::", "Clock"),  // a clock word q rejects (the parser says so)
+    ("1j::", "Error"),
+    ("11::", "Clock"),
+    ("12:30::", "Clock"),
     ("x:0", "Ident Colon Integer"),
     ("`:data.csv", "FileSymbol"),
     ("`:/abs/path", "FileSymbol"),

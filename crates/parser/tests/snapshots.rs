@@ -315,6 +315,7 @@ const PREFIX_VERBS: &[(&str, &str)] = &[
     ("x*-y", "-"), ("+/x", "+/"), ("+/1 2 3", "+/"), ("+\\'x", "+\\'"),
     ("f/:\\:x", "f/:\\:"), ("-':x", "-':"), ("f'x", "f'"), ("y/z", "y/"),
     ("set x", "set"), ("setenv 1", "setenv"), (">>x", ">>"), ("<>:x", "<>:"),
+    ("0::1", "0::"), ("0:: x", "0::"), ("0::-1", "0::"),
     ("raze select from each t", "each"), ("select +/price from trade", "+/"),
     ("1: \"hello\"", "1:"), ("{[a] +1}", "+"), ("+/ x", "+/"), ("+//x", "+//"),
     ("+/ -1 2 3", "+/"), ("{x}/ 1 2", "{x}/"),
@@ -430,7 +431,7 @@ const INVALID_LITERALS: &[&str] = &[
     "3b", "2032.12.511", "12:42:62346.123", "32D12:3", "0Wg", "1E5", "12:60",
     "0D12:30:", "2000.01.01D12:30:", "0D12:30:45.5:", "1.5:", "2000.01.01:", "1b:", "3:",
     "-0N", "-0Ni", "-0Nd", "-0Ng", "-0nh", "-0nj", "-0nf", "-0np", "-0nd", "-0nt",
-    "-2020.01.01", "1e-", "1.5e-", "1e-x", "1xc", "1cd", "0Wcd",
+    "-2020.01.01", "1e-", "1.5e-", "1e-x", "1xc", "1cd", "0Wcd", "3::", "00::", "11::", "12:30::",
     r#""\a""#, r#""\400""#, r#""a\qb""#, "\"a\u{1}b\"",
 ];
 
@@ -457,6 +458,9 @@ const SHAPES: &[(&str, &[&str], &[&str])] = &[
     ("select from t by a", &["FromClause"], &["ByClause"]),
     // `by` ends a `where` clause, and the query applies to the rest.
     ("select from t where b by c", &["ApplyExpr", "WhereClause"], &["ByClause"]),
+    // `0::` is a verb word: infix, with an adverb, or alone.
+    ("x 0::1", &["BinExpr"], &["Error"]),
+    ("0::/", &["AdverbExpr"], &["Error"]),
     ("select a by b where c from t", &["ByClause", "FromClause"], &["WhereClause"]),
     // `1e` then `+`: a projection of the real `1e`.
     ("1e+", &["InfixProjection"], &["Error"]),
