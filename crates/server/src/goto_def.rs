@@ -119,6 +119,9 @@ pub mod tests {
         "\\d .ns\nsystem \"d\"\n»a:1\n\\d .\n«.ns.a",            // ...as does `system "d"`
         "\\d .ns\n\\d   \n»a:1\n\\d .\n«.ns.a",                  // ...with trailing blanks
         "\\d .ns\nsystem \"d \"\n»a:1\n\\d .\n«.ns.a",
+        "»a:1\n\\d.ns\n«a",                                     // `\d.ns` is a shell command
+        "\\d\t.ns\n»a:1\n\\d .\n«.ns.a",                        // a tab is a blank too
+        "»a:1\nsystem \"d.ns\"\n«a",
         "f:{[path] »a,:raze 1 2 3; «a}",                    // `,:` on a non-local amends a global
         "f:{a,:1 2; »a,:3 4; «a}",                          // ...last amend before use
         "f:{a:0; »a,:1; «a}",                               // `,:` on a local stays local
