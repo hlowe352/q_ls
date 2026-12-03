@@ -4871,3 +4871,18 @@ exec from select from t where where c
 12::2
 1a:.
 0W:.h
+/ Clock words are read by their readers: alone or last by their own, earlier by the vector's.
+100:30:45t 0N
+100:30:45t
+12:60 12:00
+12:00 12:60
+12:60 0N
+0N 12:60
+12:60 2020.01.02D12:00
+12:30:45ab
+12:30:45a.5
+12:30:45:5
+12:30:45a
+12:30:45.123456789xn
+12:30:45.6u 12:00
+12:30v 00:00:00v

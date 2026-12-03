@@ -29,9 +29,15 @@
 //! could be a month (q reads `2020.01.02` there as `2020.02`). A first
 //! item ending in `:` fits only a clock vector, apart from `12:` (a plain
 //! minute) and `12:30:` (a minute vector only). A sign changes nothing.
+//!
+//! 3. **q must read each clock word** ([`Rejects`]): the last item by its
+//!    own reader, as alone (`12:60` is no minute), an earlier one whole,
+//!    letter and all, by the vector type's reader (`100:30:45t 0N` is a
+//!    time vector, though `100:30:45t` alone is an error).
 
 use crate::ast::{Dict, Literal, entry_value, slots, unparen};
 use crate::{SyntaxKind, SyntaxNode, SyntaxToken};
+use q_lexer::clock::{Reader, Reading};
 
 /// The types of q's atoms, numbered as q numbers them (`type 1b` is
 /// `-1h`). The clock types are last, in order of width.
@@ -61,6 +67,73 @@ impl Ty {
     fn is_clock(self) -> bool {
         self >= Ty::Minute
     }
+}
+
+/// Which of q's clock readers reject a clock word (`12:30`, `123:45v`),
+/// where they don't read it to a value (text they don't model, q nearly
+/// always rejects): its own, as q reads a literal alone or a vector's last
+/// item ([`own_rejects`]); and each reader given the whole word, letter and
+/// all, as q reads an earlier vector item by the vector's type (`100:30:45t
+/// 0N` is a time vector, though `100:30:45t` alone is no time).
+#[derive(Clone, Copy, Debug)]
+struct Rejects {
+    own: bool,
+    /// By the minute, second, time and timespan readers.
+    whole: [bool; 4],
+}
+
+impl Rejects {
+    fn of(word: &str) -> Self {
+        let readers = [
+            Reader::Minute,
+            Reader::Second,
+            Reader::Time,
+            Reader::Timespan,
+        ];
+        Self {
+            own: own_rejects(word),
+            whole: readers.map(|reader| !reads(reader, word)),
+        }
+    }
+
+    /// Does q reject the word as an earlier item of a `ty` vector? It reads
+    /// it whole by `ty`'s reader; a type without one (a timestamp's) isn't
+    /// modelled, so there by the word's own reader.
+    fn earlier_in(self, ty: Ty) -> bool {
+        match ty {
+            Ty::Minute => self.whole[0],
+            Ty::Second => self.whole[1],
+            Ty::Time => self.whole[2],
+            Ty::Timespan => self.whole[3],
+            _ => self.own,
+        }
+    }
+}
+
+/// Does `reader` read `text` to a value?
+fn reads(reader: Reader, text: &str) -> bool {
+    matches!(reader.read(text), Reading::Value(_))
+}
+
+/// Does a clock word's own reader, which its type letter or length picks
+/// ([`Reader::of_word`]), reject it? `lex` types as clocks only words that
+/// have one.
+fn own_rejects(word: &str) -> bool {
+    Reader::of_word(word).is_none_or(|(reader, text)| !reads(reader, text))
+}
+
+/// Is a literal token a clock word (`12:30`, not `5u` or `0D12:30`)?
+fn is_clock_word(kind: SyntaxKind, text: &str) -> bool {
+    use SyntaxKind as K;
+    matches!(kind, K::Minute | K::Second | K::Time | K::Timespan)
+        && text.contains(':')
+        && !text.contains('D')
+}
+
+/// Is a literal token a clock word q can't read alone (`12:60`, `12:30:v`,
+/// `-12:30:45.6:`)?
+pub(super) fn unread(kind: SyntaxKind, text: &str) -> bool {
+    is_clock_word(kind, text) && own_rejects(text)
 }
 
 /// How an item fits a vector, beyond its type.
@@ -100,6 +173,8 @@ pub(super) struct Item {
     ty: Ty,
     letter: Option<Ty>,
     form: Form,
+    /// For a clock word, the readers that reject it.
+    rejects: Option<Rejects>,
 }
 
 impl Item {
@@ -107,21 +182,38 @@ impl Item {
     pub(super) fn has_type_letter(self) -> bool {
         self.letter.is_some() && !matches!(self.form, Form::Lettered { .. })
     }
+
+    /// A clock word its own reader rejects, as q does a literal alone or a
+    /// vector's last item: `12:60`, `12:30:v`, `-12:30:45.6:`.
+    pub(super) fn is_unread(self) -> bool {
+        self.rejects.is_some_and(|r| r.own)
+    }
 }
 
 /// The item a literal token makes.
 pub(super) fn item(kind: SyntaxKind, text: &str) -> Item {
+    let rejects = is_clock_word(kind, text).then(|| Rejects::of(text));
+    Item {
+        rejects,
+        ..shape(kind, text.trim_start_matches('-'))
+    }
+}
+
+/// The item a literal token makes, but for its clock readings, from its
+/// text without a sign.
+fn shape(kind: SyntaxKind, text: &str) -> Item {
     use SyntaxKind as K;
-    let text = text.trim_start_matches('-');
     let plain = |ty, form| Item {
         ty,
         letter: None,
         form,
+        rejects: None,
     };
     let typed = |ty| Item {
         ty,
         letter: Some(ty),
         form: Form::Plain,
+        rejects: None,
     };
     match kind {
         K::Integer => match text {
@@ -170,7 +262,12 @@ pub(super) fn item(kind: SyntaxKind, text: &str) -> Item {
 /// decides only as the last item (`12:30:45t` is a second earlier on,
 /// where it fits as its text allows: [`Form::Lettered`]).
 fn clock(text: &str) -> Item {
-    let item = |ty, letter, form| Item { ty, letter, form };
+    let item = |ty, letter, form| Item {
+        ty,
+        letter,
+        form,
+        rejects: None,
+    };
     if let Some(body) = text.strip_suffix(':') {
         return match body.matches(':').count() {
             0 => item(Ty::Minute, None, Form::Clock),
@@ -288,7 +385,8 @@ impl<'a> ClockText<'a> {
     }
 }
 
-/// The vector's type and the indices of the items that don't fit it.
+/// The vector's type and the indices of the items that don't fit it,
+/// or that q can't read as clocks ([`Rejects`]).
 pub(super) fn misfits(items: &[Item]) -> (Ty, Vec<usize>) {
     // Untyped nulls decide nothing: the last other item decides.
     let Some(d) = items.iter().rposition(|i| i.form != Form::Null) else {
@@ -308,10 +406,15 @@ pub(super) fn misfits(items: &[Item]) -> (Ty, Vec<usize>) {
         None => widen(items, decider.ty),
     };
     let lettered = last && decider.letter.is_some();
-    (
-        ty,
-        (0..d).filter(|&i| !fits(ty, items[i], lettered)).collect(),
-    )
+    // q reads the last item by its own reader, the others by the vector's.
+    let misfit = |i: usize| {
+        let item = items[i];
+        if i + 1 == items.len() {
+            return item.is_unread();
+        }
+        item.rejects.is_some_and(|r| r.earlier_in(ty)) || (i < d && !fits(ty, item, lettered))
+    };
+    (ty, (0..items.len()).filter(|&i| misfit(i)).collect())
 }
 
 /// An untyped last item's type, widened by the others: a long to a float,
@@ -521,6 +624,14 @@ mod tests {
         ("1h 0Ng 2020.01.02D12:00 1c 2c", Some(Ty::Char)),
         ("1 2c 3", None),
         ("1c 0N", None),
+        // q reads a clock word alone or last by its own reader, and an
+        // earlier one whole, letter and all, by the vector's.
+        ("12:60 12:00", None),
+        ("12:00 12:60", None),
+        ("12:60 0N", None),
+        ("12:60 2020.01.02D12:00", None),
+        ("100:30:45t 0N", Some(Ty::Time)),
+        ("12:30:45.6u 12:00", None),
     ];
 
     #[test]
