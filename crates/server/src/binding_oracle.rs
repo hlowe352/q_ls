@@ -255,11 +255,10 @@ fn ranks_match_q() {
         eprintln!("skipping: no q binary (set Q_BIN)");
         return;
     };
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../parser/tests/data");
     let mut lambdas = std::collections::BTreeMap::new();
     for dir in ["real_q", "corpus"] {
-        for entry in std::fs::read_dir(data.join(dir)).unwrap() {
-            let doc = Document::new(std::fs::read_to_string(entry.unwrap().path()).unwrap(), 0);
+        for (_, text) in q_test_support::fixtures(dir) {
+            let doc = Document::new(text, 0);
             let errors: Vec<usize> = doc.parse().errors.iter().map(|e| e.offset).collect();
             for node in doc.parse().syntax().descendants() {
                 let Some(first) = q_parser::first_token(&node)

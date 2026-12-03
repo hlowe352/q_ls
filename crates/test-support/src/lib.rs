@@ -1,6 +1,6 @@
 //! Running a real q for the oracle tests (`q_oracle`, `binding_oracle`),
-//! which are skipped when no q binary is found; and the real q fixtures
-//! the benchmarks run over.
+//! which are skipped when no q binary is found; and the q fixtures the
+//! tests and benchmarks run over.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -59,21 +59,36 @@ pub fn run_q(q: &Path, script: &str) -> Result<String, String> {
     }
 }
 
-/// The real q fixtures (`crates/parser/tests/data/real_q`), by file name.
+/// The `.q` files of a fixture directory in `crates/parser/tests/data`
+/// (`real_q`, `corpus`) as (file name, text), sorted by name. Any other file
+/// there, such as a README, is not a fixture.
 ///
 /// # Panics
 ///
 /// If the fixtures can't be read.
 #[must_use]
-pub fn real_q() -> Vec<String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../parser/tests/data/real_q");
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+pub fn fixtures(dir: &str) -> Vec<(String, String)> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../parser/tests/data")
+        .join(dir);
+    let mut files: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "q"))
+        .map(|p| {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            (name, std::fs::read_to_string(&p).unwrap())
+        })
         .collect();
-    paths.sort();
-    paths
-        .iter()
-        .map(|p| std::fs::read_to_string(p).unwrap())
+    files.sort();
+    files
+}
+
+/// The texts of the real q fixtures, `real_q`, by file name.
+#[must_use]
+pub fn real_q() -> Vec<String> {
+    fixtures("real_q")
+        .into_iter()
+        .map(|(_, text)| text)
         .collect()
 }

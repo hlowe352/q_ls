@@ -196,15 +196,12 @@ fn fixture_sources() -> Vec<String> {
         .filter(|l| !l.trim().is_empty() && !l.starts_with('/'))
         .map(String::from)
         .collect();
-    for dir in ["corpus", "real_q"] {
-        let mut paths: Vec<_> = std::fs::read_dir(data.join(dir))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|e| e == "q"))
-            .collect();
-        paths.sort();
-        srcs.extend(paths.iter().map(|p| std::fs::read_to_string(p).unwrap()));
-    }
+    srcs.extend(
+        ["corpus", "real_q"]
+            .into_iter()
+            .flat_map(q_test_support::fixtures)
+            .map(|(_, text)| text),
+    );
     srcs
 }
 

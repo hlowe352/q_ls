@@ -5,7 +5,6 @@
 //! [`CASES`].
 
 use std::fmt::Write as _;
-use std::path::Path;
 
 use q_parser::{SyntaxKind as K, SyntaxNode};
 use tower_lsp_server::ls_types::DocumentSymbol;
@@ -127,11 +126,9 @@ const MAX_LEN: usize = 120;
 /// Every distinct statement of the fixtures, top-level or in a lambda body,
 /// up to [`MAX_LEN`] bytes, that parses cleanly alone.
 fn fixture_statements() -> Vec<String> {
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../parser/tests/data");
     let mut out = std::collections::BTreeSet::new();
     for dir in ["real_q", "corpus"] {
-        for entry in std::fs::read_dir(data.join(dir)).unwrap() {
-            let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        for (_, text) in q_test_support::fixtures(dir) {
             let root = q_parser::parse(&text).syntax();
             let statements = root.descendants().filter(|n| {
                 n.kind() == K::ExprStmt
