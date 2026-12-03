@@ -12,9 +12,10 @@
 //! The minute reader is modelled for any text with an hour of two or more
 //! digits. The others are modelled for such an hour, `:`, then perhaps two
 //! minute digits and what follows them, unless that starts with a digit;
-//! the time and timespan readers for a two-digit hour only. On other text,
-//! q's readers take fields by position in ways not modelled here, so the
-//! reading is [`Reading::Unknown`].
+//! the timespan reader for a two-digit hour only, and the time reader for
+//! longer ones except as below. On other text, q's readers take fields by
+//! position in ways not modelled here, so the reading is
+//! [`Reading::Unknown`].
 //!
 //! The rules, checked against q's casts over a few million strings:
 //!
@@ -25,9 +26,14 @@
 //! - The minute reader reads the hour and two minute digits, and ignores
 //!   whatever follows them (`12:30:45`, `12:301` and `12:30a` are the
 //!   minute `12:30`).
-//! - The other readers read `H:` only for an hour of up to four digits. In
-//!   the second reader's `H:MM` a longer hour holds its own minutes, and
-//!   `MM` is then the seconds (`123:45` is `01:23:45`).
+//! - The time reader reads a long hour as the second reader does, but by
+//!   position elsewhere: it reads a 9-character text as digits, rejecting
+//!   one with a long hour unless it ends in `:` (`123:30:45t`), and a 5- or
+//!   8-digit hour, or a long hour with a separator other than `:` after its
+//!   minutes, in ways not modelled.
+//! - The second, time and timespan readers read `H:` only for an hour of up
+//!   to four digits. In the second reader's `H:MM` a longer hour holds its
+//!   own minutes, and `MM` is then the seconds (`123:45` is `01:23:45`).
 //! - Any char after the minutes separates them from two-digit seconds
 //!   (`12:30:45`, `00:11n05`), and without the seconds the clock is
 //!   rejected (`12:30:`, `12:30u:`); but a time or timespan reads a `.`
@@ -121,8 +127,11 @@ impl Reader {
             let Some(clock) = Clock::scan(text) else {
                 return Reading::Unknown;
             };
-            if matches!(self, Reader::Time | Reader::Timespan) && clock.hour.len() != 2 {
+            if self == Reader::Timespan && clock.hour.len() != 2 {
                 return Reading::Unknown;
+            }
+            if let Some(reading) = self.by_position(text, &clock) {
+                return reading;
             }
             self.read_clock(&clock)
         };
@@ -186,6 +195,26 @@ impl Reader {
                 _ => self.with_tail(seconds + second, Tail::of(tail)),
             },
             _ => Reading::Rejected,
+        }
+    }
+
+    /// How the time reader reads a long hour's `text` by position, where it
+    /// does. It reads a 9-character text as digits (`"T"$"123456789"` is
+    /// 12:34:56.789), so with a long hour it rejects one not ending in `:`
+    /// (`123:30:45`, `001904:30`). A 5- or 8-digit hour holds packed fields
+    /// (`"T"$"00227:43:42"` is 02:27:43.420), and a long hour with a
+    /// separator other than `:` after its minutes is read otherwise too:
+    /// neither is modelled. Other long hours it reads as the second reader
+    /// does.
+    fn by_position(self, text: &str, clock: &Clock) -> Option<Reading> {
+        if self != Reader::Time || clock.hour.len() == 2 {
+            return None;
+        }
+        match (clock.hour.len(), clock.after_minute) {
+            _ if text.len() == 9 && !text.ends_with(':') => Some(Reading::Rejected),
+            (5 | 8, _) => Some(Reading::Unknown),
+            (_, Some((sep, _))) if sep != ':' => Some(Reading::Unknown),
+            _ => None,
         }
     }
 
@@ -424,6 +453,11 @@ mod tests {
         (Reader::Time, "12:30:45.6789", Some(45_045_678)),
         (Reader::Time, "12:30:45:", Some(45_045_000)),
         (Reader::Time, "99:59:59.999", Some(359_999_999)),
+        (Reader::Time, "1234:30:45", Some(149_277_704)),  // longer hours, wrapping
+        (Reader::Time, "123:30:45.", Some(444_645_000)),
+        (Reader::Time, "123:30:45", None),                // ...but not these
+        (Reader::Time, "001904:30", None),
+        (Reader::Time, "123:30.45", None),                // 9 characters
         (Reader::Time, "12:30:45.678:", Some(45_045_678)), // a whole fraction, then more
         (Reader::Time, "12:30:45.6789u", Some(45_045_678)),
         (Reader::Time, "12:30:45.5:", None),             // ...not part of one
@@ -461,16 +495,19 @@ mod tests {
     #[test]
     fn unknown() {
         for (reader, text) in [
-            (Reader::Minute, "1:30"),                  // a one-digit hour
-            (Reader::Second, "12:345"),                // q reads 12:00:45
-            (Reader::Time, "123:30:45"),               // a longer hour
-            (Reader::Time, "12:42:560"),               // digits after the seconds
-            (Reader::Second, "12:301"),                // ...or the minutes
-            (Reader::Time, "12:30.45:"),               // ...or a fraction of them
-            (Reader::Second, "12:30 "),                // a cast trims spaces
-            (Reader::Time, "12:30:45ab"),              // letters after a time's seconds
+            (Reader::Minute, "1:30"),      // a one-digit hour
+            (Reader::Second, "12:345"),    // q reads 12:00:45
+            (Reader::Time, "00227:43:42"), // a 5- or 8-digit hour
+            (Reader::Time, "00044249:"),
+            (Reader::Time, "1234:30.45"),
+            (Reader::Timespan, "1234:30:45.6789"), // a timespan's long hour
+            (Reader::Time, "12:42:560"),           // digits after the seconds
+            (Reader::Second, "12:301"),            // ...or the minutes
+            (Reader::Time, "12:30.45:"),           // ...or a fraction of them
+            (Reader::Second, "12:30 "),            // a cast trims spaces
+            (Reader::Time, "12:30:45ab"),          // letters after a time's seconds
             (Reader::Timespan, "12:30:45.123456789x"), // ...or a whole fraction
-            (Reader::Time, "12:30:45::"),              // other text after the seconds
+            (Reader::Time, "12:30:45::"),          // other text after the seconds
         ] {
             assert_eq!(reader.read(text), Reading::Unknown, "{reader:?} {text:?}");
         }
