@@ -428,12 +428,19 @@ fn at_infix_word(p: &Parser) -> bool {
 fn at_boundary(p: &Parser) -> bool {
     matches!(p.current(), None | Some(Semi | RBrace | RBracket | RParen))
         || p.has_preceding_newline()
-        || match p.qsql_stop {
-            QsqlStop::No => false,
-            QsqlStop::Keywords => matches!(p.current_text(), Some("from" | "by" | "where")),
-            QsqlStop::Columns => matches!(p.current_text(), Some("from" | "by")),
-        }
+        || at_qsql_stop(p)
         || (p.qsql_comma_stop && at_separator(p))
+}
+
+/// At a word that ends the current qSQL clause ([`QsqlStop`]).
+pub(super) fn at_qsql_stop(p: &Parser) -> bool {
+    let words: &[&str] = match p.qsql_stop {
+        QsqlStop::No => &[],
+        QsqlStop::Where => &["where"],
+        QsqlStop::FromBy | QsqlStop::Columns => &["from", "by"],
+        QsqlStop::Keywords => &["from", "by", "where"],
+    };
+    p.at(Ident) && p.current_text().is_some_and(|t| words.contains(&t))
 }
 
 /// At a qSQL item separator: `,`, or a `,:` (`,::`), which q splits there as

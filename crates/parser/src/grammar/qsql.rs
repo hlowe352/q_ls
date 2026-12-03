@@ -1,4 +1,4 @@
-use super::expressions::{at_separator, expr, with_qsql_flags};
+use super::expressions::{at_qsql_stop, at_separator, expr, with_qsql_flags};
 use crate::parser::{CompletedMarker, Parser, QsqlStop};
 use crate::syntax_kind::SyntaxKind;
 
@@ -75,13 +75,13 @@ pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
         }
     }
 
-    // Table expression: stop juxtaposition at `where`.
+    // Table expression: only `where` ends it.
     if at_kw(p, "from") {
         let from = p.token_index();
         let fm = p.start();
         p.bump();
-        let comma = p.qsql_comma_stop;
-        if !with_qsql_flags(p, QsqlStop::Keywords, comma, some_expr) {
+        let (comma, stop) = (p.qsql_comma_stop, clause_stop(p, QsqlStop::Where));
+        if !with_qsql_flags(p, stop, comma, some_expr) {
             p.error_tokens("`from` needs a table", from..from + 1);
         }
         fm.complete(p, SyntaxKind::FromClause);
@@ -93,13 +93,9 @@ pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
         let condition = p.token_index();
         let wm = p.start();
         p.bump();
-        // Still stop at an enclosing query's keywords, but this is no
-        // column list.
-        let stop = if p.qsql_stop == QsqlStop::No {
-            QsqlStop::No
-        } else {
-            QsqlStop::Keywords
-        };
+        // `by` and `from` end it, even at top level: the query is then
+        // applied to the rest.
+        let stop = clause_stop(p, QsqlStop::FromBy);
         if !with_qsql_flags(p, stop, true, comma_separated) {
             p.error_tokens("`where` needs a condition", condition..condition + 1);
         }
@@ -107,6 +103,15 @@ pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
     }
 
     m.complete(p, kind)
+}
+
+/// Where a clause of this query ends: at `stop`, but in a query in a
+/// column list (an error), still at the list's end too.
+fn clause_stop(p: &Parser, stop: QsqlStop) -> QsqlStop {
+    match p.qsql_stop {
+        QsqlStop::Columns | QsqlStop::Keywords => QsqlStop::Keywords,
+        _ => stop,
+    }
 }
 
 /// Parse an expression: did it hold anything (`select a from` has no
@@ -126,17 +131,13 @@ fn parse_column_list(p: &mut Parser) -> bool {
     any
 }
 
-/// Parse `expr, expr, ...` until a statement end, or in a column or `by`
-/// list [its end](at_columns_end), with an error on a `,` with nothing on
-/// one side (`a,`, `a,,b`, `,a`). Does it hold any item?
+/// Parse `expr, expr, ...` until a statement end or a word that ends the
+/// clause ([`at_qsql_stop`]), with an error on a `,` with nothing on one
+/// side (`a,`, `a,,b`, `,a`). Does it hold any item?
 fn comma_separated(p: &mut Parser) -> bool {
     let (mut any, mut comma) = (false, None);
     loop {
-        let end = if p.qsql_stop == QsqlStop::Columns {
-            at_columns_end(p)
-        } else {
-            p.at_end() || p.at(SyntaxKind::Semi)
-        };
+        let end = p.at_end() || p.at(SyntaxKind::Semi) || at_qsql_stop(p);
         // A `,` here is no item (`a,,b`), though it could start one.
         let item = !end && !at_separator(p) && some_expr(p);
         any |= item;

@@ -252,8 +252,15 @@ fn ends_noun(kind: SyntaxKind) -> bool {
 pub(crate) enum QsqlStop {
     /// Nowhere special.
     No,
-    /// Before `from`, `by` and `where`: a from clause.
+    /// Before `where`: a `from` clause, where `by` and `from` are names
+    /// (`select from t by a` selects from `t by a`).
+    Where,
+    /// Before `from`, `by` and `where`: a clause of a query in a column
+    /// list (an error), which still ends at the list's end.
     Keywords,
+    /// Before `from` and `by`: a `where` clause, where `where` is still the
+    /// function (`select from t where b by c` applies the query to `by c`).
+    FromBy,
     /// Before `from` and `by`: a column or `by` list, where a query needs
     /// parentheses (q ends the list at the query's own `from`), and
     /// `where` is still the function (`select a where b from t` selects
