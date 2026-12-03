@@ -215,8 +215,9 @@ pub enum Token {
     // Assignment / colon variants
     // -----------------------------------------------------------------------
     /// Compound assignment: `+:`, `,:`, and `+::` (which, like `::`, amends
-    /// a global unless a local of that name exists).
-    #[regex(r"[-+*%><~=_#$!|&?^,@]::?", priority = 3)]
+    /// a global unless a local of that name exists); more `:`s are part of
+    /// the word (`+:::` is `+::`).
+    #[regex(r"[-+*%><~=_#$!|&?^,@]::*", priority = 3)]
     CompoundAssign,
 
     /// File I/O operators `0:`, `1:`, `2:`, and with more `:`s one word,
@@ -229,8 +230,9 @@ pub enum Token {
     #[regex("2::*", priority = 5)]
     FileOp2,
 
-    /// Global assign `::`
-    #[token("::")]
+    /// `::`: global assign, or the identity; with more `:`s the same word
+    /// (`a:::1` is `a::1`).
+    #[regex("::+")]
     ColonColon,
 
     /// Assignment / return `:`
@@ -588,6 +590,9 @@ mod tests {
     (",:", "CompoundAssign"),
     ("@:", "CompoundAssign"),
     ("x+::1", "Ident CompoundAssign Integer"),
+    ("x+:::1", "Ident CompoundAssign Integer"),
+    ("a:::1", "Ident ColonColon Integer"),
+    ("(::::)", "LParen ColonColon RParen"),
     // Forms checked against q 4.1.
     ("0W", "Integer"),
     ("0wj", "Integer"),
