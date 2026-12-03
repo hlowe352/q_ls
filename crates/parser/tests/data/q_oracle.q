@@ -4915,3 +4915,25 @@ select a by b from t where c by d
 select from t where b,by
 select from t where f by
 select from select a from t where b where c
+/ Comparison words: `<>`/`>>` take `>`s, `=`s, then `:`s; `<=`/`>=` take `:`s (#155).
+x>>y
+>>
+x>>
+x>>>y
+x<>>y
+x>>=:y
+x<>:y
+a<>:1
+x<=:y
+x>=::y
+(<>:)
+>>x
+x>><y
+x<=>y
+x>>/y
+a>=:1
+{x<>:}
+x<>-1
+x>>/:y
+x>>\:y
+x<>=y
