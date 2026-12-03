@@ -55,12 +55,21 @@ impl Rng {
                 w += &self.digits(2);
                 w.push(':');
                 w += &self.digits(2);
-                match self.below(4) {
+                // Text starting with a letter, which may end a clock.
+                let letters = ["a", "D", "T", "Z", "u", "x1", "a:", "a.5", "ab"];
+                match self.below(6) {
                     0 => w.push(':'),
-                    1 => {
+                    1 => w += letters[self.below(letters.len())],
+                    2..=4 => {
                         let n = self.below(11);
                         w.push('.');
                         w += &self.digits(n);
+                        // ...then perhaps a `:` or such text.
+                        match self.below(4) {
+                            0 => w.push(':'),
+                            1 => w += letters[self.below(letters.len())],
+                            _ => {}
+                        }
                     }
                     _ => {}
                 }
