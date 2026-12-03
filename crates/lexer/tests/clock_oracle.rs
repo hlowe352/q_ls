@@ -23,8 +23,9 @@ impl Rng {
             .collect()
     }
 
-    /// A canonical clock word: `H:`, `H:MM`, `H:MM:` or `H:MM:SS` and a
-    /// tail, with fields out of range too, perhaps with a type letter.
+    /// A clock word: `H:`, `H:MM` (perhaps followed by anything), `H:MM:` or
+    /// `H:MM:SS` and a tail, with fields out of range too, perhaps signed and
+    /// with a type letter.
     fn word(&mut self) -> String {
         let hour_len = if self.below(2) == 0 {
             2
@@ -38,8 +39,16 @@ impl Rng {
             0 => {}
             1 | 2 => {
                 w += &self.digits(2);
-                if self.below(2) == 0 {
-                    w.push(':');
+                match self.below(3) {
+                    0 => w.push(':'),
+                    // Anything after the minutes, which the minute reader ignores.
+                    1 => {
+                        let tail = b"0123456789.:abexDTEZnu";
+                        for _ in 0..=self.below(3) {
+                            w.push(tail[self.below(tail.len())].into());
+                        }
+                    }
+                    _ => {}
                 }
             }
             _ => {
@@ -89,7 +98,12 @@ fn clock_literals_match_q() {
         return;
     };
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
-    let words: Vec<String> = (0..20_000).map(|_| rng.word()).collect();
+    // Whole words only: q's word ends at `e.` or `e:` (#157), so text with
+    // either is no one word.
+    let words: Vec<String> = std::iter::repeat_with(|| rng.word())
+        .filter(|w| !w.contains("e.") && !w.contains("e:"))
+        .take(20_000)
+        .collect();
     let list = |xs: &[&str]| xs.iter().map(|w| qstr(w)).collect::<Vec<_>>().join(";");
     // Each word's text, or the whole word where it isn't a clock.
     let texts: Vec<&str> = words
@@ -112,7 +126,9 @@ fn clock_literals_match_q() {
         words.len(),
         "q printed a line per word"
     );
-    let (mut literals, mut values) = (0, 0);
+    // How many words were no clock, and how many readings were values or
+    // rejections, to show each kind of check ran.
+    let (mut not_clocks, mut values, mut rejected) = (0, 0, 0);
     for ((word, text), line) in words.iter().zip(&texts).zip(out.lines()) {
         let fields: Vec<&str> = line.split('|').collect();
         assert_eq!(fields.len(), 5, "{line:?}");
@@ -123,14 +139,15 @@ fn clock_literals_match_q() {
                 .iter()
                 .any(|t| literal.starts_with(t));
             assert!(!clock, "{word:?} is {literal}");
+            not_clocks += 1;
             continue;
         };
         let ty = READERS.iter().find(|r| r.0 == reader).unwrap().2;
         let reading = reader.read(text);
         if reading != Reading::Unknown {
             assert_eq!(show(reading, ty), literal, "literal {word:?}");
-            literals += 1;
             values += usize::from(matches!(reading, Reading::Value(_)));
+            rejected += usize::from(reading == Reading::Rejected);
         }
         for ((reader, name, ty), cast) in READERS.iter().zip(casts) {
             let reading = reader.read(text);
@@ -140,7 +157,7 @@ fn clock_literals_match_q() {
         }
     }
     assert!(
-        literals > 8_000 && values > 2_000,
-        "{literals} literals, {values} values"
+        not_clocks > 2_000 && values > 1_500 && rejected > 2_000,
+        "{not_clocks} not clocks, {values} values, {rejected} rejected"
     );
 }

@@ -9,12 +9,13 @@
 //! negated by a leading `-`, or an error where the reader rejects the text,
 //! as `"U"$` and its kin return a null there.
 //!
-//! The readers are modelled on canonical clock text: an hour of two or
-//! more digits, then `:`, then perhaps `MM`, `MM:` or `MM:SS` (two digits
-//! each), then perhaps a fraction (`.` and digits) or a `:`. The time and
-//! timespan readers are modelled for a two-digit hour only. On other text,
-//! q's readers take fields by position in ways not modelled here, so the
-//! reading is [`Reading::Unknown`].
+//! The minute reader is modelled for any text with an hour of two or more
+//! digits. The others are modelled on canonical clock text: such an hour,
+//! then `:`, then perhaps `MM`, `MM:` or `MM:SS` (two digits each), then
+//! perhaps a fraction (`.` and digits) or a `:`; the time and timespan
+//! readers for a two-digit hour only. On other text, q's readers take
+//! fields by position in ways not modelled here, so the reading is
+//! [`Reading::Unknown`].
 //!
 //! The rules, checked against q's casts over a few million strings:
 //!
@@ -22,8 +23,9 @@
 //!   computed in 32 bits and wraps (`2147483647:00` is the minute
 //!   `-01:00`); the wrapped value `0N` is a null, rejected
 //!   (`596523:14:08`).
-//! - The minute reader reads the hour and the minutes; anything after them
-//!   is ignored (`12:30:45` is the minute `12:30`).
+//! - The minute reader reads the hour and two minute digits, and ignores
+//!   whatever follows them (`12:30:45`, `12:301` and `12:30a` are the
+//!   minute `12:30`).
 //! - The other readers read `H:` only for an hour of up to four digits,
 //!   and reject `H:MM:`. In the second reader's `H:MM` a longer hour holds
 //!   its own minutes, and `MM` is then the seconds (`123:45` is `01:23:45`).
@@ -103,15 +105,19 @@ impl Reader {
     }
 
     fn read_unsigned(self, text: &str) -> Reading {
-        let Some(clock) = Clock::scan(text) else {
-            return Reading::Unknown;
-        };
-        if matches!(self, Reader::Time | Reader::Timespan) && clock.hour.len() != 2 {
-            return Reading::Unknown;
-        }
-        let value = match self {
-            Reader::Minute => clock.minutes(),
-            _ => clock.seconds().and_then(|s| self.add_fraction(s, &clock)),
+        let value = if self == Reader::Minute {
+            let Some((hour, rest)) = split_hour(text) else {
+                return Reading::Unknown;
+            };
+            minutes(hour, rest)
+        } else {
+            let Some(clock) = Clock::scan(text) else {
+                return Reading::Unknown;
+            };
+            if matches!(self, Reader::Time | Reader::Timespan) && clock.hour.len() != 2 {
+                return Reading::Unknown;
+            }
+            clock.seconds().and_then(|s| self.add_fraction(s, &clock))
         };
         match value {
             Some(v) if self == Reader::Timespan => Reading::Value(v),
@@ -161,7 +167,7 @@ enum Form {
     /// `H:MM`.
     HourMinute(i64),
     /// `H:MM:`, cut short before its seconds.
-    HourMinuteColon(i64),
+    HourMinuteColon,
     /// `H:MM:SS`.
     Full(i64, i64),
 }
@@ -178,10 +184,7 @@ enum Tail<'a> {
 impl<'a> Clock<'a> {
     /// `text` split into its fields, if it is canonical clock text.
     fn scan(text: &'a str) -> Option<Self> {
-        let (hour, rest) = text.split_once(':')?;
-        if hour.len() < 2 || !all_digits(hour) {
-            return None;
-        }
+        let (hour, rest) = split_hour(text)?;
         let clock = |form, tail| Some(Clock { hour, form, tail });
         if rest.is_empty() {
             return clock(Form::Hour, Tail::None);
@@ -195,7 +198,7 @@ impl<'a> Clock<'a> {
             };
         };
         if rest.is_empty() {
-            return clock(Form::HourMinuteColon(minute), Tail::None);
+            return clock(Form::HourMinuteColon, Tail::None);
         }
         let (second, rest) = two_digits(rest)?;
         let tail = match rest {
@@ -211,22 +214,12 @@ impl<'a> Clock<'a> {
         digits.parse::<i64>().ok().filter(|&h| h <= i32::MAX.into())
     }
 
-    /// The minute reader's value.
-    fn minutes(&self) -> Option<i64> {
-        let hours = Self::hours(self.hour)?;
-        let minute = match self.form {
-            Form::Hour => 0,
-            Form::HourMinute(m) | Form::HourMinuteColon(m) | Form::Full(m, _) => m,
-        };
-        (minute < 60).then_some(hours * 60 + minute)
-    }
-
     /// The other readers' whole seconds.
     fn seconds(&self) -> Option<i64> {
         let (hours, minute, second) = match self.form {
             // At most four digits, which fit.
             Form::Hour if self.hour.len() <= 4 => (Self::hours(self.hour)?, 0, 0),
-            Form::Hour | Form::HourMinuteColon(_) => return None,
+            Form::Hour | Form::HourMinuteColon => return None,
             Form::HourMinute(m) if self.hour.len() == 2 => (Self::hours(self.hour)?, m, 0),
             // A longer hour holds its own minutes: `123:45` is 01:23:45.
             Form::HourMinute(s) => {
@@ -237,6 +230,23 @@ impl<'a> Clock<'a> {
         };
         (minute < 60 && second < 60).then_some(hours * 3600 + minute * 60 + second)
     }
+}
+
+/// A clock's hour, two or more digits before its first `:`, and the rest.
+fn split_hour(text: &str) -> Option<(&str, &str)> {
+    let (hour, rest) = text.split_once(':')?;
+    (hour.len() >= 2 && all_digits(hour)).then_some((hour, rest))
+}
+
+/// The minute reader's value for `hour:rest`: the hour, then nothing or
+/// two minute digits, ignoring whatever follows them.
+fn minutes(hour: &str, rest: &str) -> Option<i64> {
+    let hours = Clock::hours(hour)?;
+    if rest.is_empty() {
+        return Some(hours * 60);
+    }
+    let (minute, _) = two_digits(rest)?;
+    (minute < 60).then_some(hours * 60 + minute)
 }
 
 /// Two digits at the start of `text`, and the rest.
@@ -268,6 +278,10 @@ mod tests {
         (Reader::Minute, "12:30", Some(750)),
         (Reader::Minute, "12:30:", Some(750)),
         (Reader::Minute, "12:30:45", Some(750)),          // the rest is ignored
+        (Reader::Minute, "12:301", Some(750)),
+        (Reader::Minute, "12:30a.:", Some(750)),
+        (Reader::Minute, "12:3a", None),
+        (Reader::Minute, "12::", None),
         (Reader::Minute, "12:60", None),
         (Reader::Minute, "123:45", Some(7425)),           // any hour
         (Reader::Minute, "2147483647:00", Some(-60)),     // 32 bits, wrapping
@@ -324,8 +338,7 @@ mod tests {
     #[test]
     fn unknown() {
         for (reader, text) in [
-            (Reader::Minute, "1:30"), // a one-digit hour
-            (Reader::Minute, "12:3"),
+            (Reader::Minute, "1:30"),   // a one-digit hour
             (Reader::Second, "12:345"), // q reads 12:00:45
             (Reader::Second, "12:34.56"),
             (Reader::Time, "123:30:45"), // a longer hour
