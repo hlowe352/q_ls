@@ -18,8 +18,39 @@ env:
   RUSTFLAGS: "-D warnings"
 
 jobs:
+  # A PR that changes only top-level Markdown (`README.md`, `CLAUDE.md`)
+  # skips the jobs below: a skipped job passes its required check, so it needs
+  # no runner. Markdown elsewhere may be read as a fixture, so it runs them.
+  # Fails open: if this job fails, lists fewer files than the PR changes (the
+  # API stops at 3000), or on a push, they run.
+  changes:
+    name: changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          CHANGED: ${{ github.event.pull_request.changed_files }}
+        run: |
+          # One line per file: its name, and a rename's old name after a tab.
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate \
+            --jq '.[] | [.filename, .previous_filename // empty] | join("\t")')
+          count=$(grep -c . <<<"$files" || true)
+          if [ "$count" -gt 0 ] && [ "$count" -eq "$CHANGED" ] \
+            && ! tr '\t' '\n' <<<"$files" | grep -qv '^[^/]*\.md$'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
     name: test (ubuntu-latest)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -38,7 +69,10 @@ jobs:
   # main; `pull_request.base.ref` is its own base.
   test-macos:
     name: test (macos-latest)
-    if: github.event_name == 'push' || github.event.pull_request.base.ref == 'main'
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.outputs.docs_only != 'true'
+      && (github.event_name == 'push' || github.event.pull_request.base.ref == 'main') }}
     runs-on: macos-latest
     permissions:
       contents: read
@@ -56,7 +90,10 @@ jobs:
   coverage:
     name: coverage and test changes
     # A fork PR's token can't comment.
-    if: github.event_name == 'push' || !github.event.pull_request.head.repo.fork
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.outputs.docs_only != 'true'
+      && (github.event_name == 'push' || !github.event.pull_request.head.repo.fork) }}
     runs-on: ubuntu-latest
     # On main, runs finish in order, each keeping its artifact, and a newer
     # push replaces one still waiting. (A PR's older run is cancelled whole.)
