@@ -200,10 +200,7 @@ fn atom(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
 
         _ => {
             let msg = if kind == SystemCmd {
-                format!(
-                    "system command `{}` must appear at the start of a line",
-                    p.current_text().unwrap_or("\\...")
-                )
+                "a system command starts a new statement: it can't continue the line above".into()
             } else {
                 format!("unexpected `{}`", p.current_text().unwrap_or_default())
             };

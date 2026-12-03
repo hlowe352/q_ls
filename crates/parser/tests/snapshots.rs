@@ -197,12 +197,19 @@ fn diagnostics() {
     }
     // `"a" 32` must not loop forever trying to build a VectorExpr; errors fine.
     let _ = parse(r#"f["a" 32 "b"]"#);
-    // System commands are only valid at line start.
-    let msgs = errors("(\n\\l file.q)");
-    assert!(
-        msgs.iter().any(|m| m.contains("start of a line")),
-        "expected misplaced \\l diagnostic, got: {msgs:?}"
-    );
+    // A system command starts a new statement, so an open bracket or query
+    // can't take one.
+    for src in [
+        "(\n\\l file.q)",
+        "f[\n\\l file.q]",
+        "select from t where a,\n\\l file.q",
+    ] {
+        let msgs = errors(src);
+        assert!(
+            msgs.iter().any(|m| m.contains("starts a new statement")),
+            "{src:?}: {msgs:?}"
+        );
+    }
     for ok in ["f\\", "\\l file.q", "x:1\n\\l file.q"] {
         assert!(errors(ok).is_empty(), "{ok:?}: {:?}", errors(ok));
     } // q has no prefix verbs (q 4.1 `parse` rejects each); the error spans
