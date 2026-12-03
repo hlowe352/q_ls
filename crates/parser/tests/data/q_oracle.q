@@ -4957,3 +4957,22 @@ a:0::
 -0::
 0::-1
 x 0::-1
+/ A boolean or byte takes no sign (#152).
+x -1b
+x-1b
+x - 1b
+1 -11b
+x -0x01
+x-0x01
+x*-1b
+1 2-1b
+x- 1b
+(x) -1b
+f[a] -1b
+"ab" -1b
+`a -1b
+1b-1b
+x -01b
+1 -0x
+(x)-1b
+`a-1b
