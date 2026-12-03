@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a PR cancels its older run; each push to main runs.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-D warnings"
@@ -75,11 +80,11 @@ jobs:
     # A fork PR's token can't comment.
     if: github.event_name == 'push' || !github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
-    # A newer push's run replaces an older one still running.
+    # On main, runs finish in order, each keeping its artifact, and a newer
+    # push replaces one still waiting. (A PR's older run is cancelled whole.)
     concurrency:
-      group: coverage-${{ github.event.pull_request.number || github.ref }}
-      # On main a run in progress finishes, so it keeps its artifact.
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+      group: coverage-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: read
       actions: read # main's latest coverage artifact
