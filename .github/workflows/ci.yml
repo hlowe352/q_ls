@@ -18,9 +18,11 @@ env:
   RUSTFLAGS: "-D warnings"
 
 jobs:
-  # A PR that changes only Markdown skips the jobs below: a skipped job passes
-  # its required check, so it needs no runner. Fails open: if this job fails,
-  # or on a push, they run.
+  # A PR that changes only top-level Markdown (`README.md`, `CLAUDE.md`)
+  # skips the jobs below: a skipped job passes its required check, so it needs
+  # no runner. Markdown elsewhere may be read as a fixture, so it runs them.
+  # Fails open: if this job fails, lists fewer files than the PR changes (the
+  # API stops at 3000), or on a push, they run.
   changes:
     name: changes
     if: github.event_name == 'pull_request'
@@ -34,10 +36,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          CHANGED: ${{ github.event.pull_request.changed_files }}
         run: |
+          # One line per file: its name, and a rename's old name after a tab.
           files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate \
-            --jq '.[] | .filename, (.previous_filename // empty)')
-          if [ -n "$files" ] && ! grep -qv '\.md$' <<<"$files"; then
+            --jq '.[] | [.filename, .previous_filename // empty] | join("\t")')
+          count=$(grep -c . <<<"$files" || true)
+          if [ "$count" -gt 0 ] && [ "$count" -eq "$CHANGED" ] \
+            && ! tr '\t' '\n' <<<"$files" | grep -qv '^[^/]*\.md$'; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
           fi
 
