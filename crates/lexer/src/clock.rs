@@ -96,17 +96,24 @@ impl Reader {
             b'b' | b'c' | b'd' | b'e' | b'f' | b'g' | b'h' | b'i' | b'j' | b'm' | b'p' | b's'
             | b'z' => return None,
             _ if word.contains(['D', 'T']) => return None,
-            _ => {
-                let reader = match word.len() {
-                    ..=6 => Reader::Minute,
-                    7..=9 => Reader::Second,
-                    10..=13 => Reader::Time,
-                    _ => Reader::Timespan,
-                };
-                return Some((reader, word));
-            }
+            _ => return Some((Reader::of_length(word), word)),
         };
         Some((reader, &word[..word.len() - 1]))
+    }
+
+    /// The reader a clock word's length, sign and letter included, picks:
+    /// up to 6 characters a minute, 9 a second, 13 a time, longer a
+    /// timespan. It types a word without a type letter
+    /// ([`Reader::of_word`]), and any clock word earlier in a vector, whose
+    /// letter q ignores there (`12:30:45t 12:00` is a second vector).
+    #[must_use]
+    pub fn of_length(word: &str) -> Reader {
+        match word.len() {
+            ..=6 => Reader::Minute,
+            7..=9 => Reader::Second,
+            10..=13 => Reader::Time,
+            _ => Reader::Timespan,
+        }
     }
 
     /// What this reader makes of `text`, as q's cast does: a leading `-`

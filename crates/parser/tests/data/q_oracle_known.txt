@@ -2,7 +2,3 @@
 # Remove an entry once it matches; the test fails on stale entries.
 
 
-# #168: an earlier clock word widens a vector by its length reader (`12:30u:`
-# is 7 characters, a second), not its shape.
-12:30u: 12:00
-12:30u: 0N
