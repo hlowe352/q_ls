@@ -33,7 +33,13 @@ impl Rng {
             3 + self.below(22)
         };
         let mut w = if self.below(4) == 0 { "-" } else { "" }.to_string();
-        w += &self.digits(hour_len);
+        // Hours where a 32-bit stage of the reading wraps near the null.
+        let wrapping = ["596523", "35791394", "116322030", "100812426"];
+        if self.below(8) == 0 {
+            w += wrapping[self.below(wrapping.len())];
+        } else {
+            w += &self.digits(hour_len);
+        }
         w.push(':');
         match self.below(10) {
             0 => {}

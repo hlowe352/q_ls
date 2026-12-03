@@ -20,9 +20,11 @@
 //! The rules, checked against q's casts over a few million strings:
 //!
 //! - The hour, as read, must fit a 32-bit int. A minute, second or time is
-//!   computed in 32 bits and wraps (`2147483647:00` is the minute
-//!   `-01:00`); the wrapped value `0N` is a null, rejected
-//!   (`596523:14:08`).
+//!   computed in 32 bits, a stage at a time (minutes, seconds, then
+//!   milliseconds), and wraps (`2147483647:00` is the minute `-01:00`). A
+//!   minutes or seconds stage, or the value, that wraps to `0N` is a null,
+//!   rejected (`"V"$"35791394:08:27"`, `"T"$"596523:14:08"`), though a
+//!   product on the way may (`"V"$"116322030:56:01"` is -2147483647).
 //! - The minute reader reads the hour and two minute digits, and ignores
 //!   whatever follows them (`12:30:45`, `12:301` and `12:30a` are the
 //!   minute `12:30`).
@@ -165,14 +167,21 @@ impl Reader {
                 (h, number(m), minute)
             };
             return match Clock::hours(h).filter(|_| m < 60 && s < 60) {
-                Some(h) => Reading::Value((h * 3600 + m * 60 + s) * self.per_second()),
+                Some(h) => self
+                    .in_minutes(h, m)
+                    .and_then(|m| self.in_seconds(m, s))
+                    .map_or(Reading::Rejected, |secs| {
+                        Reading::Value(secs * self.per_second())
+                    }),
                 None => Reading::Rejected,
             };
         };
         let Some(hours) = Clock::hours(clock.hour).filter(|_| minute < 60) else {
             return Reading::Rejected;
         };
-        let seconds = hours * 3600 + minute * 60;
+        let Some(minutes) = self.in_minutes(hours, minute) else {
+            return Reading::Rejected;
+        };
         match sep {
             // A time or timespan reads a `.` after the minutes as the point
             // of a fraction to the end (`12:30.5`); anything after that
@@ -180,7 +189,7 @@ impl Reader {
             // not modelled.
             '.' if self != Reader::Second => {
                 let tail = Tail::point(rest).filter(|t| matches!(t.after, After::None));
-                return self.with_tail(seconds, tail);
+                return self.with_tail(minutes * 60, tail);
             }
             // A timespan reads a `D` as its day mark.
             'D' if self == Reader::Timespan => return Reading::Rejected,
@@ -189,10 +198,11 @@ impl Reader {
         // Any other separator, then two-digit seconds (`12:30:45`,
         // `00:11n05`), or none at all (`12:30:`, `12:30a`).
         match two_digits(rest) {
-            Some((second, tail)) if second < 60 => match self {
+            Some((second, tail)) if second < 60 => match self.in_seconds(minutes, second) {
+                None => Reading::Rejected,
                 // The second reader ignores what follows its seconds.
-                Reader::Second => Reading::Value(seconds + second),
-                _ => self.with_tail(seconds + second, Tail::of(tail)),
+                Some(seconds) if self == Reader::Second => Reading::Value(seconds),
+                Some(seconds) => self.with_tail(seconds, Tail::of(tail)),
             },
             _ => Reading::Rejected,
         }
@@ -228,6 +238,24 @@ impl Reader {
             Reading::Value(f) => Reading::Value(seconds * self.per_second() + f),
             reading => reading,
         }
+    }
+
+    /// `h:m` in minutes, or None where this stage is a null (see the module
+    /// docs).
+    fn in_minutes(self, h: i64, m: i64) -> Option<i64> {
+        self.stage(h * 60 + m)
+    }
+
+    /// `minutes` and `s` in seconds, the next stage, or None where it is a
+    /// null.
+    fn in_seconds(self, minutes: i64, s: i64) -> Option<i64> {
+        self.stage(minutes * 60 + s)
+    }
+
+    /// A stage's value, or None where it wraps to the null in 32 bits (a
+    /// timespan reader works in 64).
+    fn stage(self, value: i64) -> Option<i64> {
+        (self == Reader::Timespan || wrap(value) != i32::MIN).then_some(value)
     }
 
     /// This reader's units in a second (a minute reads none).
@@ -372,11 +400,15 @@ fn split_hour(text: &str) -> Option<(&str, &str)> {
 /// two minute digits, ignoring whatever follows them.
 fn minutes(hour: &str, rest: &str) -> Option<i64> {
     let hours = Clock::hours(hour)?;
-    if rest.is_empty() {
-        return Some(hours * 60);
+    let minute = if rest.is_empty() {
+        0
+    } else {
+        two_digits(rest)?.0
+    };
+    if minute >= 60 {
+        return None;
     }
-    let (minute, _) = two_digits(rest)?;
-    (minute < 60).then_some(hours * 60 + minute)
+    Reader::Minute.in_minutes(hours, minute)
 }
 
 /// Two digits at the start of `text`, and the rest.
@@ -444,6 +476,11 @@ mod tests {
         (Reader::Second, "12:42:5612", Some(45_776)),     // the rest is ignored
         (Reader::Second, "596523:14:07", Some(2_147_483_647)),
         (Reader::Second, "596523:14:08", None),
+        (Reader::Second, "35791394:08:27", None),         // its minutes wrap to the null
+        (Reader::Second, "116322030:56:01", Some(-2_147_483_647)), // minutes*60 alone may
+        (Reader::Time, "596523:14:08", None),             // its seconds wrap to the null
+        (Reader::Time, "116322030:56:01", Some(1000)),
+        (Reader::Time, "596:31:23.648", None),             // its milliseconds wrap to the null
         (Reader::Time, "12:", Some(43_200_000)),
         (Reader::Time, "12:30", Some(45_000_000)),
         (Reader::Time, "12:30:", None),
