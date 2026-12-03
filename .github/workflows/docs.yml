@@ -29,10 +29,9 @@ jobs:
 
       - uses: ./.github/actions/rust-setup
 
+      # CI's checks already fail on a rustdoc warning.
       - name: cargo doc
         run: cargo doc --workspace --no-deps
-        env:
-          RUSTDOCFLAGS: "-D warnings"
 
       - name: add redirect at root
         run: |
