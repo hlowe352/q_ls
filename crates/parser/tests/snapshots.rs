@@ -317,7 +317,7 @@ const PREFIX_VERBS: &[(&str, &str)] = &[
     ("f/:\\:x", "f/:\\:"), ("-':x", "-':"), ("f'x", "f'"), ("y/z", "y/"),
     ("set x", "set"), ("setenv 1", "setenv"), (">>x", ">>"), ("<>:x", "<>:"),
     ("0::1", "0::"), ("0:: x", "0::"), ("0::-1", "0::"), (".:x", ".:"), ("f/::x", "f/::"),
-    ("'::x", "'::"),
+    ("'::x", "'::"), ("x'::y", "x'::"),
     ("raze select from each t", "each"), ("select +/price from trade", "+/"),
     ("1: \"hello\"", "1:"), ("{[a] +1}", "+"), ("+/ x", "+/"), ("+//x", "+//"),
     ("+/ -1 2 3", "+/"), ("{x}/ 1 2", "{x}/"),
@@ -479,9 +479,18 @@ const SHAPES: &[(&str, &[&str], &[&str])] = &[
     ("x - 1b", &["BinExpr"], &["Error"]),
     ("1 2-1b", &["BinExpr"], &["Error"]),
     ("(x)-0x01", &["BinExpr"], &["Error"]),
-    // An adverb, `'` or `.` takes trailing `:`s as one word.
+    // `':`, `/:`, `\:` and `.:` take any further `:`s as one word.
     ("x .: y", &["BinExpr"], &["Error"]),
     ("f/:::", &["AdverbExpr"], &["Error"]),
+    ("f/:/::", &["AdverbExpr"], &["Error"]),
+    ("(.:)", &["ParenExpr", "VerbExpr"], &["Error"]),
+    ("x[1].:2", &["BinExpr", "IndexExpr"], &["Error"]),
+    ("\"a\".::y", &["BinExpr"], &["Error"]),
+    // A sign after `.:` makes a literal, as after any verb.
+    ("x .:-1", &["BinExpr"], &["Error", "Minus"]),
+    // After whitespace, or at a line start, `/::` starts a comment.
+    ("x /:: y", &["ExprStmt"], &["EachRight", "\"y\""]),
+    ("/:: y", &[], &["EachRight", "ExprStmt"]),
     ("select a by b where c from t", &["ByClause", "FromClause"], &["WhereClause"]),
     // `1e` then `+`: a projection of the real `1e`.
     ("1e+", &["InfixProjection"], &["Error"]),

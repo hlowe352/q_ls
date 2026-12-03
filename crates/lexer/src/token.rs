@@ -206,7 +206,8 @@ pub enum Token {
     Lt,
     #[token(">")]
     Gt,
-    /// `.`, and with `:`s the verb `.:` (`x .: y`; `.::` is `.:` too).
+    /// `.`, or with one or more `:`s the verb `.:` (`value`; `.::` and `.:::`
+    /// are `.:` too).
     #[regex(r"\.(::*)?")]
     Dot,
 
@@ -228,18 +229,17 @@ pub enum Token {
     #[regex("2::*", priority = 5)]
     FileOp2,
 
-    /// Global assign `::` — must come before single `:`
+    /// Global assign `::`
     #[token("::")]
     ColonColon,
 
-    /// Assignment / return `:` (also used in adverbs below)
+    /// Assignment / return `:`
     #[token(":")]
     Colon,
 
     // -----------------------------------------------------------------------
-    // Adverbs (compound tokens — must be before their component tokens).
-    // q drops any `:`s after one, as one word: `f'::` is `f':`, `f/:::` is
-    // `f/:`.
+    // Adverbs. q reads `':`, `/:` or `\:` followed by more `:`s as one word
+    // with the same meaning: `f'::` is `f':`, `f/:::` is `f/:`.
     // -----------------------------------------------------------------------
     /// Each-prior `':`
     #[regex("'::*")]
@@ -472,6 +472,14 @@ mod tests {
     ("x.::y", "Ident ColonColon Ident"),  // `x.` is a name
     (".:5", "Dot Integer"),
     (".a::1", "DottedIdent ColonColon Integer"),
+    (".::5", "Dot Integer"),
+    ("..:", "Dot Dot"),           // `.` then `.:`
+    ("x[1].:2", "Ident LBracket Integer RBracket Dot Integer"),
+    ("12:30/::", "Clock EachRight"),
+    ("0D12:30/::", "Timespan EachRight"),
+    ("12:30.::", "Clock"),        // one word, as in q; the parser rejects it
+    ("1.::", "Error"),
+    ("2020.01.01.::", "Error"),
     ("'", "Each"),
     ("a\nb", "Ident Newline Ident"),
     ("\\\\", "Exit"),
