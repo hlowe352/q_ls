@@ -297,19 +297,16 @@ pub enum Token {
     #[regex(r"#![^\r\n]*", allow_greedy = true)]
     Shebang,
 
-    /// Exit command: `\\`
-    #[token("\\\\")]
+    /// Exit: a column-0 `\\` line, alone or before a blank. Recognised by the
+    /// parser.
     Exit,
 
-    /// System command: `\l file.q`, `\t expr`, `\p 5001`, etc.
-    /// Must come after `\\` (Exit).
-    // Greedy by design: it runs to the end of the line.
-    #[regex(r"\\[a-zA-Z][^\r\n]*", allow_greedy = true)]
+    /// System command: a column-0 `\` line (`\l file.q`, `\t expr`, `\:`,
+    /// `\\x`), but for a lone `\` and exit. Recognised by the parser.
     SystemCmd,
 
-    /// Backslash — scan adverb (bare `\` not followed by a letter or `\`;
-    /// the parser's `lex` also makes any `\` outside column 0 one)
-    #[token("\\")]
+    /// Backslash: the scan adverb, a `\` outside column 0 but for `\:`.
+    /// Recognised by the parser.
     Backslash,
 
     /// Forward slash — "over" adverb (bare `/` not matched by `LineComment`)
@@ -457,8 +454,6 @@ mod tests {
     ("{[x;y] x+y}", "LBrace LBracket Ident Semi Ident RBracket Ident Plus Ident RBrace"),
     ("\"hello world\"", "String"),
     ("\"a\\nb\"", "String"),
-    ("\\l file.q", "SystemCmd"),
-    ("\\t expr", "SystemCmd"),
     ("::", "ColonColon"),
     (":", "Colon"),
     ("':", "EachPrior"),
@@ -484,9 +479,7 @@ mod tests {
     ("2020.01.01.::", "Error"),
     ("'", "Each"),
     ("a\nb", "Ident Newline Ident"),
-    ("\\\\", "Exit"),
     ("/", "Slash"),
-    ("\\", "Backslash"),
     ("2024.01.15", "Date"),
     ("0Nd", "Date"),
     ("12:30:00.000", "Clock"),

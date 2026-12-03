@@ -138,15 +138,16 @@ fn clock_kind(word: &str) -> SyntaxKind {
     }
 }
 
-/// Lex `source`, re-inserting the whitespace logos skips. Comments and DSL
-/// lines depend on line context the lexer can't see, so they are recognised
-/// here, before the text they cover is lexed:
+/// Lex `source`, re-inserting the whitespace logos skips. Comments, DSL
+/// lines and system commands depend on line context the lexer can't see, so
+/// they are recognised here, before the text they cover is lexed:
 /// - a column-0 `/` line opens a block comment closed by a column-0 `\` line;
 /// - outside one, a column-0 `\` line ends the script;
 /// - a `/` at line start or after whitespace comments to end of line;
 /// - `k)` / `p)` at line start make the rest of the line a `DslLine`;
-/// - a `\` outside column 0 is the scan adverb (`x+\y`, `x+ \y`), or with
-///   `:` each-left: only a column-0 one begins a system command or `\\` exit;
+/// - any other column-0 `\` line is a system command (`\l f.q`, `\:`,
+///   `\\x`), or exit if it is `\\` alone or before a blank; a `\` elsewhere
+///   is the scan adverb (`x+\y`, `x+ \y`), or with `:` each-left;
 /// - a `-` is a number's sign unless it follows a noun; a boolean or byte
 ///   takes it the same way, but never takes a sign (an error);
 /// - a clock word takes the kind q types it as ([`clock_kind`]).
@@ -167,6 +168,13 @@ fn lex(source: &str) -> Vec<LexedToken> {
             Some((SyntaxKind::CommentBlock, block_comment_len(rest)))
         } else if col0 && line.trim_end() == "\\" {
             Some((SyntaxKind::CommentBlock, rest.len()))
+        } else if col0 && rest.starts_with('\\') {
+            let kind = if line.split([' ', '\t']).next() == Some("\\\\") {
+                SyntaxKind::Exit
+            } else {
+                SyntaxKind::SystemCmd
+            };
+            Some((kind, line.len()))
         } else if rest.starts_with('/') && (line_start || start > pos) {
             Some((SyntaxKind::LineComment, line.len()))
         } else if line_start && (rest.starts_with("k)") || rest.starts_with("p)")) {
