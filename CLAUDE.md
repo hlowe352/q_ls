@@ -2,6 +2,7 @@
 
 - `main` is branch-protected: every change is a squash-merged PR. Stack dependent PRs with `gh stack link <pr>…` (bottom first).
 - Branch with `git checkout -b`, never `git worktree add`. Stage explicit paths, not `git add -A`.
+- Label each issue you raise with its kind (`bug`, `enhancement` or `documentation`) and each area it touches (`lexer`, `parser`, `server`, `ci`).
 - The toolchain is pinned in `rust-toolchain.toml` (CI uses the same); bump it deliberately and fix new lints in that PR. Fuzzing uses the nightly pinned in `fuzz/rust-toolchain.toml`: bump it with the stable pin, to a nightly dated after that release.
 - These must pass before committing; CI runs them (tests via `cargo nextest`) with `RUSTFLAGS=-D warnings`:
 
