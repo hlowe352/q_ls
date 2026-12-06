@@ -2,3 +2,6 @@
 # Print a q file's syntax tree and errors: `cargo qtree file.q`, or
 # `cargo qtree <<< 'f[1'`. (`cargo tree` is cargo's own command.)
 qtree = "run -q -p q-parser --example print_tree --"
+# Compare q's verdict on q source with q-ls's errors: `cargo qcheck file.q`,
+# or the source on stdin. Needs q at `$Q_BIN` or `~/.kx/bin/q`.
+qcheck = "run -q -p q-parser --example qcheck --"

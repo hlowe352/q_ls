@@ -30,7 +30,8 @@ Optional tools:
 - `cargo-fuzz`: the fuzz targets in `fuzz/`, built with the nightly pinned in `fuzz/rust-toolchain.toml`
 - `cargo-llvm-cov`: coverage
 
-`cargo qtree file.q` prints a file's syntax tree and its errors. `CLAUDE.md`
+`cargo qtree file.q` prints a file's syntax tree and its errors, and
+`cargo qcheck file.q` compares the errors with what q does. `CLAUDE.md`
 describes the conventions, what each test suite covers, and where a change's
 tests go.
 
