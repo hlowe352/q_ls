@@ -155,18 +155,49 @@ mod tests {
         ("é", r#""é""#),
     ];
 
-    /// A script q runs, one it signals in, and one it runs past the limit.
+    /// `run_script`'s outcomes without q: `sh` in q's place runs the
+    /// script just as well (`sh script -q`). Its status and both outputs,
+    /// stdin closed, the `-q` after the script, more output than a pipe
+    /// holds, output from a process left running, and a run past the
+    /// limit.
     #[test]
     fn run_script() {
+        let sh = std::path::Path::new("/bin/sh");
+        let run = |script, limit| {
+            let out = super::run_script(sh, script, limit)?;
+            let text = |bytes| String::from_utf8(bytes).unwrap();
+            Some((out.status.code(), text(out.stdout), text(out.stderr)))
+        };
+        // Generous, so a loaded runner can't cut a script that ends.
+        let ends = |script| run(script, std::time::Duration::from_secs(30));
+        let ok = |out: &str| Some((Some(0), out.to_owned(), String::new()));
+        assert_eq!(
+            ends("echo a; echo b >&2; exit 1"),
+            Some((Some(1), "a\n".to_owned(), "b\n".to_owned()))
+        );
+        assert_eq!(ends("cat"), ok(""));
+        assert_eq!(ends("echo \"$1\""), ok("-q\n"));
+        assert_eq!(
+            ends("head -c 1000000 /dev/zero").unwrap().1.len(),
+            1_000_000
+        );
+        assert_eq!(ends("(sleep 0.2; echo late) &"), ok("late\n"));
+        let past = std::time::Duration::from_millis(200);
+        assert_eq!(run("exec sleep 5", past), None);
+    }
+
+    /// What `run_script` relies on q to do with stdin closed: exit at the
+    /// script's end, with status 1 where it signals.
+    #[test]
+    fn q_exits() {
         let Some(q) = super::q_bin() else {
             eprintln!("skipping: no q binary (set Q_BIN)");
             return;
         };
-        let limit = std::time::Duration::from_secs(2);
-        let run = |script| super::run_script(&q, script, limit).map(|out| out.status.success());
-        assert_eq!(run("a:1\n-1 string a;"), Some(true));
-        assert_eq!(run("a:1\nb:1 2+1 2 3"), Some(false));
-        assert_eq!(run("while[1b;]"), None);
+        let limit = std::time::Duration::from_secs(30);
+        let run = |script| super::run_script(&q, script, limit).map(|out| out.status.code());
+        assert_eq!(run("a:1\n-1 string a;"), Some(Some(0)));
+        assert_eq!(run("a:1\nb:1 2+1 2 3"), Some(Some(1)));
     }
 
     #[test]
