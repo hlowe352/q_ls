@@ -116,9 +116,9 @@ fn infix(p: &mut Parser, assign: bool) -> (SyntaxKind, bool) {
 /// Every path that nests the tree deeper passes here: recursion reaches a
 /// new term, and a chain of `[args]` and adverbs wraps the term it
 /// follows. Past [`MAX_NESTING`](crate::parser::MAX_NESTING), the rest of
-/// the expression is [skipped](too_deep).
+/// the statement is [skipped](too_deep).
 fn term(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
-    if !p.fits(1) {
+    if p.too_deep || !p.fits(1) {
         return p.current().map(|_| (too_deep(p), false));
     }
     let (mut t, mut verb) = atom(p)?;
@@ -146,24 +146,26 @@ fn term(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
 }
 
 /// Past [`MAX_NESTING`](crate::parser::MAX_NESTING): the rest of the
-/// expression as one flat error node, its brackets matched rather than
-/// parsed, so nothing nests deeper.
+/// expression as an error node, its brackets [skipped](Parser::skip_reported_bracket)
+/// rather than parsed, so nothing nests deeper. The rest of the statement
+/// is skipped too, each expression as it is reached, under the one error.
 fn too_deep(p: &mut Parser) -> CompletedMarker {
     let (m, start) = (p.start(), p.token_index());
-    let mut open = 0_usize;
-    while p.current().is_some() && (open > 0 || !at_boundary(p)) {
-        match p.current() {
-            Some(LParen | LBracket | LBrace) => open += 1,
-            Some(RParen | RBracket | RBrace) => open -= 1,
-            _ => {}
+    while p.current().is_some() && !at_boundary(p) {
+        if matches!(p.current(), Some(LParen | LBracket | LBrace)) {
+            p.skip_reported_bracket();
+        } else {
+            p.bump();
         }
-        p.bump();
     }
-    let max = crate::parser::MAX_NESTING;
-    p.error_since(
-        format!("q-ls nests an expression at most {max} deep"),
-        start,
-    );
+    if !p.too_deep {
+        p.too_deep = true;
+        let max = crate::parser::MAX_NESTING;
+        p.error_since(
+            format!("q-ls nests an expression at most {max} deep"),
+            start,
+        );
+    }
     m.complete(p, Error)
 }
 

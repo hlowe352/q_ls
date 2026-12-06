@@ -225,7 +225,9 @@ fn unbindable(slot: &SyntaxNode) -> Option<SyntaxNode> {
         | K::FileSymbolExpr
         | K::VerbExpr
         | K::Lambda
-        | K::ReturnExpr => None,
+        | K::ReturnExpr
+        // Its own error says what is wrong there.
+        | K::Error => None,
         _ => Some(slot),
     }
 }

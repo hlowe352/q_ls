@@ -312,11 +312,14 @@ pub(crate) enum QsqlStop {
 /// The deepest q nests brackets: q 5.0 signals at the 101st opener.
 pub const MAX_DEPTH: usize = 100;
 
-/// The deepest q-ls nests a tree: a bound of its own, as q has none it
+/// How deep q-ls nests an expression: a bound of its own, as q has none it
 /// signals (it reads `f` then `[1]` 100,000 times, and crashes on a long
 /// enough `a+a+…`). Every pass over the tree, rowan's included, recurses
 /// on its depth, and rowan's node cache rehashes whole subtrees, so a
 /// deep chain would overflow a thread's stack and take quadratic time.
+///
+/// A term starts only where it fits; the nodes an atom opens before its
+/// first term (`([k:…]…)` opens four) can take a tree a few levels past.
 pub const MAX_NESTING: usize = 1_000;
 
 pub struct Parser {
@@ -346,6 +349,9 @@ pub struct Parser {
     /// are skipped without another error ([`Parser::eat_cut_closer`]).
     cut_fence: Option<usize>,
     cut: Vec<SyntaxKind>,
+    /// Whether the current statement went past [`MAX_NESTING`]: the rest
+    /// of it is skipped ([`Parser::next_statement`] clears it).
+    pub(crate) too_deep: bool,
     /// For each open marker, outermost first, the height of its tallest
     /// child so far ([`Parser::fits`]).
     open: Vec<usize>,
@@ -388,6 +394,7 @@ impl Parser {
             cut_fence: None,
             cut: Vec::new(),
             open: Vec::new(),
+            too_deep: false,
         }
     }
 
@@ -425,6 +432,7 @@ impl Parser {
     /// Start the next top-level statement at the cursor, past the fence.
     pub fn next_statement(&mut self) {
         self.stmt_start = self.nt_cursor;
+        self.too_deep = false;
         if self.next_line[self.nt_cursor.saturating_sub(1)] == self.nt_cursor
             && self.cut_fence != Some(self.nt_cursor)
         {
@@ -544,14 +552,7 @@ impl Parser {
         if self.closing.len() == MAX_DEPTH {
             let message = format!("q nests brackets at most {MAX_DEPTH} deep");
             self.error_tokens(message, opener..opener + 1);
-            let open = self.skip_bracket();
-            // A fence cut the skipped bracket off: q's one signal is the depth
-            // error, so the brackets around it don't report the fence again,
-            // and the closers on its line are skipped (`eat_cut_closer`).
-            if self.fenced() {
-                self.cut_fence = Some(self.nt_cursor);
-                self.cut = open.into_iter().rev().collect();
-            }
+            self.skip_reported_bracket();
             return None;
         }
         let closer = match self.current() {
@@ -567,6 +568,19 @@ impl Parser {
         }
         self.closing.pop();
         Some(out)
+    }
+
+    /// [Skip](Self::skip_bracket) the bracket at the cursor, inside a
+    /// region an error already covers. Where a fence cuts it off, that
+    /// error is the one signal: the brackets around it don't report the
+    /// fence again, and the closers on its line are skipped
+    /// ([`Self::eat_cut_closer`]).
+    pub fn skip_reported_bracket(&mut self) {
+        let open = self.skip_bracket();
+        if self.fenced() {
+            self.cut_fence = Some(self.nt_cursor);
+            self.cut = open.into_iter().rev().collect();
+        }
     }
 
     /// Consume the bracket at the cursor through its closer, as an error
