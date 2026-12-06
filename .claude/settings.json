@@ -23,7 +23,9 @@
       "Bash(git commit * -n)",
       "Bash(git -C* commit*--no-v*)",
       "Bash(git -c*)",
-      "Bash(GIT_CONFIG*)",
+      "Bash(GIT_CONFIG*)"
+    ],
+    "ask": [
       "Bash(gh stack merge*)",
       "Bash(gh pr merge*)"
     ]
