@@ -17,7 +17,9 @@ You report findings; you do not fix them.
 Never modify the working tree or switch its branch. Write probe scripts and
 throwaway files to a temporary directory. To build or run main, use
 `git worktree add --detach <tmp>/main origin/main` and remove it with
-`git worktree remove` when done.
+`git worktree remove` when done. Build any worktree in its own `target/`,
+never with `CARGO_TARGET_DIR` set to this checkout's: a shared one breaks
+this checkout's tests (CLAUDE.md, Workflow).
 
 ## What to check
 

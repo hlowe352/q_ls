@@ -68,8 +68,9 @@ hand cases and fuzzing missed.
   `parse` (`…1c`) can fail spuriously in the same process. Recheck any `…c`
   disagreement with one q per statement.
 - **Against main:** run the same check on main (`git fetch`, then
-  `git worktree add --detach <tmp> origin/main`, removed with
-  `git worktree remove` after) and on the branch. Count
+  `git worktree add --detach <tmp> origin/main`, built in its own
+  `target/`, not with `CARGO_TARGET_DIR` shared (CLAUDE.md, Workflow), and
+  removed with `git worktree remove` after) and on the branch. Count
   disagreements with q and regressions (q and main agree, the branch differs);
   every regression needs an explanation.
 
