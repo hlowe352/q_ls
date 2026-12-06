@@ -1,0 +1,11 @@
+#!/bin/sh
+# Installs this clone's .git/hooks/pre-commit: a fixed wrapper that runs the
+# checked-out tree's .githooks/pre-commit, or nothing on a branch without
+# one. Only that one hook name runs from the tree, so checking out a branch
+# never runs its code. Leaves an existing pre-commit hook alone. Claude
+# sessions run this on start.
+hook="$(git rev-parse --path-format=absolute --git-common-dir)/hooks/pre-commit"
+[ -e "$hook" ] && exit 0
+mkdir -p "${hook%/*}"
+printf '%s\n' '#!/bin/sh' '[ -x .githooks/pre-commit ] || exit 0' 'exec ./.githooks/pre-commit' > "$hook"
+chmod +x "$hook"
