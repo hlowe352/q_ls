@@ -171,14 +171,17 @@ fn lex(source: &str) -> Vec<LexedToken> {
         if start > pos {
             tokens.push(LexedToken::new(SyntaxKind::Whitespace, &source[pos..start]));
         }
-        let line = &rest[..rest.find(['\r', '\n']).unwrap_or(rest.len())];
+        // The rest of the line, read only where needed: read for every token,
+        // it made a long line quadratic.
+        let line = || &rest[..rest.find(['\r', '\n']).unwrap_or(rest.len())];
         let line_start = pos == 0 || source[..pos].ends_with('\n');
         let col0 = line_start && start == pos;
-        let special = if col0 && line.trim_end() == "/" {
+        let special = if col0 && line().trim_end() == "/" {
             Some((SyntaxKind::CommentBlock, block_comment_len(rest)))
-        } else if col0 && line.trim_end() == "\\" {
+        } else if col0 && line().trim_end() == "\\" {
             Some((SyntaxKind::CommentBlock, rest.len()))
         } else if col0 && rest.starts_with('\\') {
+            let line = line();
             let kind = if line.split([' ', '\t']).next() == Some("\\\\") {
                 SyntaxKind::Exit
             } else {
@@ -186,9 +189,9 @@ fn lex(source: &str) -> Vec<LexedToken> {
             };
             Some((kind, line.len()))
         } else if rest.starts_with('/') && (line_start || start > pos) {
-            Some((SyntaxKind::LineComment, line.len()))
+            Some((SyntaxKind::LineComment, line().len()))
         } else if line_start && (rest.starts_with("k)") || rest.starts_with("p)")) {
-            Some((SyntaxKind::DslLine, line.len()))
+            Some((SyntaxKind::DslLine, line().len()))
         } else if !col0 && rest.starts_with('\\') && !rest.starts_with("\\:") {
             Some((SyntaxKind::Backslash, 1))
         } else {
