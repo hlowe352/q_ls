@@ -1,0 +1,4 @@
+[alias]
+# Print a q file's syntax tree and errors: `cargo qtree file.q`, or
+# `cargo qtree <<< 'f[1'`. (`cargo tree` is cargo's own command.)
+qtree = "run -q -p q-parser --example print_tree --"

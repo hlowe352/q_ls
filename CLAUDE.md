@@ -14,7 +14,7 @@ cargo test --workspace --all-targets
 
 - Fix clippy warnings rather than suppressing them; an `#[allow]` needs a comment saying why.
 - Keep the crates atomic: small single-purpose units (one q rule, one helper) that larger rules compose. Reuse or extract a unit rather than duplicate logic, and fix a rule where it lives rather than special-casing its symptoms. Code is minimal and readable: no speculative generality, no clever compression.
-- Inspect a parse tree with `cargo run -p q-parser --example print_tree -- file.q` (or text on stdin); it prints each error's `line:column` and the text it covers, as a Rust string to paste into an error table.
+- Inspect a parse tree with `cargo qtree file.q` (or `cargo qtree <<< 'f[1'`), an alias for the `print_tree` example; it prints each error's `line:column` and the text it covers, as a Rust string to paste into an error table.
 
 # Architecture
 
