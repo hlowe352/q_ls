@@ -2,6 +2,8 @@
 //! and every real-world q fixture must parse losslessly with no `ParseError`s
 //! and no `SyntaxKind::Error` tokens.
 
+mod common;
+
 use q_parser::{SyntaxKind, parse};
 
 /// Problems with parsing `src`: parse errors, `Error` tokens, or text loss.
@@ -103,6 +105,18 @@ fn parses_clean_cases() {
         })
         .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// q's verdict on the multi-line `CLEAN` inputs and the root `test_data/`
+/// files.
+#[test]
+fn script_oracle() {
+    let test_data = [
+        include_str!("../../../test_data/basic.q"),
+        include_str!("../../../test_data/qsql.q"),
+        include_str!("../../../test_data/errors.q"),
+    ];
+    common::script_oracle(CLEAN.iter().copied().chain(test_data));
 }
 
 #[rustfmt::skip]
