@@ -54,25 +54,37 @@ pub enum Disagreement {
 }
 
 impl Disagreement {
-    /// The error q signals: `nyi` for `'2026.12.06T22:24:21.535 nyi`, or
-    /// for q 4.1's `'nyi`.
+    /// The error q signals: `nyi` for q 4.1's `'nyi`, and for q 5's
+    /// `'2026.12.06T22:24:21.535 nyi`, which stamps it with the time.
     pub fn q_error(&self) -> Option<&str> {
         let (Self::Signals(output) | Self::SignalsBefore(output)) = self else {
             return None;
         };
-        let first = output.lines().next()?.strip_prefix('\'')?;
-        first.split(' ').next_back()
+        let line = output.lines().next()?.strip_prefix('\'')?;
+        Some(match line.split_once(' ') {
+            Some((stamp, error))
+                if stamp.starts_with(|c: char| c.is_ascii_digit()) && stamp.contains('T') =>
+            {
+                error
+            }
+            _ => line,
+        })
     }
 }
 
 impl std::fmt::Display for Disagreement {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let error = self.q_error().unwrap_or_default();
+        // q's error by name, then where it signalled; or all its output.
+        let signal = |output: &str| match self.q_error() {
+            Some(error) => format!("'{error}{}", output.find('\n').map_or("", |i| &output[i..])),
+            None => output.to_string(),
+        };
         match self {
-            Self::Signals(output) => write!(f, "q-ls finds no error, q signals '{error}: {output}"),
+            Self::Signals(output) => write!(f, "q-ls finds no error, q signals {}", signal(output)),
             Self::SignalsBefore(output) => write!(
                 f,
-                "q signals '{error} before the statement q-ls finds an error in: {output}"
+                "q signals before the statement q-ls finds an error in: {}",
+                signal(output)
             ),
             Self::Runs(statement) => {
                 write!(f, "q-ls finds an error, q runs its statement {statement:?}")

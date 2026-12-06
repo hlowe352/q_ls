@@ -142,3 +142,24 @@ fn script_sweep() {
     let sources = sources();
     common::script_oracle(sources.iter().map(String::as_str), KNOWN);
 }
+
+/// `q_error` names q's error in q 4.1's output and in q 5's, which stamps
+/// it with the time, including an error holding a space.
+#[test]
+fn q_error_names_the_error() {
+    let cases = [
+        ("'nyi\n  [0]  :1\n", Some("nyi")),
+        ("'2026.12.06T22:24:21.535 nyi\n", Some("nyi")),
+        ("'2026.12.06T23:07:12.787 a b\n", Some("a b")),
+        ("'a b\n", Some("a b")),
+        ("'2 b\n", Some("2 b")),
+        ("no error line\n", None),
+    ];
+    for (output, error) in cases {
+        assert_eq!(
+            Disagreement::Signals(output.to_string()).q_error(),
+            error,
+            "{output:?}"
+        );
+    }
+}
