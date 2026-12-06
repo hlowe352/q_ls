@@ -1,0 +1,60 @@
+{
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": false,
+    "frontend-design@claude-plugins-official": false,
+    "typescript-lsp@claude-plugins-official": false,
+    "clangd-lsp@claude-plugins-official": false
+  },
+  "permissions": {
+    "allow": [
+      "Bash(cargo build *)",
+      "Bash(cargo test *)",
+      "Bash(cargo nextest *)",
+      "Bash(cargo clippy *)",
+      "Bash(cargo fmt *)",
+      "Bash(cargo bench *)",
+      "Bash(cargo qtree *)",
+      "WebFetch(domain:code.kx.com)"
+    ],
+    "deny": [
+      "Bash(git commit*--no-v*)",
+      "Bash(git commit -n*)",
+      "Bash(git commit * -n *)",
+      "Bash(git commit * -n)",
+      "Bash(git -C* commit*--no-v*)",
+      "Bash(git -c*)",
+      "Bash(GIT_CONFIG*)"
+    ],
+    "ask": [
+      "Bash(gh stack merge*)",
+      "Bash(gh pr merge*)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -r '.tool_response.filePath // .tool_input.file_path' | { IFS= read -r f; case \"$f\" in \"$CLAUDE_PROJECT_DIR\"/*.rs) rustfmt --edition 2024 \"$f\";; esac; } 2>/dev/null || true"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && sh .githooks/install"
+          },
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && { [ -d .claude/skills/gh-stack ] || gh skill install github/gh-stack gh-stack --agent claude-code --scope project --pin 2a49e6751238633db504655d8a8eba3e433e827d >/dev/null 2>&1 || true; }"
+          }
+        ]
+      }
+    ]
+  }
+}
