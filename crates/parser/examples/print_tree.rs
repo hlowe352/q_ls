@@ -38,35 +38,37 @@ fn print_node(node: &SyntaxNode, indent: usize) {
     }
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
+/// Print each error with where it starts (`line:column`, from 1) and the
+/// text it covers, as a Rust string to paste into an error table, then
+/// the tree.
+fn print(source: &str) {
+    let parse = q_parser::parse(source);
+    for err in &parse.errors {
+        let before = &source[..err.offset];
+        let line = before.matches('\n').count() + 1;
+        let column = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
+        let span = &source[err.offset..err.offset + err.len];
+        eprintln!("  ERROR {line}:{column} {span:?}: {}", err.message);
+    }
+    print_node(&parse.syntax(), 0);
+}
 
-    if args.len() > 1 {
-        for path in &args[1..] {
-            let source = std::fs::read_to_string(path).unwrap_or_else(|e| {
-                eprintln!("error reading {path:?}: {e}");
-                std::process::exit(1);
-            });
-            println!("=== {path} ===");
-            let parse = q_parser::parse(&source);
-            if !parse.errors.is_empty() {
-                for err in &parse.errors {
-                    eprintln!("  ERROR: {}", err.message);
-                }
-            }
-            print_node(&parse.syntax(), 0);
-        }
-    } else {
-        // No args: read from stdin
-        use std::io::Read;
-        let mut source = String::new();
-        std::io::stdin().read_to_string(&mut source).unwrap();
-        let parse = q_parser::parse(&source);
-        if !parse.errors.is_empty() {
-            for err in &parse.errors {
-                eprintln!("  ERROR: {}", err.message);
-            }
-        }
-        print_node(&parse.syntax(), 0);
+/// The text `read` gave, or exit with why `what` couldn't be read.
+fn or_exit(read: std::io::Result<String>, what: &str) -> String {
+    read.unwrap_or_else(|e| {
+        eprintln!("error reading {what}: {e}");
+        std::process::exit(1);
+    })
+}
+
+fn main() {
+    let paths: Vec<String> = std::env::args().skip(1).collect();
+    if paths.is_empty() {
+        print(&or_exit(std::io::read_to_string(std::io::stdin()), "stdin"));
+    }
+    for path in &paths {
+        let source = or_exit(std::fs::read_to_string(path), &format!("{path:?}"));
+        println!("=== {path} ===");
+        print(&source);
     }
 }
