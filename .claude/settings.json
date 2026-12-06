@@ -14,7 +14,6 @@
       "Bash(cargo fmt *)",
       "Bash(cargo bench *)",
       "Bash(cargo qtree *)",
-      "Bash(cargo qcheck *)",
       "WebFetch(domain:code.kx.com)"
     ]
   }
