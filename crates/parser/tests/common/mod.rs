@@ -40,42 +40,84 @@ fn first_error_statement(src: &str) -> Option<Range<usize>> {
     Some(start..starts.get(i + 1).copied().unwrap_or(src.len()))
 }
 
+/// How q's verdict on a script differs from q-ls's errors.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Disagreement {
+    /// q-ls finds no error and q signals, with q's error output.
+    Signals(String),
+    /// q signals before the statement holding q-ls's first error.
+    SignalsBefore(String),
+    /// q runs the statement holding q-ls's first error, with its text.
+    Runs(String),
+    /// q still runs after the time limit.
+    Timeout,
+}
+
+impl Disagreement {
+    /// The error q signals: `nyi` for `'2026.12.06T22:24:21.535 nyi`, or
+    /// for q 4.1's `'nyi`.
+    pub fn q_error(&self) -> Option<&str> {
+        let (Self::Signals(output) | Self::SignalsBefore(output)) = self else {
+            return None;
+        };
+        let first = output.lines().next()?.strip_prefix('\'')?;
+        first.split(' ').next_back()
+    }
+}
+
+impl std::fmt::Display for Disagreement {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let error = self.q_error().unwrap_or_default();
+        match self {
+            Self::Signals(output) => write!(f, "q-ls finds no error, q signals '{error}: {output}"),
+            Self::SignalsBefore(output) => write!(
+                f,
+                "q signals '{error} before the statement q-ls finds an error in: {output}"
+            ),
+            Self::Runs(statement) => {
+                write!(f, "q-ls finds an error, q runs its statement {statement:?}")
+            }
+            Self::Timeout => write!(f, "q still runs after {} s", LIMIT.as_secs()),
+        }
+    }
+}
+
+/// How long q may run one script.
+const LIMIT: Duration = Duration::from_secs(10);
+
 /// Check q's verdict on the script `src` against q-ls's errors. q must run
 /// a script q-ls finds no error in. For one with an error, q must run the
 /// text before the top-level statement holding the first, and signal on
 /// the text up to that statement's end. Reading the line q names instead is
 /// unreliable: for a statement over several lines, q names neither its
 /// first line nor always its last.
-fn script_agrees(q: &Path, src: &str) -> Result<(), String> {
-    let limit = Duration::from_secs(10);
+fn script_agrees(q: &Path, src: &str) -> Result<(), Disagreement> {
     // q's error output if it signals.
-    let signals = |script: &str| match q_test_support::run_script(q, script, limit) {
-        None => Err(format!("q still runs after {} s", limit.as_secs())),
+    let signals = |script: &str| match q_test_support::run_script(q, script, LIMIT) {
+        None => Err(Disagreement::Timeout),
         Some(out) if out.status.success() => Ok(None),
         Some(out) => Ok(Some(String::from_utf8_lossy(&out.stderr).into_owned())),
     };
     match first_error_statement(src) {
         None => match signals(src)? {
             None => Ok(()),
-            Some(output) => Err(format!("q-ls finds no error, q signals: {output}")),
+            Some(output) => Err(Disagreement::Signals(output)),
         },
         Some(statement) => {
             if let Some(output) = signals(&src[..statement.start])? {
-                return Err(format!(
-                    "q signals before the statement q-ls finds an error in: {output}"
-                ));
+                return Err(Disagreement::SignalsBefore(output));
             }
             match signals(&src[..statement.end])? {
                 Some(_) => Ok(()),
-                None => Err("q-ls finds an error, q runs its statement".to_string()),
+                None => Err(Disagreement::Runs(src[statement].to_string())),
             }
         }
     }
 }
 
 /// What a known disagreement is, and whether it covers a source and q's
-/// disagreement with it (as `script_agrees` words it).
-pub type Known = (&'static str, fn(&str, &str) -> bool);
+/// disagreement with it.
+pub type Known = (&'static str, fn(&str, &Disagreement) -> bool);
 
 /// Check q's verdict on each of `sources` with more than one line against
 /// q-ls's errors (see `script_agrees`), on one q process per core, each in
@@ -93,7 +135,7 @@ pub fn script_oracle<'a>(sources: impl IntoIterator<Item = &'a str>, known: &[Kn
     let call = CALL.fetch_add(1, Ordering::Relaxed);
     let next = AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map_or(1, NonZero::get);
-    let mut disagreements: Vec<(&str, String)> = std::thread::scope(|scope| {
+    let mut disagreements: Vec<(&str, Disagreement)> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .map(|worker| {
                 let (q, sources, next) = (&q, &sources, &next);

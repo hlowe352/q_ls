@@ -9,6 +9,8 @@
 
 mod common;
 
+use common::Disagreement;
+
 use q_parser::{SyntaxElement, SyntaxKind as K, parse};
 
 /// Statements q runs after the oracle's prelude, together holding each
@@ -58,28 +60,40 @@ const KNOWN: &[common::Known] = &[
     (
         "#243: an indented line continues the system command before it",
         // q signals on the joined command, or runs it with the line as an
-        // argument (`\d .` then ` !(x;y)`), where q-ls sees a statement.
-        |src, why| {
+        // argument (`\d .` then ` !(x;y)`), where q-ls reads the line as a
+        // statement and finds an error in it.
+        |src, disagreement| {
+            // The indented lines right after a command, which q joins to it.
             let lines: Vec<&str> = src.lines().collect();
-            lines
+            let joined: Vec<&str> = lines
                 .windows(2)
-                .any(|w| w[0].len() > 1 && w[0].starts_with('\\') && w[1].starts_with(' '))
-                && (why.starts_with("q-ls finds no error") && why.contains("nyi")
-                    || why.starts_with("q-ls finds an error, q runs"))
+                .filter(|w| w[0].len() > 1 && w[0].starts_with('\\') && w[1].starts_with(' '))
+                .map(|w| w[1].trim())
+                .collect();
+            match disagreement {
+                Disagreement::Signals(_) => {
+                    disagreement.q_error() == Some("nyi") && !joined.is_empty()
+                }
+                Disagreement::Runs(statement) => statement
+                    .lines()
+                    .next()
+                    .is_some_and(|l| joined.contains(&l.trim())),
+                _ => false,
+            }
         },
     ),
     (
         "#244: a return outside a lambda signals 'nyi",
-        |src, why| {
-            src.lines().any(|l| l.starts_with(':'))
-                && why.starts_with("q-ls finds no error")
-                && why.contains("nyi")
+        |src, disagreement| {
+            matches!(disagreement, Disagreement::Signals(_))
+                && disagreement.q_error() == Some("nyi")
+                && src.lines().any(|l| l.starts_with(':'))
         },
     ),
     (
         "#245: a one-char string cut by a column-0 line",
-        |src, why| {
-            src.lines().any(|l| l.starts_with('"')) && why.starts_with("q-ls finds no error")
+        |src, disagreement| {
+            matches!(disagreement, Disagreement::Signals(_)) && src.contains("\"\n\"")
         },
     ),
 ];
@@ -97,7 +111,7 @@ fn offsets(src: &str) -> Vec<usize> {
         let range = token.text_range();
         let (start, end) = (usize::from(range.start()), usize::from(range.end()));
         offsets.push(start);
-        if token.kind() == K::String {
+        if matches!(token.kind(), K::String | K::Char) {
             offsets.extend(start + 1..end);
         }
     }
