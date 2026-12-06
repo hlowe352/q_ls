@@ -73,8 +73,9 @@ fn script_agrees(q: &Path, src: &str) -> Result<(), String> {
     }
 }
 
-/// What a known disagreement is, and whether it covers a source.
-pub type Known = (&'static str, fn(&str) -> bool);
+/// What a known disagreement is, and whether it covers a source and q's
+/// disagreement with it (as `script_agrees` words it).
+pub type Known = (&'static str, fn(&str, &str) -> bool);
 
 /// Check q's verdict on each of `sources` with more than one line against
 /// q-ls's errors (see `script_agrees`), on one q process per core, each in
@@ -82,11 +83,14 @@ pub type Known = (&'static str, fn(&str) -> bool);
 /// each of `known` must cover one, so the list only shrinks. Skipped
 /// without a q binary.
 pub fn script_oracle<'a>(sources: impl IntoIterator<Item = &'a str>, known: &[Known]) {
+    // Distinct per call, as test threads may run two calls at once.
+    static CALL: AtomicUsize = AtomicUsize::new(0);
     let Some(q) = q_test_support::q_bin() else {
         eprintln!("skipping: no q binary (set Q_BIN)");
         return;
     };
     let sources: Vec<&str> = sources.into_iter().filter(|s| s.contains('\n')).collect();
+    let call = CALL.fetch_add(1, Ordering::Relaxed);
     let next = AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map_or(1, NonZero::get);
     let mut disagreements: Vec<(&str, String)> = std::thread::scope(|scope| {
@@ -94,8 +98,10 @@ pub fn script_oracle<'a>(sources: impl IntoIterator<Item = &'a str>, known: &[Kn
             .map(|worker| {
                 let (q, sources, next) = (&q, &sources, &next);
                 scope.spawn(move || {
-                    let dir = std::env::temp_dir()
-                        .join(format!("q_script_oracle_{}_{worker}", std::process::id()));
+                    let dir = std::env::temp_dir().join(format!(
+                        "q_script_oracle_{}_{call}_{worker}",
+                        std::process::id()
+                    ));
                     std::fs::create_dir_all(&dir).unwrap();
                     let prelude = prelude(&dir);
                     let mut found = Vec::new();
@@ -116,30 +122,21 @@ pub fn script_oracle<'a>(sources: impl IntoIterator<Item = &'a str>, known: &[Kn
     });
     disagreements.sort();
     let mut covered = vec![false; known.len()];
-    let failures: Vec<String> = disagreements
-        .into_iter()
-        .filter(
-            |(src, _)| match known.iter().position(|(_, covers)| covers(src)) {
-                Some(i) => {
-                    covered[i] = true;
-                    false
-                }
-                None => true,
-            },
-        )
-        .map(|(src, why)| format!("{src:?}: {why}"))
-        .collect();
-    let stale: Vec<&str> = known
-        .iter()
-        .zip(covered)
-        .filter(|(_, c)| !c)
-        .map(|((what, _), _)| *what)
-        .collect();
-    assert!(
-        failures.is_empty() && stale.is_empty(),
-        "{}\nknown disagreements matching none, remove them: {stale:?}",
-        failures.join("\n")
-    );
+    let mut report = Vec::new();
+    for (src, why) in disagreements {
+        match known.iter().position(|(_, covers)| covers(src, &why)) {
+            Some(i) => covered[i] = true,
+            None => report.push(format!("{src:?}: {why}")),
+        }
+    }
+    for ((what, _), covered) in known.iter().zip(covered) {
+        if !covered {
+            report.push(format!(
+                "known disagreement matching none, remove it: {what}"
+            ));
+        }
+    }
+    assert!(report.is_empty(), "{}", report.join("\n"));
 }
 
 /// `src` as a script: the prelude after any `#!` line, as q reads `#!`

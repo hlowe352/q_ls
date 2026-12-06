@@ -12,13 +12,14 @@ mod common;
 use q_parser::{SyntaxElement, SyntaxKind as K, parse};
 
 /// Statements q runs after the oracle's prelude, together holding each
-/// kind of bracket, a lambda with locals, each qSQL clause, a string and
-/// a vector. Each is chosen so that the pieces an insert splits it into
-/// raise no run-time error: the lambda is never called, and no clause is
-/// left a projection or a name the prelude doesn't define.
+/// kind of bracket, a lambda with locals, each qSQL clause, an empty, a
+/// one-char and a longer string, and a vector. Each is chosen so that the
+/// pieces an insert splits it into raise no run-time error: the lambda is
+/// never called, and no clause is left a projection or a name the prelude
+/// doesn't define.
 const BASES: &[&str] = &[
     "{x+y}[1;2]",
-    "(1;\"ab\")",
+    "(1;\"\";\"a\";\"bc\")",
     "(1;2)!(x;y)",
     "g:{[p;q] r:p+q; r*2}",
     "([]c:1 2;d:3 4)",
@@ -33,8 +34,8 @@ const BASES: &[&str] = &[
 /// The multi-line building blocks, each followed by the rest of the
 /// statement at column 0 or indented: a bare line break, a line comment
 /// (trailing, at column 0, indented), a block comment, a `\` terminator
-/// line and a system command line. Inside a string, a line break makes a
-/// string holding a newline.
+/// line, and system command lines (`\l`, `\d .`). Inside a string, a line
+/// break makes a string holding a newline.
 const INSERTS: &[&str] = &[
     "\n",
     "\n ",
@@ -47,6 +48,8 @@ const INSERTS: &[&str] = &[
     "\n\\\n ",
     "\n\\l file.q\n",
     "\n\\l file.q\n ",
+    "\n\\d .\n",
+    "\n\\d .\n ",
 ];
 
 /// Disagreements with q awaiting a fix or kept on purpose, by what they
@@ -54,16 +57,31 @@ const INSERTS: &[&str] = &[
 const KNOWN: &[common::Known] = &[
     (
         "#243: an indented line continues the system command before it",
-        |s| {
-            let lines: Vec<&str> = s.lines().collect();
+        // q signals on the joined command, or runs it with the line as an
+        // argument (`\d .` then ` !(x;y)`), where q-ls sees a statement.
+        |src, why| {
+            let lines: Vec<&str> = src.lines().collect();
             lines
                 .windows(2)
                 .any(|w| w[0].len() > 1 && w[0].starts_with('\\') && w[1].starts_with(' '))
+                && (why.starts_with("q-ls finds no error") && why.contains("nyi")
+                    || why.starts_with("q-ls finds an error, q runs"))
         },
     ),
-    ("#244: a return outside a lambda signals 'nyi", |s| {
-        s.lines().any(|l| l.starts_with(':'))
-    }),
+    (
+        "#244: a return outside a lambda signals 'nyi",
+        |src, why| {
+            src.lines().any(|l| l.starts_with(':'))
+                && why.starts_with("q-ls finds no error")
+                && why.contains("nyi")
+        },
+    ),
+    (
+        "#245: a one-char string cut by a column-0 line",
+        |src, why| {
+            src.lines().any(|l| l.starts_with('"')) && why.starts_with("q-ls finds no error")
+        },
+    ),
 ];
 
 /// The byte offsets of `src` an insert goes at: each token boundary but
@@ -80,7 +98,7 @@ fn offsets(src: &str) -> Vec<usize> {
         let (start, end) = (usize::from(range.start()), usize::from(range.end()));
         offsets.push(start);
         if token.kind() == K::String {
-            offsets.extend(start + 1..end - 1);
+            offsets.extend(start + 1..end);
         }
     }
     offsets.retain(|&i| i > 0);
