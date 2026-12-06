@@ -1,7 +1,5 @@
-//! Differential test against q's tokenizer, `-4!`: where q's `parse` or
-//! q-ls accepts an input, q-ls's words must be q's. Where both reject it,
-//! only where the error lies can differ, as in `-1a`, which q reads as one
-//! word and q-ls as `-` and `1a`.
+//! Differential test against q's tokenizer, `-4!`: q-ls's words must be
+//! q's, for input either accepts or rejects.
 //!
 //! The inputs are every line of the fixtures and `q_oracle.q`, and every
 //! string of up to three `ALPHABET` characters, alone and after each of
@@ -29,17 +27,6 @@ type Known = (&'static str, fn(&str) -> bool);
 /// Inputs that differ from q on purpose or await a fix, by what they
 /// match. Each must match a difference, so the list only shrinks.
 const KNOWN: &[Known] = &[
-    ("#234: a sign before `0:`, `1:` or `2:` is one word", |s| {
-        ["-0:", "-1:", "-2:"].iter().any(|w| s.contains(w))
-    }),
-    (
-        "#156: a signed number-like word with the type letter `s`",
-        |s| {
-            s.as_bytes()
-                .windows(3)
-                .any(|w| w[0] == b'-' && w[1].is_ascii_digit() && w[2] == b's')
-        },
-    ),
     // Rare enough not to model.
     ("`..` before a digit: q reads `..0` as `('; ~:; >)`", |s| {
         s.as_bytes()
@@ -83,12 +70,11 @@ fn inputs() -> Vec<String> {
     inputs
 }
 
-/// Whether q-ls accepts `src`, and its words: its tokens but trivia, with
-/// touching symbols joined, as q's tokenizer keeps `` `a`b `` one word.
-fn ours(src: &str) -> (bool, Vec<String>) {
-    let parse = q_parser::parse(src);
+/// q-ls's words for `src`: its tokens but trivia, with touching symbols
+/// joined, as q's tokenizer keeps `` `a`b `` one word.
+fn ours(src: &str) -> Vec<String> {
     let mut words: Vec<(usize, usize, bool)> = Vec::new();
-    let tokens = parse
+    let tokens = q_parser::parse(src)
         .syntax()
         .descendants_with_tokens()
         .filter_map(SyntaxElement::into_token)
@@ -101,13 +87,15 @@ fn ours(src: &str) -> (bool, Vec<String>) {
             _ => words.push((start, end, symbol)),
         }
     }
-    let words = words.into_iter().map(|(s, e, _)| src[s..e].to_string());
-    (parse.errors.is_empty(), words.collect())
+    words
+        .into_iter()
+        .map(|(s, e, _)| src[s..e].to_string())
+        .collect()
 }
 
 /// `ours` for each input, over every core: one at a time takes seconds in
 /// a debug build.
-fn all_ours(inputs: &[String]) -> Vec<(bool, Vec<String>)> {
+fn all_ours(inputs: &[String]) -> Vec<Vec<String>> {
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let chunk = inputs.len().div_ceil(threads).max(1);
     std::thread::scope(|scope| {
@@ -119,9 +107,9 @@ fn all_ours(inputs: &[String]) -> Vec<(bool, Vec<String>)> {
     })
 }
 
-/// q's words for each input, by its index, with whether `parse` accepts it,
-/// read from a q run over `inputs`; an input `-4!` rejects is left out.
-fn theirs(q: &Path, inputs: &[String]) -> Vec<(usize, bool, Vec<String>)> {
+/// q's words for each input, by its index, read from a q run over
+/// `inputs`; an input `-4!` rejects is left out.
+fn theirs(q: &Path, inputs: &[String]) -> Vec<(usize, Vec<String>)> {
     let path = std::env::temp_dir().join(format!("q_token_oracle_{}.txt", std::process::id()));
     let hex = |s: &str| {
         s.bytes().fold(String::new(), |mut out, b| {
@@ -131,11 +119,10 @@ fn theirs(q: &Path, inputs: &[String]) -> Vec<(usize, bool, Vec<String>)> {
     };
     let lines: Vec<String> = inputs.iter().map(|s| hex(s)).collect();
     std::fs::write(&path, lines.join("\n") + "\n").unwrap();
-    // Each line: index, then 1 if `parse` accepts, then the words in hex.
+    // Each line: index, then the words in hex.
     let script = format!(
         r#"H:{{raze string "x"$x}};
-W:{{[i;s] w:@[-4!;s;`QERR]; if[`QERR~w;:()]; ok:not`QERR~@[parse;s;{{`QERR}}];
-  -1 "\t"sv(string i;string ok),H each w}};
+W:{{[i;s] w:@[-4!;s;`QERR]; if[not`QERR~w; -1 "\t"sv enlist[string i],H each w]}};
 W'[til count l;{{"c"$"X"$2 cut x}} each l:read0 hsym`$"{}"];"#,
         path.display()
     );
@@ -153,8 +140,7 @@ W'[til count l;{{"c"$"X"$2 cut x}} each l:read0 hsym`$"{}"];"#,
         .map(|line| {
             let mut fields = line.split('\t');
             let i = fields.next().unwrap().parse().unwrap();
-            let ok = fields.next() == Some("1");
-            (i, ok, fields.map(unhex).collect())
+            (i, fields.map(unhex).collect())
         })
         .collect()
 }
@@ -183,20 +169,16 @@ fn words_match_q() {
     let mut matched = vec![false; KNOWN.len()];
     let mut unexpected = Vec::new();
     let ours = all_ours(&inputs);
-    for (i, q_ok, q_words) in theirs(&q, &inputs) {
-        let src = &inputs[i];
-        let (ok, ours) = &ours[i];
-        let ok = *ok;
+    for (i, q_words) in theirs(&q, &inputs) {
+        let (src, ours) = (&inputs[i], &ours[i]);
         let q_words = words(q_words);
-        if !(ok || q_ok) || *ours == q_words {
+        if *ours == q_words {
             continue;
         }
         match KNOWN.iter().position(|(_, covers)| covers(src)) {
             Some(k) => matched[k] = true,
             None => unexpected.push(format!(
-                "{src:?} (q {}, q-ls {})\n    q:    {q_words:?}\n    q-ls: {ours:?}",
-                if q_ok { "accepts" } else { "rejects" },
-                if ok { "accepts" } else { "rejects" },
+                "{src:?}\n    q:    {q_words:?}\n    q-ls: {ours:?}"
             )),
         }
     }

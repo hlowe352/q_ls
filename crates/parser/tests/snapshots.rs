@@ -178,7 +178,7 @@ fn error_spans() {
         .chain(PARAM_SLOTS)
         .chain(ENTRY_NAMES)
         .chain(TOO_MANY_PARAMS)
-        .chain(SIGNED_BITS)
+        .chain(SIGNED_WORDS)
         .chain(DUPLICATE_NAMES)
     {
         let p = parse(src);
@@ -532,14 +532,20 @@ const PREFIX_VERBS: &[(&str, &str)] = &[
     ("`__a", "_"),
 ];
 
-/// A boolean or byte takes no sign, after a noun too, where the `-` would
-/// otherwise be a number's sign (`x -1b`); `INVALID_LITERALS` has them
-/// alone, and `SHAPES` a `-` that subtracts.
+/// A word that starts like a number but is no literal that takes a sign
+/// (a boolean, a byte, a file verb, a bad word) takes the `-` where it
+/// would be a sign, after a noun too (`x -1b`, `x -0:`, `x -1a`): q reads
+/// the two as one word and rejects it. `INVALID_LITERALS` has some alone,
+/// and `SHAPES` and `q_oracle.q` a `-` that subtracts.
 #[rustfmt::skip]
-const SIGNED_BITS: &[(&str, &str)] = &[
+const SIGNED_WORDS: &[(&str, &str)] = &[
     ("x -1b", "-1b"), ("1 -11b", "-11b"), ("b -0x01", "-0x01"), ("1 -0x0102", "-0x0102"),
     ("x*-1b", "-1b"), ("f[-0x01]", "-0x01"), ("(-1b)", "-1b"), ("x -01b", "-01b"),
     ("1 -0x", "-0x"), ("(x) -1b", "-1b"), ("\"ab\" -1b", "-1b"), ("`a -1b", "-1b"),
+    ("x -0:", "-0:"), ("x -2:", "-2:"), ("x -0::", "-0::"), ("x -1::", "-1::"),
+    ("x -0:/", "-0:"), ("f[-2:]", "-2:"), ("x*-0:", "-0:"), ("x -1: y", "-1:"),
+    ("x -1a", "-1a"), ("x -9:", "-9:"), ("x -1.5:", "-1.5:"), ("x -1N", "-1N"),
+    ("x -0Wg", "-0Wg"), ("x -.0a", "-.0a"), ("(-1.a)", "-1.a"),
 ];
 
 /// Vectors q rejects, with the item the error spans.
@@ -657,7 +663,7 @@ const INVALID_LITERALS: &[&str] = &[
     "0D12:30:", "2000.01.01D12:30:", "0D12:30:45.5:", "1.5:", "2000.01.01:", "1b:", "3:",
     "-0N", "-0Ni", "-0Nd", "-0Ng", "-0nh", "-0nj", "-0nf", "-0np", "-0nd", "-0nt",
     "-2020.01.01", "1e-", "1.5e-", "1e-x", "1xc", "1cd", "0Wcd", "3::", "00::", "11::", "12:30::",
-    "-1b", "-0x01", "-11b", "-0x0102", "-0b", "-0x2A3",
+    "-1b", "-0x01", "-11b", "-0x0102", "-0b", "-0x2A3", "-0:", "-1::", "-2:", "-1a", "-9:",
     r#""\a""#, r#""\400""#, r#""a\qb""#, "\"a\u{1}b\"",
 ];
 
@@ -1198,7 +1204,7 @@ const SNAPSHOTS: &[(&str, &str)] = &[
 fn script_oracle() {
     let one_error = [
         PREFIX_VERBS,
-        SIGNED_BITS,
+        SIGNED_WORDS,
         BAD_VECTORS,
         NESTED_QUERIES,
         TOO_MANY_PARAMS,
