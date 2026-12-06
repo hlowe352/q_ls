@@ -2,7 +2,7 @@
 //! only) so grammar changes cannot silently alter adverb/vector structure;
 //! `SHAPES` checks for the presence/absence of node kinds.
 
-use q_parser::{SyntaxNode, parse};
+use q_parser::{MAX_NESTING, SyntaxNode, parse};
 use rowan::NodeOrToken;
 use std::fmt::Write as _;
 
@@ -396,6 +396,99 @@ fn nesting_depth() {
         let want: Vec<_> = want.map(|at| (at, 1)).into_iter().collect();
         assert_eq!(errors, want, "{}", &src[..src.len().min(40)]);
     }
+}
+
+/// q-ls nests an expression about `MAX_NESTING` deep, whichever way it
+/// grows: by recursion (`a+a+…`) or by a chain wrapping a term
+/// (`f[1][1]…`). Past it, the rest of the statement is skipped under one
+/// error, so a deep chain neither overflows a 2 MB thread nor takes
+/// quadratic time.
+#[test]
+fn expression_depth() {
+    let want = format!("q-ls nests an expression at most {MAX_NESTING} deep");
+    // The tree's depth, its q-ls errors, and whether every other error is
+    // absent; the statement after it must be left alone.
+    let check = |src: &str| {
+        let src = format!("{src};b");
+        let parsed = parse(&src);
+        assert_eq!(parsed.syntax().text().to_string(), src);
+        let last = parsed.syntax().last_child().unwrap();
+        assert_eq!(last.text().to_string(), "b", "{}", &src[src.len() - 30..]);
+        let mut stack = vec![(parsed.syntax(), 1)];
+        let mut depth = 0;
+        while let Some((node, d)) = stack.pop() {
+            depth = depth.max(d);
+            stack.extend(node.children().map(|c| (c, d + 1)));
+        }
+        let ours = parsed.errors.iter().filter(|e| e.message == want).count();
+        let others: Vec<_> = parsed.errors.iter().filter(|e| e.message != want).collect();
+        assert!(others.is_empty(), "{others:?}: {}", &src[src.len() - 30..]);
+        (depth, ours)
+    };
+    let shapes = [
+        ("", "a+", "a"),
+        ("", "a:", "1"),
+        ("", ": ", "1"),
+        ("", "f ", "1"),
+        ("f", "[1]", ""),
+        ("f", "'", ""),
+        ("", "select from ", "t"),
+        ("", "-1_", "x"),
+        ("g", "[1]", "+a+a"),
+    ];
+    for (head, link, tail) in shapes {
+        let (depth, ours) = check(&format!("{head}{}{tail}", link.repeat(300)));
+        assert!(depth > 300 && ours == 0, "{head}{link}…");
+        let (depth, ours) = check(&format!("{head}{}{tail}", link.repeat(20_000)));
+        assert!(depth <= MAX_NESTING + 1 && ours == 1, "{head}{link}…");
+    }
+    // Where an atom that opens several levels meets the bound: at most
+    // four levels past it, and one error for the statement.
+    let tails = [
+        "1",
+        "1 2",
+        "`a`b",
+        "(1 2)",
+        "f[1 2][1 2]",
+        "([k:x]v:x)",
+        "([k:1 2]v:1 2)",
+        "([k:x])",
+        "([]k:x)",
+        "select[>a] b from t",
+        "select k:x from t",
+        "select k:x by g:y from t",
+        "exec k:x from t",
+        "update k:x from t",
+        "delete k from t",
+        "a:b:c",
+        "{[x]x}",
+        "{[x;y]x}",
+        "(b+c)+d",
+    ];
+    for tail in tails {
+        for n in MAX_NESTING - 8..=MAX_NESTING + 2 {
+            let (depth, ours) = check(&format!("{}{tail}", "a+".repeat(n)));
+            assert!(depth <= MAX_NESTING + 4 && ours <= 1, "{n}: {tail}");
+        }
+    }
+    // A cut inside brackets ends at their closer, and in a query at the
+    // clause's end.
+    for src in [
+        format!("g[{}a]", "a+".repeat(3_000)),
+        format!("({}a)", "a+".repeat(3_000)),
+        format!("select {}a,b from t", "a+".repeat(3_000)),
+    ] {
+        assert_eq!(check(&src).1, 1);
+    }
+    // A column-0 line cutting off a skipped bracket: the one error stands
+    // for it, and the closers on that line close nothing.
+    let src = format!("{}(1\n);b", "a+".repeat(3_000));
+    let errors: Vec<_> = parse(&src)
+        .errors
+        .iter()
+        .map(|e| e.message.clone())
+        .collect();
+    assert_eq!(errors, [want]);
 }
 
 #[test]

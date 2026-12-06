@@ -112,7 +112,15 @@ fn infix(p: &mut Parser, assign: bool) -> (SyntaxKind, bool) {
 }
 
 /// An atom with its `[args]` and adverbs, and whether it is a verb.
+///
+/// Every path that nests the tree deeper passes here: recursion reaches a
+/// new term, and a chain of `[args]` and adverbs wraps the term it
+/// follows. Past [`MAX_NESTING`](crate::parser::MAX_NESTING), the rest of
+/// the statement is [skipped](skip_too_deep).
 fn term(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
+    if !p.fits(1) {
+        return p.current().map(|_| (skip_too_deep(p), false));
+    }
     let (mut t, mut verb) = atom(p)?;
     loop {
         let (kind, is_verb) = if p.current().is_some_and(is_adverb) {
@@ -122,6 +130,10 @@ fn term(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
         } else {
             break;
         };
+        if !p.fits(t.height() + 1) {
+            skip_too_deep(p);
+            break;
+        }
         let m = t.precede(p);
         if is_verb {
             p.bump();
@@ -131,6 +143,23 @@ fn term(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
         (t, verb) = (m.complete(p, kind), is_verb);
     }
     Some((t, verb))
+}
+
+/// Past [`MAX_NESTING`](crate::parser::MAX_NESTING): the rest of the
+/// expression as an error node, its brackets [skipped](Parser::skip_reported_bracket)
+/// rather than parsed, so nothing nests deeper. The statement is
+/// [cut](Parser::cut_nesting), so its later expressions are skipped too.
+fn skip_too_deep(p: &mut Parser) -> CompletedMarker {
+    let (m, start) = (p.start(), p.token_index());
+    while p.current().is_some() && !at_boundary(p) {
+        if matches!(p.current(), Some(LParen | LBracket | LBrace)) {
+            p.skip_reported_bracket();
+        } else {
+            p.bump();
+        }
+    }
+    p.cut_nesting(start);
+    m.complete(p, Error)
 }
 
 /// Parse an atom, and whether it is a verb. `None` only at end of input.
