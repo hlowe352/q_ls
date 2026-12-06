@@ -32,7 +32,7 @@ For `parse`, `value` or `-4!` over several cases, write a script file and run
 q on it as its own command:
 
 ```sh
-timeout 10 ~/.kx/bin/q probe.q -q
+timeout 10 "${Q_BIN:-$HOME/.kx/bin/q}" probe.q -q
 ```
 
 - Write the script with a quoted heredoc (`cat > probe.q <<'EOF'`) or Python,
@@ -67,8 +67,9 @@ hand cases and fuzzing missed.
 - **Quirk:** after a failed clock-vector `parse`, the next char-vector
   `parse` (`…1c`) can fail spuriously in the same process. Recheck any `…c`
   disagreement with one q per statement.
-- **Against main:** run the same check on main (`git worktree add <tmp> main`,
-  removed with `git worktree remove` after) and on the branch. Count
+- **Against main:** run the same check on main (`git fetch`, then
+  `git worktree add --detach <tmp> origin/main`, removed with
+  `git worktree remove` after) and on the branch. Count
   disagreements with q and regressions (q and main agree, the branch differs);
   every regression needs an explanation.
 

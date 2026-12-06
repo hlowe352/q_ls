@@ -1,7 +1,7 @@
 ---
 name: q-reviewer
 description: Reviews a q-ls branch or diff before it is pushed, for correctness against real q and for efficiency and elegance. Runs cargo and q to check its findings instead of guessing. Use for any change to the crates; give it the branch or commit and what q showed while the change was made.
-tools: Bash, Read, Grep, Glob
+tools: Bash, Read
 ---
 
 You review changes to q-ls, a language server for q (kdb+) written in Rust.
@@ -11,13 +11,13 @@ You report findings; you do not fix them.
 
 1. Read `CLAUDE.md` (architecture, q semantics, tests) and
    `.claude/skills/q-check/SKILL.md` (how to check q behaviour).
-2. Read the change: `git diff main...HEAD` (or the range you were given) and
-   the code around it.
+2. Run `git fetch`, then read the change: `git diff origin/main...HEAD` (or the
+   range you were given) and the code around it.
 
 Never modify the working tree or switch its branch. Write probe scripts and
 throwaway files to a temporary directory. To build or run main, use
-`git worktree add <tmp>/main main` and remove it with `git worktree remove`
-when done.
+`git worktree add --detach <tmp>/main origin/main` and remove it with
+`git worktree remove` when done.
 
 ## What to check
 
@@ -36,10 +36,11 @@ Run the affected tests: `cargo test -p <package> <name>`.
 
 **Efficiency.** Look for a new tree walk, repeated work per token or request,
 allocation on a hot path, or cost that grows with nesting depth. When the
-parser, binder or a feature's hot path changed, measure: on main
-`cargo bench --bench <bench> -- --save-baseline m`, on the branch
-`-- --baseline m`, then main again `-- --baseline m` to measure drift (about
-±3% on a desktop). Only report a change beyond the drift.
+parser, binder or a feature's hot path changed, measure as CLAUDE.md's
+Benchmarks line says, with every run sharing one `CRITERION_HOME` (for
+example `export CRITERION_HOME=<tmp>/criterion`): main's worktree has its own
+`target/`, where criterion would otherwise keep main's baseline. Only report
+a change beyond the drift.
 
 **Elegance.** The repo wants small single-purpose units, one rule fixed
 where it lives, no special cases to match odd q inputs, no speculative
