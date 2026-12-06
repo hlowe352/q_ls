@@ -2,6 +2,7 @@
 
 - `main` is branch-protected: every change is a squash-merged PR. Stack dependent PRs with `gh stack link <pr>…` (bottom first).
 - Branch with `git checkout -b`, or for parallel work a worktree under `.claude/worktrees/` (gitignored, and skipped by the indexer); once its PR is merged or closed, remove it with `git worktree remove`. Stage explicit paths, not `git add -A`.
+- A pre-commit hook runs the fmt and clippy checks below. Enable it once per clone with `git config core.hooksPath .githooks` (Claude sessions do this on start), and never skip it with `--no-verify`.
 - Label each issue you raise with its kind (`bug`, `enhancement` or `documentation`) and each area it touches (`lexer`, `parser`, `server`, `ci`).
 - The toolchain is pinned in `rust-toolchain.toml` (CI uses the same); bump it deliberately and fix new lints in that PR. Fuzzing uses the nightly pinned in `fuzz/rust-toolchain.toml`: bump it with the stable pin, to a nightly dated after that release.
 - These must pass before committing; CI runs them (tests via `cargo nextest`) with `RUSTFLAGS=-D warnings`:

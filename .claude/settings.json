@@ -15,6 +15,9 @@
       "Bash(cargo bench *)",
       "Bash(cargo qtree *)",
       "WebFetch(domain:code.kx.com)"
+    ],
+    "deny": [
+      "Bash(git commit*--no-verify*)"
     ]
   },
   "hooks": {
@@ -29,15 +32,12 @@
         ]
       }
     ],
-    "PreToolUse": [
+    "SessionStart": [
       {
-        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-commit-check.py",
-            "timeout": 600,
-            "statusMessage": "fmt and clippy before commit"
+            "command": "git -C \"$CLAUDE_PROJECT_DIR\" config core.hooksPath .githooks"
           }
         ]
       }
