@@ -58,7 +58,8 @@ pub fn run_q(q: &Path, script: &str) -> Result<String, String> {
 
 /// Run `script` as a q script with stdin closed, so q exits at its end, or
 /// with status 1 where it signals. `None` if q runs past `limit`, when it
-/// is killed.
+/// is killed. A process q starts and leaves running holds its output
+/// open, so the result waits for that process too, unless q was killed.
 ///
 /// # Panics
 /// If the temporary script can't be written or q can't be started.
@@ -99,11 +100,11 @@ pub fn run_script(q: &Path, script: &str, limit: Duration) -> Option<Output> {
         std::thread::sleep(Duration::from_millis(5));
     };
     std::fs::remove_file(&path).unwrap();
-    let (stdout, stderr) = (stdout.join().unwrap(), stderr.join().unwrap());
+    // After a kill, the readers are left to whatever still holds the pipes.
     Some(Output {
         status: status?,
-        stdout,
-        stderr,
+        stdout: stdout.join().unwrap(),
+        stderr: stderr.join().unwrap(),
     })
 }
 
@@ -158,7 +159,7 @@ mod tests {
     #[test]
     fn run_script() {
         let Some(q) = super::q_bin() else {
-            eprintln!("skipped: no q binary");
+            eprintln!("skipping: no q binary (set Q_BIN)");
             return;
         };
         let limit = std::time::Duration::from_secs(2);
