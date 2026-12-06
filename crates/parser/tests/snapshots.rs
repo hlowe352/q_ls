@@ -197,13 +197,9 @@ fn diagnostics() {
     }
     // `"a" 32` must not loop forever trying to build a VectorExpr; errors fine.
     let _ = parse(r#"f["a" 32 "b"]"#);
-    // A system command starts a new statement, so an open bracket or query
-    // can't take one.
-    for src in [
-        "(\n\\l file.q)",
-        "f[\n\\l file.q]",
-        "select from t where a,\n\\l file.q",
-    ] {
+    // A system command starts a new statement, so an open bracket can't
+    // take one.
+    for src in ["(\n\\l file.q)", "f[\n\\l file.q]"] {
         let msgs = errors(src);
         assert!(
             msgs.iter().any(|m| m.contains("starts a new statement")),
@@ -299,6 +295,8 @@ const RECOVERY: &[(&str, &[(&str, &str)])] = &[
     ("x:(1;2]\ng:1", &[("expected RParen", "]")]),          // a stray `]` is consumed
     ("x:(1\ng:1", &[("expected RParen", "g")]),             // a new statement isn't
     ("{f[a;b\ng:1", &[("expected RBracket", "g"), ("expected RBrace", "g")]),
+    // A query ends at a column-0 line like any expression (q signals `'(`).
+    ("x:(select a\nfrom t)\ng:1", &[("a query needs `from` and a table", "select"), ("expected RParen", "from"), ("unexpected `)`", ")")]),
 ];
 
 /// `(source, the opener a column-0 line leaves unclosed)`, as q 4.1 signals
@@ -438,6 +436,10 @@ const CUT_SHORT: &[(&str, &str)] = &[
     ("select a by b, from t", ","), ("select from t where b,", ","),
     ("select from t where", "where"), ("delete a from t where", "where"),
     ("exec a by from t", "by"), ("update a by from t", "by"), ("delete a by b from t", "by"),
+    // A column-0 line ends the query: `from` there starts a new statement.
+    ("select a\nfrom t", "select"), ("update a:1\nfrom t", "update"), ("exec a\nfrom t", "exec"),
+    ("delete a\nfrom t", "delete"), ("select a by b\nfrom t", "select"), ("select\n[1] from t", "select"),
+    ("select a from t where b,\nc", ","), ("select from t where a,\n\\l file.q", ","),
 ];
 
 /// Dictionary and table literal entries named by anything but a name or a
@@ -524,6 +526,10 @@ const SHAPES: &[(&str, &[&str], &[&str])] = &[
     ("select from t by a", &["FromClause"], &["ByClause"]),
     // `by` ends a `where` clause, and the query applies to the rest.
     ("select from t where b by c", &["ApplyExpr", "WhereClause"], &["ByClause"]),
+    // A column-0 `where` starts a new statement; an indented one continues.
+    ("select a from t\nwhere b", &["FromClause"], &["WhereClause"]),
+    ("select a from t\n where b", &["WhereClause"], &[]),
+    ("select a\n by b from t", &["ByClause", "FromClause"], &[]),
     // `0::` is a verb word: infix, with an adverb, or alone.
     ("x 0::1", &["BinExpr"], &["Error"]),
     ("0::/", &["AdverbExpr"], &["Error"]),

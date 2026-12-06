@@ -37,7 +37,7 @@ pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
     let keyword = p.token_index();
     p.bump(); // keyword
 
-    if kind == SyntaxKind::SelectExpr && p.at(SyntaxKind::LBracket) {
+    if kind == SyntaxKind::SelectExpr && p.at(SyntaxKind::LBracket) && !p.has_preceding_newline() {
         let lm = p.start();
         p.bump(); // [
         p.enclose(SyntaxKind::RBracket, |p| {
@@ -137,7 +137,7 @@ fn parse_column_list(p: &mut Parser) -> bool {
 fn comma_separated(p: &mut Parser) -> bool {
     let (mut any, mut comma) = (false, None);
     loop {
-        let end = p.at_end() || p.at(SyntaxKind::Semi) || at_qsql_stop(p);
+        let end = at_statement_end(p) || at_qsql_stop(p);
         // A `,` here is no item (`a,,b`), though it could start one.
         let item = !end && !at_separator(p) && some_expr(p);
         any |= item;
@@ -164,12 +164,19 @@ fn comma_separated(p: &mut Parser) -> bool {
 /// At the end of a column or `by` list: `from`, `by` or a statement end.
 /// Before `from`, `where` is the function (`select a where b from t`).
 fn at_columns_end(p: &Parser) -> bool {
-    at_kw(p, "from") || at_kw(p, "by") || p.at_end() || p.at(SyntaxKind::Semi)
+    at_kw(p, "from") || at_kw(p, "by") || at_statement_end(p)
 }
 
-/// Is the current token the contextual keyword `kw`?
+/// At the end of the statement: the text's end, a `;`, or a column-0 line,
+/// which starts a new statement even in a query (`select a` then `from t`
+/// is `'from`).
+fn at_statement_end(p: &Parser) -> bool {
+    p.at_end() || p.at(SyntaxKind::Semi) || p.has_preceding_newline()
+}
+
+/// Is the current token the contextual keyword `kw` of this statement?
 fn at_kw(p: &Parser, kw: &str) -> bool {
-    p.at(SyntaxKind::Ident) && p.current_text() == Some(kw)
+    p.at(SyntaxKind::Ident) && p.current_text() == Some(kw) && !p.has_preceding_newline()
 }
 
 fn at_order(p: &Parser) -> bool {
