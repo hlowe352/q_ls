@@ -29,7 +29,6 @@ type Known = (&'static str, fn(&str) -> bool);
 /// Inputs that differ from q on purpose or await a fix, by what they
 /// match. Each must match a difference, so the list only shrinks.
 const KNOWN: &[Known] = &[
-    ("#233: a symbol can't start with `_`", |s| s.contains("`_")),
     ("#234: a sign before `0:`, `1:` or `2:` is one word", |s| {
         ["-0:", "-1:", "-2:"].iter().any(|w| s.contains(w))
     }),

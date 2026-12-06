@@ -528,6 +528,8 @@ const PREFIX_VERBS: &[(&str, &str)] = &[
     ("+/ -1 2 3", "+/"), ("{x}/ 1 2", "{x}/"),
     // `#!` is a shebang only first in the script; elsewhere `#` then `!`.
     ("3#!4", "!"), ("x#!y", "!"), ("a:1\n#!", "#"),
+    // A symbol starts with `_` only touching a symbol: `` `__a `` is `` ` `` `_` `_a`.
+    ("`__a", "_"),
 ];
 
 /// A boolean or byte takes no sign, after a noun too, where the `-` would
@@ -662,6 +664,13 @@ const INVALID_LITERALS: &[&str] = &[
 /// `(source, node/token kinds that must appear, kinds that must not)`.
 #[rustfmt::skip]
 const SHAPES: &[(&str, &[&str], &[&str])] = &[
+    // A symbol starts with `_` only touching a symbol before it; elsewhere
+    // `` `_b `` is the null symbol, the verb `_` and `b`.
+    ("`a`_b", &["VectorExpr"], &["Underscore"]),
+    ("``_", &["VectorExpr"], &["Underscore"]),
+    ("`:a`_b", &["VectorExpr"], &["Underscore"]),
+    ("`a `_b", &["BinExpr", "Underscore"], &["VectorExpr"]),
+    ("x`_a", &["BinExpr", "Underscore"], &["VectorExpr"]),
     ("1+", &["InfixProjection"], &[]),
     ("1+2", &["BinExpr"], &["InfixProjection"]),
     ("a +' b", &["BinExpr", "AdverbExpr"], &[]),

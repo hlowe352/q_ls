@@ -141,7 +141,9 @@ pub enum Token {
     /// `:` it takes `/` too, as a [`Token::FileSymbol`] does (`` `a:b/c ``;
     /// `` `ab/c `` is `` `ab `` then `/c`). A backtick always starts a new
     /// one: `` `a`b`c `` is three tokens, which the parser joins into a
-    /// vector because nothing separates them.
+    /// vector because nothing separates them. The parser splits a leading
+    /// `` `_ `` that touches no symbol before it: `` `_a `` is `` ` `` then
+    /// `_` and `a`, while `` `a`_b `` is a vector.
     #[regex(r"`[a-zA-Z0-9_.]*(:[a-zA-Z0-9_.:/]*)?", priority = 3)]
     Symbol,
 
