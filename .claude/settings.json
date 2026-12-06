@@ -23,7 +23,9 @@
       "Bash(git commit * -n)",
       "Bash(git -C* commit*--no-v*)",
       "Bash(git -c*)",
-      "Bash(GIT_CONFIG*)"
+      "Bash(GIT_CONFIG*)",
+      "Bash(gh stack merge*)",
+      "Bash(gh pr merge*)"
     ]
   },
   "hooks": {
@@ -44,6 +46,10 @@
           {
             "type": "command",
             "command": "cd \"$CLAUDE_PROJECT_DIR\" && sh .githooks/install"
+          },
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && { [ -d .claude/skills/gh-stack ] || gh skill install github/gh-stack gh-stack --agent claude-code --scope project --pin 2a49e6751238633db504655d8a8eba3e433e827d >/dev/null 2>&1 || true; }"
           }
         ]
       }
