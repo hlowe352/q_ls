@@ -349,9 +349,9 @@ pub struct Parser {
     /// are skipped without another error ([`Parser::eat_cut_closer`]).
     cut_fence: Option<usize>,
     cut: Vec<SyntaxKind>,
-    /// Whether the current statement went past [`MAX_NESTING`]: the rest
-    /// of it is skipped ([`Parser::next_statement`] clears it).
-    pub(crate) too_deep: bool,
+    /// Whether the current statement went past [`MAX_NESTING`]
+    /// ([`Parser::cut_nesting`]); [`Parser::next_statement`] clears it.
+    nesting_cut: bool,
     /// For each open marker, outermost first, the height of its tallest
     /// child so far ([`Parser::fits`]).
     open: Vec<usize>,
@@ -394,7 +394,7 @@ impl Parser {
             cut_fence: None,
             cut: Vec::new(),
             open: Vec::new(),
-            too_deep: false,
+            nesting_cut: false,
         }
     }
 
@@ -432,7 +432,7 @@ impl Parser {
     /// Start the next top-level statement at the cursor, past the fence.
     pub fn next_statement(&mut self) {
         self.stmt_start = self.nt_cursor;
-        self.too_deep = false;
+        self.nesting_cut = false;
         if self.next_line[self.nt_cursor.saturating_sub(1)] == self.nt_cursor
             && self.cut_fence != Some(self.nt_cursor)
         {
@@ -665,10 +665,21 @@ impl Parser {
     }
 
     /// Can a node of `height` start here and nest at most [`MAX_NESTING`]
-    /// deep, under the markers open now?
+    /// deep, under the markers open now? Never, once the statement is
+    /// [cut](Self::cut_nesting).
     #[must_use]
     pub fn fits(&self, height: usize) -> bool {
-        self.open.len() + height <= MAX_NESTING
+        !self.nesting_cut && self.open.len() + height <= MAX_NESTING
+    }
+
+    /// The statement went past [`MAX_NESTING`] at the tokens since
+    /// `token_index`: the rest of it doesn't [fit](Self::fits), under one
+    /// error.
+    pub fn cut_nesting(&mut self, token_index: usize) {
+        if !std::mem::replace(&mut self.nesting_cut, true) {
+            let message = format!("q-ls nests an expression at most {MAX_NESTING} deep");
+            self.error_since(message, token_index);
+        }
     }
 
     /// Rank of the next non-trivia token, for [`Self::error_since`].

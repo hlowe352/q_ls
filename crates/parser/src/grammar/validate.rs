@@ -2,6 +2,8 @@
 //! well-formed tree. Each check pushes an error covering the part q
 //! rejects ([`ParseError::covering`]).
 
+use std::collections::HashSet;
+
 use super::keywords;
 use crate::ast::{
     Apply, Assign, Binary, Call, Dict, Lambda, Projection, Select, Table, entry_value, parts,
@@ -14,9 +16,21 @@ use crate::syntax_kind::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken
 /// Every check, over every node: qSQL columns and groups, dictionary and
 /// table entry names, assignments to reserved names, and lambda parameter
 /// slots; and over the tokens, column-0 lines in a bracket or string.
+///
+/// A node holding an `Error` is left to that error: the checks are for a
+/// well-formed tree.
 pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
     unclosed_by_column0(root, errors);
-    for node in root.descendants() {
+    let mut broken = HashSet::new();
+    for error in root.descendants().filter(|n| n.kind() == K::Error) {
+        // Stop at an ancestor another error marked, so marking is linear.
+        for node in error.ancestors() {
+            if !broken.insert(node) {
+                break;
+            }
+        }
+    }
+    for node in root.descendants().filter(|n| !broken.contains(n)) {
         match node.kind() {
             // q rejects a bad column name before it compares names.
             K::SelectExpr => {
@@ -225,9 +239,7 @@ fn unbindable(slot: &SyntaxNode) -> Option<SyntaxNode> {
         | K::FileSymbolExpr
         | K::VerbExpr
         | K::Lambda
-        | K::ReturnExpr
-        // Its own error says what is wrong there.
-        | K::Error => None,
+        | K::ReturnExpr => None,
         _ => Some(slot),
     }
 }

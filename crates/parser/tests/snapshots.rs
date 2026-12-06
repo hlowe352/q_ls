@@ -452,8 +452,17 @@ fn expression_depth() {
         "f[1 2][1 2]",
         "([k:x]v:x)",
         "([k:1 2]v:1 2)",
-        "{[x]x}",
+        "([k:x])",
+        "([]k:x)",
         "select[>a] b from t",
+        "select k:x from t",
+        "select k:x by g:y from t",
+        "exec k:x from t",
+        "update k:x from t",
+        "delete k from t",
+        "a:b:c",
+        "{[x]x}",
+        "{[x;y]x}",
         "(b+c)+d",
     ];
     for tail in tails {

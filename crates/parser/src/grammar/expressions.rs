@@ -116,10 +116,10 @@ fn infix(p: &mut Parser, assign: bool) -> (SyntaxKind, bool) {
 /// Every path that nests the tree deeper passes here: recursion reaches a
 /// new term, and a chain of `[args]` and adverbs wraps the term it
 /// follows. Past [`MAX_NESTING`](crate::parser::MAX_NESTING), the rest of
-/// the statement is [skipped](too_deep).
+/// the statement is [skipped](skip_too_deep).
 fn term(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
-    if p.too_deep || !p.fits(1) {
-        return p.current().map(|_| (too_deep(p), false));
+    if !p.fits(1) {
+        return p.current().map(|_| (skip_too_deep(p), false));
     }
     let (mut t, mut verb) = atom(p)?;
     loop {
@@ -131,7 +131,7 @@ fn term(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
             break;
         };
         if !p.fits(t.height() + 1) {
-            too_deep(p);
+            skip_too_deep(p);
             break;
         }
         let m = t.precede(p);
@@ -147,9 +147,9 @@ fn term(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
 
 /// Past [`MAX_NESTING`](crate::parser::MAX_NESTING): the rest of the
 /// expression as an error node, its brackets [skipped](Parser::skip_reported_bracket)
-/// rather than parsed, so nothing nests deeper. The rest of the statement
-/// is skipped too, each expression as it is reached, under the one error.
-fn too_deep(p: &mut Parser) -> CompletedMarker {
+/// rather than parsed, so nothing nests deeper. The statement is
+/// [cut](Parser::cut_nesting), so its later expressions are skipped too.
+fn skip_too_deep(p: &mut Parser) -> CompletedMarker {
     let (m, start) = (p.start(), p.token_index());
     while p.current().is_some() && !at_boundary(p) {
         if matches!(p.current(), Some(LParen | LBracket | LBrace)) {
@@ -158,14 +158,7 @@ fn too_deep(p: &mut Parser) -> CompletedMarker {
             p.bump();
         }
     }
-    if !p.too_deep {
-        p.too_deep = true;
-        let max = crate::parser::MAX_NESTING;
-        p.error_since(
-            format!("q-ls nests an expression at most {max} deep"),
-            start,
-        );
-    }
+    p.cut_nesting(start);
     m.complete(p, Error)
 }
 
