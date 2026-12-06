@@ -4,8 +4,10 @@
 //! statement, query or bracket, block comments, and the `\` terminator.
 //! This runs each multi-line source as a q script instead.
 
+use std::num::NonZero;
 use std::ops::Range;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use q_parser::parse;
@@ -71,30 +73,82 @@ fn script_agrees(q: &Path, src: &str) -> Result<(), String> {
     }
 }
 
+/// What a known disagreement is, and whether it covers a source.
+pub type Known = (&'static str, fn(&str) -> bool);
+
 /// Check q's verdict on each of `sources` with more than one line against
-/// q-ls's errors (see `script_agrees`), in a scratch directory. Skipped
+/// q-ls's errors (see `script_agrees`), on one q process per core, each in
+/// its own scratch directory. A disagreement `known` covers is allowed, but
+/// each of `known` must cover one, so the list only shrinks. Skipped
 /// without a q binary.
-pub fn script_oracle<'a>(sources: impl IntoIterator<Item = &'a str>) {
+pub fn script_oracle<'a>(sources: impl IntoIterator<Item = &'a str>, known: &[Known]) {
     let Some(q) = q_test_support::q_bin() else {
         eprintln!("skipping: no q binary (set Q_BIN)");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("q_script_oracle_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let prelude = prelude(&dir);
-    let mut failures = Vec::new();
-    for src in sources.into_iter().filter(|s| s.contains('\n')) {
-        // q reads `#!` only on the first line, so the prelude goes after it.
-        let head = if src.starts_with("#!") {
-            src.find('\n').map_or(src.len(), |i| i + 1)
-        } else {
-            0
-        };
-        let script = format!("{}{prelude}{}", &src[..head], &src[head..]);
-        if let Err(why) = script_agrees(&q, &script) {
-            failures.push(format!("{src:?}: {why}"));
-        }
-    }
-    std::fs::remove_dir_all(&dir).unwrap();
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    let sources: Vec<&str> = sources.into_iter().filter(|s| s.contains('\n')).collect();
+    let next = AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism().map_or(1, NonZero::get);
+    let mut disagreements: Vec<(&str, String)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|worker| {
+                let (q, sources, next) = (&q, &sources, &next);
+                scope.spawn(move || {
+                    let dir = std::env::temp_dir()
+                        .join(format!("q_script_oracle_{}_{worker}", std::process::id()));
+                    std::fs::create_dir_all(&dir).unwrap();
+                    let prelude = prelude(&dir);
+                    let mut found = Vec::new();
+                    while let Some(&src) = sources.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        if let Err(why) = script_agrees(q, &with_prelude(src, &prelude)) {
+                            found.push((src, why));
+                        }
+                    }
+                    std::fs::remove_dir_all(&dir).unwrap();
+                    found
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    });
+    disagreements.sort();
+    let mut covered = vec![false; known.len()];
+    let failures: Vec<String> = disagreements
+        .into_iter()
+        .filter(
+            |(src, _)| match known.iter().position(|(_, covers)| covers(src)) {
+                Some(i) => {
+                    covered[i] = true;
+                    false
+                }
+                None => true,
+            },
+        )
+        .map(|(src, why)| format!("{src:?}: {why}"))
+        .collect();
+    let stale: Vec<&str> = known
+        .iter()
+        .zip(covered)
+        .filter(|(_, c)| !c)
+        .map(|((what, _), _)| *what)
+        .collect();
+    assert!(
+        failures.is_empty() && stale.is_empty(),
+        "{}\nknown disagreements matching none, remove them: {stale:?}",
+        failures.join("\n")
+    );
+}
+
+/// `src` as a script: the prelude after any `#!` line, as q reads `#!`
+/// only on the first line.
+fn with_prelude(src: &str, prelude: &str) -> String {
+    let head = if src.starts_with("#!") {
+        src.find('\n').map_or(src.len(), |i| i + 1)
+    } else {
+        0
+    };
+    format!("{}{prelude}{}", &src[..head], &src[head..])
 }
