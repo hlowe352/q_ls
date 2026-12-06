@@ -137,10 +137,12 @@ pub enum Token {
     #[regex(r"`:[a-zA-Z0-9_.:/]*", priority = 4)]
     FileSymbol,
 
-    /// One symbol: `` `sym ``, `` `1 ``, `` `a:b ``, `` ` `` (null). A
-    /// backtick always starts a new one: `` `a`b`c `` is three tokens, which
-    /// the parser joins into a vector because nothing separates them.
-    #[regex(r"`[a-zA-Z0-9_.:]*", priority = 3)]
+    /// One symbol: `` `sym ``, `` `1 ``, `` `a:b ``, `` ` `` (null). Past a
+    /// `:` it takes `/` too, as a [`Token::FileSymbol`] does (`` `a:b/c ``;
+    /// `` `ab/c `` is `` `ab `` then `/c`). A backtick always starts a new
+    /// one: `` `a`b`c `` is three tokens, which the parser joins into a
+    /// vector because nothing separates them.
+    #[regex(r"`[a-zA-Z0-9_.]*(:[a-zA-Z0-9_.:/]*)?", priority = 3)]
     Symbol,
 
     // -----------------------------------------------------------------------
@@ -442,6 +444,13 @@ mod tests {
     ("`a `b", "Symbol Symbol"),
     ("`1", "Symbol"),
     ("`a:b", "Symbol"),
+    ("`a:b/c", "Symbol"),
+    ("`a:/", "Symbol"),
+    ("`a:b/c:d/e", "Symbol"),
+    ("`a`b:/c", "Symbol Symbol"),
+    ("`a:b/c-d", "Symbol Minus Ident"),
+    ("`a:b/ c", "Symbol Ident"),
+    ("`ab/c", "Symbol Slash Ident"),
     ("`a32`2`:ad", "Symbol Symbol FileSymbol"),
     ("trade", "Ident"),
     ("x1", "Ident"),

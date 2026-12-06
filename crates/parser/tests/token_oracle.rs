@@ -29,10 +29,6 @@ type Known = (&'static str, fn(&str) -> bool);
 /// Inputs that differ from q on purpose or await a fix, by what they
 /// match. Each must match a difference, so the list only shrinks.
 const KNOWN: &[Known] = &[
-    (
-        "#231: a symbol holding `:` keeps a later `/`",
-        colon_then_slash,
-    ),
     ("#232: `#!` past the start of the text is no shebang", |s| {
         s.contains("#!")
     }),
@@ -55,15 +51,6 @@ const KNOWN: &[Known] = &[
             .any(|w| w.starts_with(b"..") && w[2].is_ascii_digit())
     }),
 ];
-
-/// Whether `s` has a symbol holding a `:` and then a `/`.
-fn colon_then_slash(s: &str) -> bool {
-    s.split(' ').any(|word| {
-        word.split_once('`')
-            .and_then(|(_, sym)| sym.split_once(':'))
-            .is_some_and(|(_, rest)| rest.contains('/'))
-    })
-}
 
 /// The inputs: each fixture and `q_oracle.q` line, then the sweep. Lines
 /// whose reading is q's loader's, not its tokenizer's, are left out: a
