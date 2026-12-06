@@ -504,7 +504,7 @@ impl Parser {
     /// q nests brackets at most [`MAX_DEPTH`] deep, counting every kind
     /// and an empty `[]` too, and signals at the first opener past it. That
     /// bracket is skipped to its closer, as an error node, without `f`, so
-    /// the parser's recursion stays bounded: `None`.
+    /// nesting can't overflow the parser's stack: `None`.
     ///
     /// Without its closer, the error consumes the token there, unless it is
     /// one an open construct expects ([`Self::at_closing`]). At a fence

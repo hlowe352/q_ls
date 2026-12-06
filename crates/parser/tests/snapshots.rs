@@ -375,6 +375,7 @@ fn nesting_depth() {
         (nest(99, "([]a:1)"), Some(100)),
         (nest(99, "{[x]x}"), Some(100)),
         (nest(5_000, "1"), Some(100)),
+        (nest(100, "f[{(1)}]"), Some(101)), // brackets of every kind inside the skipped one
         // A column-0 line cutting off the skipped bracket: still q's one
         // signal, and the closers on that line close nothing.
         (
