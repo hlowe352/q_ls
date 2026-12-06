@@ -1,0 +1,9 @@
+#!/bin/sh
+# Runs CLAUDE.md's fmt and clippy checks before each commit, at the top of
+# the tree being committed. Install it once per clone with .githooks/install
+# (Claude sessions do it on start).
+# It checks the working tree, not only what is staged.
+set -e
+cargo fmt --check
+cargo fmt --check --manifest-path fuzz/Cargo.toml
+cargo clippy --workspace --all-targets -- -D warnings -W clippy::pedantic
