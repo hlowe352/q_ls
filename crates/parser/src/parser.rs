@@ -100,7 +100,14 @@ impl Marker {
             forward_parent: None,
         };
         p.events.push(Event::Finish);
-        CompletedMarker { pos: self.pos }
+        let height = p.open.pop().expect("an open marker has a height") + 1;
+        if let Some(parent) = p.open.last_mut() {
+            *parent = (*parent).max(height);
+        }
+        CompletedMarker {
+            pos: self.pos,
+            height,
+        }
     }
 }
 
@@ -113,9 +120,17 @@ impl Drop for Marker {
 /// A closed marker. Can be re-opened as a parent node via [`Self::precede`].
 pub struct CompletedMarker {
     pos: usize,
+    /// How deep the node's subtree goes: 1 for a node of tokens only.
+    height: usize,
 }
 
 impl CompletedMarker {
+    /// How deep the node's subtree goes ([`Parser::fits`]).
+    #[must_use]
+    pub fn height(&self) -> usize {
+        self.height
+    }
+
     /// Wrap this completed node inside a new parent. Pushes a Placeholder
     /// for the parent and links this node's `Start` to it via
     /// `forward_parent` so the sink opens the parent first.
@@ -126,6 +141,7 @@ impl CompletedMarker {
             Event::Start { forward_parent, .. } => *forward_parent = Some(new_pos - self.pos),
             _ => unreachable!("CompletedMarker must point to a Start event"),
         }
+        p.open.push(self.height);
         Marker::new(new_pos)
     }
 }
@@ -296,6 +312,13 @@ pub(crate) enum QsqlStop {
 /// The deepest q nests brackets: q 5.0 signals at the 101st opener.
 pub const MAX_DEPTH: usize = 100;
 
+/// The deepest q-ls nests a tree: a bound of its own, as q has none it
+/// signals (it reads `f` then `[1]` 100,000 times, and crashes on a long
+/// enough `a+a+…`). Every pass over the tree, rowan's included, recurses
+/// on its depth, and rowan's node cache rehashes whole subtrees, so a
+/// deep chain would overflow a thread's stack and take quadratic time.
+pub const MAX_NESTING: usize = 1_000;
+
 pub struct Parser {
     tokens: Vec<LexedToken>,
     pos: usize,
@@ -323,6 +346,9 @@ pub struct Parser {
     /// are skipped without another error ([`Parser::eat_cut_closer`]).
     cut_fence: Option<usize>,
     cut: Vec<SyntaxKind>,
+    /// For each open marker, outermost first, the height of its tallest
+    /// child so far ([`Parser::fits`]).
+    open: Vec<usize>,
 }
 
 impl Parser {
@@ -361,6 +387,7 @@ impl Parser {
             stmt_start: 0,
             cut_fence: None,
             cut: Vec::new(),
+            open: Vec::new(),
         }
     }
 
@@ -368,6 +395,7 @@ impl Parser {
     pub fn start(&mut self) -> Marker {
         let pos = self.events.len();
         self.events.push(Event::Placeholder);
+        self.open.push(0);
         Marker::new(pos)
     }
 
@@ -620,6 +648,13 @@ impl Parser {
             self.nt_cursor += 1;
         }
         self.error_since(message, start);
+    }
+
+    /// Can a node of `height` start here and nest at most [`MAX_NESTING`]
+    /// deep, under the markers open now?
+    #[must_use]
+    pub fn fits(&self, height: usize) -> bool {
+        self.open.len() + height <= MAX_NESTING
     }
 
     /// Rank of the next non-trivia token, for [`Self::error_since`].

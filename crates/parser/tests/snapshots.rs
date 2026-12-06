@@ -2,7 +2,7 @@
 //! only) so grammar changes cannot silently alter adverb/vector structure;
 //! `SHAPES` checks for the presence/absence of node kinds.
 
-use q_parser::{SyntaxNode, parse};
+use q_parser::{MAX_NESTING, SyntaxNode, parse};
 use rowan::NodeOrToken;
 use std::fmt::Write as _;
 
@@ -395,6 +395,49 @@ fn nesting_depth() {
             .collect();
         let want: Vec<_> = want.map(|at| (at, 1)).into_iter().collect();
         assert_eq!(errors, want, "{}", &src[..src.len().min(40)]);
+    }
+}
+
+/// q-ls nests a tree at most `MAX_NESTING` deep, whichever way it grows:
+/// by recursion (`a+a+…`) or by a chain wrapping a term (`f[1][1]…`).
+/// Past it, the rest of the expression is one flat error node, so a
+/// deep chain neither overflows a 2 MB thread nor takes quadratic time.
+#[test]
+fn expression_depth() {
+    let shapes: [(&str, &str, &str); 9] = [
+        ("", "a+", "a"),
+        ("", "a:", "1"),
+        ("", ": ", "1"),
+        ("", "f ", "1"),
+        ("f", "[1]", ""),
+        ("f", "'", ""),
+        ("", "select from ", "t"),
+        ("", "-1_", "x"),
+        ("g", "[1]", "+a+a"),
+    ];
+    for (head, link, tail) in shapes {
+        let depth = |src: &str| {
+            let mut stack = vec![(parse(src).syntax(), 1)];
+            let mut deepest = 0;
+            while let Some((node, d)) = stack.pop() {
+                deepest = deepest.max(d);
+                stack.extend(node.children().map(|c| (c, d + 1)));
+            }
+            deepest
+        };
+        let shallow = format!("{head}{}{tail}", link.repeat(300));
+        assert!(parse(&shallow).errors.is_empty(), "{head}{link}…");
+        assert!(depth(&shallow) > 300, "{head}{link}…");
+        let deep = format!("{head}{}{tail};b", link.repeat(20_000));
+        let parsed = parse(&deep);
+        let errors: Vec<_> = parsed.errors.iter().map(|e| &e.message).collect();
+        let want = format!("q-ls nests an expression at most {MAX_NESTING} deep");
+        assert_eq!(errors, [&want], "{head}{link}…");
+        assert_eq!(parsed.syntax().text().to_string(), deep);
+        assert!(depth(&deep) <= MAX_NESTING + 1, "{head}{link}…");
+        // The skip stops at the expression's end: `b` is a statement.
+        let last = parsed.syntax().last_child().unwrap();
+        assert_eq!(last.text().to_string(), "b", "{head}{link}…");
     }
 }
 

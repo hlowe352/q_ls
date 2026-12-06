@@ -112,7 +112,15 @@ fn infix(p: &mut Parser, assign: bool) -> (SyntaxKind, bool) {
 }
 
 /// An atom with its `[args]` and adverbs, and whether it is a verb.
+///
+/// Every path that nests the tree deeper passes here: recursion reaches a
+/// new term, and a chain of `[args]` and adverbs wraps the term it
+/// follows. Past [`MAX_NESTING`](crate::parser::MAX_NESTING), the rest of
+/// the expression is [skipped](too_deep).
 fn term(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
+    if !p.fits(1) {
+        return p.current().map(|_| (too_deep(p), false));
+    }
     let (mut t, mut verb) = atom(p)?;
     loop {
         let (kind, is_verb) = if p.current().is_some_and(is_adverb) {
@@ -122,6 +130,10 @@ fn term(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
         } else {
             break;
         };
+        if !p.fits(t.height() + 1) {
+            too_deep(p);
+            break;
+        }
         let m = t.precede(p);
         if is_verb {
             p.bump();
@@ -131,6 +143,28 @@ fn term(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
         (t, verb) = (m.complete(p, kind), is_verb);
     }
     Some((t, verb))
+}
+
+/// Past [`MAX_NESTING`](crate::parser::MAX_NESTING): the rest of the
+/// expression as one flat error node, its brackets matched rather than
+/// parsed, so nothing nests deeper.
+fn too_deep(p: &mut Parser) -> CompletedMarker {
+    let (m, start) = (p.start(), p.token_index());
+    let mut open = 0_usize;
+    while p.current().is_some() && (open > 0 || !at_boundary(p)) {
+        match p.current() {
+            Some(LParen | LBracket | LBrace) => open += 1,
+            Some(RParen | RBracket | RBrace) => open -= 1,
+            _ => {}
+        }
+        p.bump();
+    }
+    let max = crate::parser::MAX_NESTING;
+    p.error_since(
+        format!("q-ls nests an expression at most {max} deep"),
+        start,
+    );
+    m.complete(p, Error)
 }
 
 /// Parse an atom, and whether it is a verb. `None` only at end of input.
