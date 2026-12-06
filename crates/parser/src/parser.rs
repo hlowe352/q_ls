@@ -164,6 +164,13 @@ fn clock_kind(word: &str) -> SyntaxKind {
     }
 }
 
+/// Whether the last token is a symbol.
+fn after_symbol(tokens: &[LexedToken]) -> bool {
+    tokens
+        .last()
+        .is_some_and(|t| matches!(t.kind, SyntaxKind::Symbol | SyntaxKind::FileSymbol))
+}
+
 /// Lex `source`, re-inserting the whitespace logos skips. Comments, DSL
 /// lines and system commands depend on line context the lexer can't see, so
 /// they are recognised here, before the text they cover is lexed:
@@ -176,6 +183,8 @@ fn clock_kind(word: &str) -> SyntaxKind {
 /// - any other column-0 `\` line is a system command (`\l f.q`, `\:`,
 ///   `\\x`), or exit if it is `\\` alone or before a blank; a `\` elsewhere
 ///   is the scan adverb (`x+\y`, `x+ \y`), or with `:` each-left;
+/// - a symbol starts with `_` only touching a symbol before it (`` `a`_b ``):
+///   elsewhere `` `_a `` is the null symbol, then `_` and `a`;
 /// - a `-` is a number's sign unless it follows a noun; a boolean or byte
 ///   takes it the same way, but never takes a sign (an error);
 /// - a clock word takes the kind q types it as ([`clock_kind`]).
@@ -214,6 +223,8 @@ fn lex(source: &str) -> Vec<LexedToken> {
             Some((SyntaxKind::DslLine, line().len()))
         } else if !col0 && rest.starts_with('\\') && !rest.starts_with("\\:") {
             Some((SyntaxKind::Backslash, 1))
+        } else if rest.starts_with("`_") && !(start == pos && after_symbol(&tokens)) {
+            Some((SyntaxKind::Symbol, 1))
         } else {
             None
         };
