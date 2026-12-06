@@ -1,7 +1,7 @@
 use logos::Logos;
 use smol_str::SmolStr;
 
-use crate::grammar::expressions::{is_bit_literal, is_literal, is_scalar_literal};
+use crate::grammar::expressions::{is_literal, is_scalar_literal};
 use crate::syntax_kind::{SyntaxKind, SyntaxNode, SyntaxToken};
 
 #[derive(Debug, Clone)]
@@ -164,6 +164,12 @@ fn clock_kind(word: &str) -> SyntaxKind {
     }
 }
 
+/// Whether `word` starts like a number: a digit, or `.` and a digit.
+fn starts_number(word: &str) -> bool {
+    let digits = word.strip_prefix('.').unwrap_or(word);
+    digits.starts_with(|c: char| c.is_ascii_digit())
+}
+
 /// Whether the last token is a symbol.
 fn after_symbol(tokens: &[LexedToken]) -> bool {
     tokens
@@ -185,8 +191,9 @@ fn after_symbol(tokens: &[LexedToken]) -> bool {
 ///   is the scan adverb (`x+\y`, `x+ \y`), or with `:` each-left;
 /// - a symbol starts with `_` only touching a symbol before it (`` `a`_b ``):
 ///   elsewhere `` `_a `` is the null symbol, then `_` and `a`;
-/// - a `-` is a number's sign unless it follows a noun; a boolean or byte
-///   takes it the same way, but never takes a sign (an error);
+/// - a `-` before a word that starts like a number is its sign unless it
+///   follows a noun, and q reads the two as one word: a bad one unless it is
+///   a literal that takes a sign (`x -1b`, `x -0:`, `x -1a` are errors);
 /// - a clock word takes the kind q types it as ([`clock_kind`]).
 fn lex(source: &str) -> Vec<LexedToken> {
     let mut tokens = Vec::new();
@@ -234,17 +241,17 @@ fn lex(source: &str) -> Vec<LexedToken> {
         } else if let Some(result) = lexer.next() {
             let kind = result.map_or(SyntaxKind::Error, SyntaxKind::from_token);
             let span = lexer.span();
-            // `-` right before a number or time is its sign unless it follows
-            // a noun (`x-1`, `f[a]-1` subtract; `x -1`, `x*-1` are literals).
+            // `-` right before a word that starts like a number is its sign
+            // unless it follows a noun (`x-1`, `f[a]-1` subtract; `x -1`,
+            // `x*-1` are literals).
             let text = &source[span.clone()];
-            let sign =
-                (is_scalar_literal(kind) || is_bit_literal(kind) || kind == SyntaxKind::Clock)
-                    && tokens.last().is_some_and(|t| t.kind == SyntaxKind::Minus)
-                    && !tokens
-                        .iter()
-                        .rev()
-                        .nth(1)
-                        .is_some_and(|t| ends_noun(t.kind));
+            let sign = starts_number(text)
+                && tokens.last().is_some_and(|t| t.kind == SyntaxKind::Minus)
+                && !tokens
+                    .iter()
+                    .rev()
+                    .nth(1)
+                    .is_some_and(|t| ends_noun(t.kind));
             if sign {
                 tokens.pop();
             }
@@ -252,14 +259,16 @@ fn lex(source: &str) -> Vec<LexedToken> {
             // which takes no type letter: `-0Nd`, `-0Ng` and `-0nh` are
             // errors. It signs a date infinity (`-0Wd`) but no written date
             // (`-2020.01.01`, one bad literal; `-2020.01m` is a month). A
-            // char reads its word as text, sign and all (`-0Nc`). A boolean
-            // or byte takes no sign (`x -1b`, `-0x01`).
+            // char reads its word as text, sign and all (`-0Nc`). Any other
+            // word takes no sign, and is one bad word with it: a boolean or
+            // byte (`x -1b`, `-0x01`), a file verb (`x -0:`), or a word that
+            // is no literal (`x -1a`, `x -9:`).
             let kind = match text {
                 _ if kind == SyntaxKind::Clock => {
                     clock_kind(&source[span.start - usize::from(sign)..span.end])
                 }
                 _ if kind == SyntaxKind::NumChar => kind,
-                _ if sign && is_bit_literal(kind) => SyntaxKind::Error,
+                _ if sign && !is_scalar_literal(kind) => SyntaxKind::Error,
                 t if sign && t.starts_with("0N") => SyntaxKind::Error,
                 "0n" if sign => SyntaxKind::Timespan,
                 t if sign && t.starts_with("0n") => SyntaxKind::Error,
