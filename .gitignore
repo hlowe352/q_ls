@@ -4,4 +4,6 @@
 .DS_Store
 docs/superpowers/
 .claude/worktrees/
+.claude/settings.local.json
+.claude/skills/gh-stack/
 __pycache__/
