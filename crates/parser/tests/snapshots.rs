@@ -2,6 +2,8 @@
 //! only) so grammar changes cannot silently alter adverb/vector structure;
 //! `SHAPES` checks for the presence/absence of node kinds.
 
+mod common;
+
 use q_parser::{MAX_NESTING, SyntaxNode, parse};
 use rowan::NodeOrToken;
 use std::fmt::Write as _;
@@ -58,17 +60,20 @@ fn shapes() {
     }
 }
 
+/// Sources and how many top-level statements each holds: an indented line
+/// continues a statement, a column-0 line starts a new one, whatever it
+/// starts with (checked against q 4.1).
+#[rustfmt::skip]
+const STATEMENT_COUNTS: &[(&str, usize)] = &[
+    ("f x\n    +y", 1), ("f x\ng y", 2), ("b:til 3\n[1]", 2), ("c:{x}\n'[f;g]", 2),
+    ("d:1\n,[2;3]", 2), ("e:1\n -1", 1), ("x:1\n/\nblock\nstuff\n\\\ny:2\n", 2),
+];
+
 #[test]
 fn statement_boundaries() {
-    // Indented next line continues the statement; column 0 starts a new one.
-    assert_eq!(count_stmts("f x\n    +y"), 1);
-    assert_eq!(count_stmts("f x\ng y"), 2);
-    // ... whatever the line starts with (checked against q 4.1).
-    assert_eq!(count_stmts("b:til 3\n[1]"), 2);
-    assert_eq!(count_stmts("c:{x}\n'[f;g]"), 2);
-    assert_eq!(count_stmts("d:1\n,[2;3]"), 2);
-    assert_eq!(count_stmts("e:1\n -1"), 1);
-    assert!(count_stmts("x:1\n/\nblock\nstuff\n\\\ny:2\n") >= 2);
+    for (src, want) in STATEMENT_COUNTS {
+        assert_eq!(count_stmts(src), *want, "{src:?}");
+    }
     assert!(
         tree("select a from (select b from t)")
             .matches("SelectExpr")
@@ -89,34 +94,36 @@ fn code(src: &str) -> String {
         .collect()
 }
 
+/// Sources, text that must be code and text that must not. Each checked
+/// against q 4.1: a column-0 `\` line outside a block comment ends the
+/// script; `/`…`\` blocks, indented `\`, and `\ foo` don't.
+const COMMENTS: &[(&str, &[&str], &[&str])] = &[
+    ("a:1\n\\\n/note\nb:2\n", &["a:1"], &["b:2", "note"]),
+    (
+        "a:1\n\\\nb:2\n/\nc:3\n\\\nd:4\n",
+        &["a:1"],
+        &["b:2", "c:3", "d:4"],
+    ),
+    ("a:1\n\\   \nb:2\n", &["a:1"], &["b:2"]),
+    ("a:1\n/\nb:2\n\\\nc:3\n", &["a:1", "c:3"], &["b:2"]),
+    ("a:1\n\t\\\nb:2\n", &["a:1", "b:2"], &[]),
+    ("a:1\n\\ foo\nb:2\n", &["a:1", "b:2"], &[]),
+    // `/` comments only at line start or after whitespace; a block opens
+    // and closes only on column-0 `/` and `\\` lines.
+    ("f:+/\ng:1", &["f:+/", "g:1"], &[]),
+    ("x f/ y", &["xf/y"], &[]),
+    ("e:1//c", &["//c"], &[]),
+    ("d:\"a /b\"", &["/b"], &[]),
+    ("b:1 2 3 / note", &["b:123"], &["note"]),
+    ("/note\nx", &["x"], &["note"]),
+    (" /\nx", &["x"], &[]),
+    ("/\nnote\n \\\nmore\n\\\nx", &["x"], &["note", "more"]),
+    ("/\t\nnote\n\\\t\nx", &["x"], &["note"]),
+];
+
 #[test]
 fn comments_and_terminator() {
-    // Each case checked against q 4.1: a column-0 `\` line outside a block
-    // comment ends the script; `/`…`\` blocks, indented `\`, and `\ foo` don't.
-    let cases: &[(&str, &[&str], &[&str])] = &[
-        ("a:1\n\\\n/note\nb:2\n", &["a:1"], &["b:2", "note"]),
-        (
-            "a:1\n\\\nb:2\n/\nc:3\n\\\nd:4\n",
-            &["a:1"],
-            &["b:2", "c:3", "d:4"],
-        ),
-        ("a:1\n\\   \nb:2\n", &["a:1"], &["b:2"]),
-        ("a:1\n/\nb:2\n\\\nc:3\n", &["a:1", "c:3"], &["b:2"]),
-        ("a:1\n\t\\\nb:2\n", &["a:1", "b:2"], &[]),
-        ("a:1\n\\ foo\nb:2\n", &["a:1", "b:2"], &[]),
-        // `/` comments only at line start or after whitespace; a block opens
-        // and closes only on column-0 `/` and `\\` lines.
-        ("f:+/\ng:1", &["f:+/", "g:1"], &[]),
-        ("x f/ y", &["xf/y"], &[]),
-        ("e:1//c", &["//c"], &[]),
-        ("d:\"a /b\"", &["/b"], &[]),
-        ("b:1 2 3 / note", &["b:123"], &["note"]),
-        ("/note\nx", &["x"], &["note"]),
-        (" /\nx", &["x"], &[]),
-        ("/\nnote\n \\\nmore\n\\\nx", &["x"], &["note", "more"]),
-        ("/\t\nnote\n\\\t\nx", &["x"], &["note"]),
-    ];
-    for (src, live, dead) in cases {
+    for (src, live, dead) in COMMENTS {
         let code = code(src);
         for s in *live {
             assert!(
@@ -172,6 +179,7 @@ fn error_spans() {
         .chain(ENTRY_NAMES)
         .chain(TOO_MANY_PARAMS)
         .chain(SIGNED_BITS)
+        .chain(DUPLICATE_NAMES)
     {
         let p = parse(src);
         let spans: Vec<_> = p
@@ -182,6 +190,29 @@ fn error_spans() {
         assert_eq!(spans, [*item], "{src:?}: {:?}", p.errors);
     }
 }
+
+/// A system command starts a new statement, so an open bracket can't take
+/// one.
+const COMMANDS_IN_BRACKETS: &[&str] = &["(\n\\l file.q)", "f[\n\\l file.q]"];
+
+/// System commands where a statement can start.
+const COMMANDS: &[&str] = &["f\\", "\\l file.q", "x:1\n\\l file.q"];
+
+/// A select column and a group can't share a name (q 4.1), with the item
+/// the error spans.
+#[rustfmt::skip]
+const DUPLICATE_NAMES: &[(&str, &str)] = &[
+    ("select a by a from t", "a"),
+    ("select x:b by y,x:c from t", "x:c"),
+    ("select sym, px:avg price by sym from trade", "sym"),
+    ("select avg price by price from t", "price"), // a derived name
+    ("select a by\n  / note\n  a from t", "a"),    // past a comment
+    ("select a,:b by a from t", "a"),              // `,:` separates columns
+    ("select (a):b by a from t", "a"),             // a parenthesised name
+    ("select f[a] by a from t", "a"),              // a call's last argument
+    ("select ([] c:a) by a from t", "a"),          // a table's last column
+    ("select ([c:a]) by a from t", "a"),           // a dictionary's last entry
+];
 
 #[test]
 fn diagnostics() {
@@ -197,16 +228,14 @@ fn diagnostics() {
     }
     // `"a" 32` must not loop forever trying to build a VectorExpr; errors fine.
     let _ = parse(r#"f["a" 32 "b"]"#);
-    // A system command starts a new statement, so an open bracket can't
-    // take one.
-    for src in ["(\n\\l file.q)", "f[\n\\l file.q]"] {
+    for src in COMMANDS_IN_BRACKETS {
         let msgs = errors(src);
         assert!(
             msgs.iter().any(|m| m.contains("starts a new statement")),
             "{src:?}: {msgs:?}"
         );
     }
-    for ok in ["f\\", "\\l file.q", "x:1\n\\l file.q"] {
+    for ok in COMMANDS {
         assert!(errors(ok).is_empty(), "{ok:?}: {:?}", errors(ok));
     } // q has no prefix verbs (q 4.1 `parse` rejects each); the error spans
     // the verb term.
@@ -218,27 +247,6 @@ fn diagnostics() {
             .map(|e| &src[e.offset..e.offset + e.len])
             .collect();
         assert_eq!(spans, [*verb], "{src:?}: {:?}", p.errors);
-    }
-    // A select column and a group can't share a name (q 4.1).
-    for (src, item) in [
-        ("select a by a from t", "a"),
-        ("select x:b by y,x:c from t", "x:c"),
-        ("select sym, px:avg price by sym from trade", "sym"),
-        ("select avg price by price from t", "price"), // a derived name
-        ("select a by\n  / note\n  a from t", "a"),    // past a comment
-        ("select a,:b by a from t", "a"),              // `,:` separates columns
-        ("select (a):b by a from t", "a"),             // a parenthesised name
-        ("select f[a] by a from t", "a"),              // a call's last argument
-        ("select ([] c:a) by a from t", "a"),          // a table's last column
-        ("select ([c:a]) by a from t", "a"),           // a dictionary's last entry
-    ] {
-        let p = parse(src);
-        let spans: Vec<_> = p
-            .errors
-            .iter()
-            .map(|e| &src[e.offset..e.offset + e.len])
-            .collect();
-        assert_eq!(spans, [item], "{src:?}: {:?}", p.errors);
     }
     for ok in [
         "select a,a from t",
@@ -1173,3 +1181,37 @@ const SNAPSHOTS: &[(&str, &str)] = &[
       IdentExpr
         Ident "x""#),
 ];
+
+/// q's verdict on every multi-line source in the tables above.
+#[test]
+fn script_oracle() {
+    let one_error = [
+        PREFIX_VERBS,
+        SIGNED_BITS,
+        BAD_VECTORS,
+        NESTED_QUERIES,
+        TOO_MANY_PARAMS,
+        DELETE_COLUMNS,
+        CUT_SHORT,
+        ENTRY_NAMES,
+        DUPLICATE_NAMES,
+        PARAM_SLOTS,
+        COLUMN_TARGETS,
+        COLON_OPERANDS,
+        BUILTIN_ASSIGNS,
+        SNAPSHOTS,
+    ];
+    let sources = one_error
+        .into_iter()
+        .flatten()
+        .map(|c| c.0)
+        .chain(RECOVERY.iter().map(|c| c.0))
+        .chain(UNCLOSED_BY_COLUMN0.iter().map(|c| c.0))
+        .chain(SHAPES.iter().map(|c| c.0))
+        .chain(STATEMENT_COUNTS.iter().map(|c| c.0))
+        .chain(COMMENTS.iter().map(|c| c.0))
+        .chain(INVALID_LITERALS.iter().copied())
+        .chain(COMMANDS_IN_BRACKETS.iter().copied())
+        .chain(COMMANDS.iter().copied());
+    common::script_oracle(sources);
+}
