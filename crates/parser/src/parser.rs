@@ -293,6 +293,9 @@ pub(crate) enum QsqlStop {
     Columns,
 }
 
+/// The deepest q nests brackets: q 5.0 signals at the 101st opener.
+pub const MAX_DEPTH: usize = 100;
+
 pub struct Parser {
     tokens: Vec<LexedToken>,
     pos: usize,
@@ -498,13 +501,31 @@ impl Parser {
     /// `[` or `{`), run `f` for what it holds, then consume its closer. A
     /// closer closes the innermost open construct that expects it.
     ///
+    /// q nests brackets at most [`MAX_DEPTH`] deep, counting every kind
+    /// and an empty `[]` too, and signals at the first opener past it. That
+    /// bracket is skipped to its closer, as an error node, without `f`, so
+    /// nesting can't overflow the parser's stack: `None`.
+    ///
     /// Without its closer, the error consumes the token there, unless it is
     /// one an open construct expects ([`Self::at_closing`]). At a fence
     /// the bracket never closes: q signals at the innermost opener the
     /// fence cuts off, once, and that line's matching closers are skipped
     /// ([`Self::eat_cut_closer`]).
-    pub fn enclose<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+    pub fn enclose<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> Option<T> {
         let opener = self.nt_cursor;
+        if self.closing.len() == MAX_DEPTH {
+            let message = format!("q nests brackets at most {MAX_DEPTH} deep");
+            self.error_tokens(message, opener..opener + 1);
+            let open = self.skip_bracket();
+            // A fence cut the skipped bracket off: q's one signal is the depth
+            // error, so the brackets around it don't report the fence again,
+            // and the closers on its line are skipped (`eat_cut_closer`).
+            if self.fenced() {
+                self.cut_fence = Some(self.nt_cursor);
+                self.cut = open.into_iter().rev().collect();
+            }
+            return None;
+        }
         let closer = match self.current() {
             Some(SyntaxKind::LParen) => SyntaxKind::RParen,
             Some(SyntaxKind::LBracket) => SyntaxKind::RBracket,
@@ -517,7 +538,32 @@ impl Parser {
             self.unclosed(closer, opener);
         }
         self.closing.pop();
-        out
+        Some(out)
+    }
+
+    /// Consume the bracket at the cursor through its closer, as an error
+    /// node, by matching openers and closers rather than parsing. Returns
+    /// the closers still expected where it stopped short, innermost last.
+    fn skip_bracket(&mut self) -> Vec<SyntaxKind> {
+        let m = self.start();
+        let mut open = Vec::new();
+        while let Some(kind) = self.current() {
+            match kind {
+                SyntaxKind::LParen => open.push(SyntaxKind::RParen),
+                SyntaxKind::LBracket => open.push(SyntaxKind::RBracket),
+                SyntaxKind::LBrace => open.push(SyntaxKind::RBrace),
+                SyntaxKind::RParen | SyntaxKind::RBracket | SyntaxKind::RBrace => {
+                    open.pop();
+                }
+                _ => {}
+            }
+            self.bump();
+            if open.is_empty() {
+                break;
+            }
+        }
+        m.complete(self, SyntaxKind::Error);
+        open
     }
 
     fn unclosed(&mut self, closer: SyntaxKind, opener: usize) {

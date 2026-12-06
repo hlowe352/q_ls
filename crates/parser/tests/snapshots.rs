@@ -350,6 +350,54 @@ fn unclosed_by_column0() {
     }
 }
 
+/// q nests brackets at most 100 deep, counting every kind and an empty
+/// `[]`, and signals at the 101st opener; the parser skips that bracket
+/// rather than recursing into it, so nesting can't overflow its stack.
+#[test]
+fn nesting_depth() {
+    let nest = |n: usize, inner: &str| format!("{}{inner}{}", "(".repeat(n), ")".repeat(n));
+    let mixed = |n: usize| {
+        let open: String = (0..n).map(|i| ["(", "[", "{"][i % 3]).collect();
+        let close: String = (0..n).rev().map(|i| [")", "]", "}"][i % 3]).collect();
+        format!("{open}1{close}")
+    };
+    // `(source, offset of the opener q signals at)`.
+    let cases = [
+        (nest(100, "1"), None),
+        (nest(101, "1"), Some(100)),
+        (mixed(100), None),
+        (mixed(101), Some(100)),
+        (
+            format!("{}1{}", "f[".repeat(101), "]".repeat(101)),
+            Some(201),
+        ),
+        (nest(99, "f[]"), None),
+        (nest(99, "([]a:1)"), Some(100)),
+        (nest(99, "{[x]x}"), Some(100)),
+        (nest(5_000, "1"), Some(100)),
+        (nest(100, "f[{(1)}]"), Some(101)), // brackets of every kind inside the skipped one
+        // A column-0 line cutting off the skipped bracket: still q's one
+        // signal, and the closers on that line close nothing.
+        (
+            format!("{}[1\n]{}", "(".repeat(100), ")".repeat(100)),
+            Some(100),
+        ),
+        (
+            format!("{}((1\n)){}", "(".repeat(100), ")".repeat(100)),
+            Some(100),
+        ),
+    ];
+    for (src, want) in cases {
+        let errors: Vec<_> = parse(&src)
+            .errors
+            .iter()
+            .map(|e| (e.offset, e.len))
+            .collect();
+        let want: Vec<_> = want.map(|at| (at, 1)).into_iter().collect();
+        assert_eq!(errors, want, "{}", &src[..src.len().min(40)]);
+    }
+}
+
 #[test]
 fn recovery() {
     for (src, want) in RECOVERY {

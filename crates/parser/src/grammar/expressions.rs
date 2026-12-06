@@ -302,6 +302,7 @@ fn bracketed(p: &mut Parser) -> usize {
             }
             slots
         })
+        .unwrap_or(1)
     })
 }
 
@@ -309,7 +310,8 @@ fn bracketed(p: &mut Parser) -> usize {
 /// dictionary `([k:v; ...])`.
 fn parse_paren(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
-    let kind = with_qsql_flags(p, QsqlStop::No, false, |p| p.enclose(paren_body));
+    let kind =
+        with_qsql_flags(p, QsqlStop::No, false, |p| p.enclose(paren_body)).unwrap_or(ParenExpr);
     m.complete(p, kind)
 }
 
@@ -320,8 +322,7 @@ fn paren_body(p: &mut Parser) -> SyntaxKind {
     }
     if p.at(LBracket) {
         if p.nth(1) == Some(RBracket) {
-            p.bump(); // [
-            p.bump(); // ]
+            p.enclose(|_| {});
         } else {
             let keys = parse_bracketed(p, ArgList);
             // Nothing after the brackets: a dictionary, `([a:1;b:2])`.
