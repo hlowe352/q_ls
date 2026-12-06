@@ -1,25 +1,26 @@
 # Workflow
 
-- `main` is branch-protected: every change is a squash-merged PR. Stack dependent PRs with `gh stack link <pr>…` (bottom first).
+- `main` is branch-protected: every change is a squash-merged PR.
 - Branch with `git checkout -b`, or for parallel work a worktree under `.claude/worktrees/` (gitignored, and skipped by the indexer); once its PR is merged or closed, remove it with `git worktree remove`. Stage explicit paths, not `git add -A`.
-- A pre-commit hook runs the fmt and clippy checks below. Install it once per clone with `.githooks/install` (Claude sessions do this on start), and never skip it (`--no-verify`/`-n`, or by overriding `core.hooksPath`). Cherry-picks, rebase picks and merges don't run it; CI checks every PR.
 - Label each issue you raise with its kind (`bug`, `enhancement` or `documentation`) and each area it touches (`lexer`, `parser`, `server`, `ci`).
 - The toolchain is pinned in `rust-toolchain.toml` (CI uses the same); bump it deliberately and fix new lints in that PR. Fuzzing uses the nightly pinned in `fuzz/rust-toolchain.toml`: bump it with the stable pin, to a nightly dated after that release.
 - These must pass before each commit and push (chain them with `&&` or `if`, never `;`; in a stack, at every branch tip); CI runs them (tests via `cargo nextest`) with `RUSTFLAGS=-D warnings`:
 
 ```sh
-cargo fmt --check && cargo fmt --check --manifest-path fuzz/Cargo.toml
-cargo clippy --workspace --all-targets -- -D warnings -W clippy::pedantic
+cargo fmt --check && cargo fmt --check --manifest-path fuzz/Cargo.toml &&
+cargo clippy --workspace --all-targets -- -D warnings -W clippy::pedantic &&
 cargo test --workspace --all-targets --no-fail-fast
 ```
 
+- A pre-commit hook runs the fmt and clippy checks above. Install it once per clone with `.githooks/install` (Claude sessions do this on start), and never skip it (`--no-verify`/`-n`, or by overriding `core.hooksPath`). Cherry-picks, rebase picks and merges don't run it; CI checks every PR.
 - Fix clippy warnings rather than suppressing them; an `#[allow]` needs a comment saying why.
-- Keep the crates atomic: small single-purpose units (one q rule, one helper) that larger rules compose. Reuse or extract a unit rather than duplicate logic, and fix a rule where it lives rather than special-casing its symptoms. Code is minimal and readable: no speculative generality, no clever compression.
-- On a bug or review finding, name the q rule it breaks, fix every site of that rule, and add a test covering the whole class. File unrelated bugs found along the way as issues, with q evidence and a repro, rather than widening the PR.
+- Keep the crates atomic: small single-purpose units (one q rule, one helper) that larger rules compose. Reuse or extract a unit rather than duplicate logic, and fix a rule where it lives, at every site, rather than special-casing its symptoms. Code is minimal and readable: no speculative generality, no clever compression.
+- On a bug or review finding, name the q rule it breaks and add a test covering the whole class. File unrelated bugs found along the way as issues, with q evidence and a repro, rather than widening the PR.
 - Before pushing a change to the crates, run the `q-reviewer` agent on the final commit, tell it what q showed, and act on its findings.
-- Stacks (`gh-stack` skill): one atomic layer per PR. PRs that edit the same fixtures (`q_oracle.q`, the `snapshots.rs` tables) must be stacked, or they conflict once one merges. A stack is ready when every PR's `mergeStateStatus` is `CLEAN`: after pushing to a lower PR, restack the ones above (`gh stack rebase --upstack`, `gh stack push`). The user merges: never run `gh stack merge` or `gh pr merge`.
+- Stack dependent PRs (`gh-stack` skill, installed on session start), one atomic layer per PR. PRs that edit the same fixtures (`q_oracle.q`, the `snapshots.rs` tables) must be stacked, or they conflict once one merges. A stack built with `gh stack link` needs `gh stack checkout <pr>` before the local commands. A stack is ready when every PR's `mergeStateStatus` is `CLEAN`: after pushing to a lower PR, restack the ones above (`gh stack rebase --upstack`, `gh stack push`).
+- Never merge on your own initiative: run `gh stack merge` or `gh pr merge` only when the user explicitly asks for that merge (both prompt for approval).
 - PR, commit and issue text stands alone: cite PRs, issues and commits by number, never a conversation.
-- Probes, experiments and fuzz runs go in a scratch directory outside the repo. Never `rm -rf` inside the repo: its ignored directories (`fuzz/corpus/`) hold untracked data.
+- Probes and experiments go in a scratch directory outside the repo. Never `rm -rf` inside the repo: its ignored directories (`fuzz/corpus/`) hold untracked data.
 - Inspect a parse tree with `cargo qtree file.q` (or `cargo qtree <<< 'f[1'`), an alias for the `print_tree` example; it prints each error's `line:column` and the text it covers, as a Rust string to paste into an error table.
 
 # Architecture
@@ -59,6 +60,6 @@ Check behaviour against a real q 4.1 before changing it (`q-check` skill; `cargo
 - **Snapshots**: `server/src/snapshots.rs` records what the binder and document symbols make of every `real_q` and `corpus` file in `server/tests/snapshots`; any behaviour change shows as a diff there. `UPDATE_SNAPSHOTS=1 cargo test -p q-ls snapshots` accepts it; review the `git diff`.
 - **q oracles** (need q 4.1 at `$Q_BIN` or `~/.kx/bin/q`; skipped otherwise): `parser/tests/q_oracle.rs` compares the tree of every fixture statement and of each line of `tests/data/q_oracle.q` with q's `parse` (known gaps in `q_oracle_known.txt`; a stale entry fails). `lexer/tests/clock_oracle.rs` checks the clock readers against q's literals. `server/src/binding_oracle.rs` checks which globals the binder records against q in six contexts (`CASES`, with deliberate differences in `KNOWN`). Add an oracle case for any grammar or scoping change.
 - **Fuzz** (`cargo install cargo-fuzz --version 0.13.1 --locked` from the repo root, with stable; run from `fuzz/`, which picks its pinned nightly): `cargo fuzz run <parse|document> corpus/<target> ../crates/parser/tests/data/real_q -- -max_len=4096`. `parse` checks the parser never panics and is lossless; `document` runs every editor feature (`q_ls::exercise`). The fixtures go second because libFuzzer writes into the first directory.
-- **Benchmarks** (criterion, over `real_q`): `parse` in q-parser; `exercise` (every request at every token), and workspace `diagnostics` and `references`, in q-ls. To check a change's cost: `cargo bench -- --save-baseline main` on main, then `cargo bench -- --baseline main` on the branch, then main again with `--baseline main` to measure drift (about ±3% on a laptop); trust only changes beyond it. CI only builds and smoke-runs them (`--all-targets`); shared runners are too noisy to time.
+- **Benchmarks** (criterion, over `real_q`): the `parse` bench in q-parser; the `features` bench in q-ls, with `exercise` (every request at every token), and workspace `diagnostics` and `references`. To check a change's cost: `cargo bench -- --save-baseline main` on main, then `cargo bench -- --baseline main` on the branch, then main again with `--baseline main` to measure drift (about ±3% on a laptop); trust only changes beyond it. CI only builds and smoke-runs them (`--all-targets`); shared runners are too noisy to time.
 - **Coverage** (`cargo install cargo-llvm-cov`): `rm -rf target/llvm-cov-target && cargo llvm-cov --workspace --summary-only` (a stale build skews it).
 - **CI**: `ci.yml` runs fmt, clippy pedantic, build, nextest (with a test results check) and rustdoc on Linux and macOS (`.github/actions/checks`; macOS only on main and PRs into main, as its runners are scarce); on PRs, a sticky coverage and test comment against `main-coverage`, the artifact each push to main keeps; plus a 60 s fuzz of each target on pushes to main (no sanitizer, for speed); `fuzz.yml` fuzzes 10 min nightly under AddressSanitizer; `docs.yml` publishes rustdoc.
