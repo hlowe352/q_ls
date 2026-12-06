@@ -122,9 +122,6 @@ fn term(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
         } else {
             break;
         };
-        if p.has_preceding_newline() {
-            break;
-        }
         let m = t.precede(p);
         if is_verb {
             p.bump();
@@ -199,12 +196,10 @@ fn atom(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
         }
 
         _ => {
-            let msg = if kind == SystemCmd {
-                "a system command starts a new statement: it can't continue the line above".into()
-            } else {
-                format!("unexpected `{}`", p.current_text().unwrap_or_default())
-            };
-            p.error(msg);
+            if !p.eat_cut_closer() {
+                let msg = format!("unexpected `{}`", p.current_text().unwrap_or_default());
+                p.error(msg);
+            }
             (Error, false)
         }
     };
@@ -235,7 +230,7 @@ fn parse_vector(p: &mut Parser) -> CompletedMarker {
         let em = p.start();
         p.bump();
         em.complete(p, LiteralExpr);
-        if !joins_vector(p, 0) || p.has_preceding_newline() {
+        if !joins_vector(p, 0) {
             break;
         }
     }
@@ -292,8 +287,7 @@ fn parse_bracketed(p: &mut Parser, kind: SyntaxKind) -> CompletedMarker {
 /// (`[]` one, `[;]` two).
 fn bracketed(p: &mut Parser) -> usize {
     with_qsql_flags(p, QsqlStop::No, false, |p| {
-        p.expect(LBracket);
-        let slots = p.enclose(RBracket, |p| {
+        p.enclose(|p| {
             let mut slots = 1;
             while !p.at_closing() && !p.at_end() {
                 if p.eat(Semi) {
@@ -307,9 +301,7 @@ fn bracketed(p: &mut Parser) -> usize {
                 slots += 1;
             }
             slots
-        });
-        p.expect(RBracket);
-        slots
+        })
     })
 }
 
@@ -317,16 +309,13 @@ fn bracketed(p: &mut Parser) -> usize {
 /// dictionary `([k:v; ...])`.
 fn parse_paren(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
-    let kind = with_qsql_flags(p, QsqlStop::No, false, |p| {
-        p.bump(); // (
-        p.enclose(RParen, paren_body)
-    });
+    let kind = with_qsql_flags(p, QsqlStop::No, false, |p| p.enclose(paren_body));
     m.complete(p, kind)
 }
 
-/// What follows `(` up to its `)`, which it consumes: the kind it makes.
+/// What follows `(` up to its `)`: the kind it makes.
 fn paren_body(p: &mut Parser) -> SyntaxKind {
-    if p.eat(RParen) {
+    if p.at(RParen) {
         return ListExpr;
     }
     if p.at(LBracket) {
@@ -336,7 +325,7 @@ fn paren_body(p: &mut Parser) -> SyntaxKind {
         } else {
             let keys = parse_bracketed(p, ArgList);
             // Nothing after the brackets: a dictionary, `([a:1;b:2])`.
-            if p.eat(RParen) {
+            if p.at(RParen) {
                 return DictExpr;
             }
             keys.precede(p).complete(p, TableKeys);
@@ -347,11 +336,10 @@ fn paren_body(p: &mut Parser) -> SyntaxKind {
                 break;
             }
         }
-        p.expect(RParen);
         return TableExpr;
     }
     stmt(p);
-    let kind = if p.at(Semi) {
+    if p.at(Semi) {
         while p.eat(Semi) {
             if !p.at_closing() {
                 stmt(p);
@@ -360,17 +348,14 @@ fn paren_body(p: &mut Parser) -> SyntaxKind {
         ListExpr
     } else {
         ParenExpr
-    };
-    p.expect(RParen);
-    kind
+    }
 }
 
 /// `{[params] body}` or `{body}`.
 fn parse_lambda(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
     with_qsql_flags(p, QsqlStop::No, false, |p| {
-        p.bump(); // {
-        p.enclose(RBrace, |p| {
+        p.enclose(|p| {
             if p.at(LBracket) {
                 parse_params(p);
             }
@@ -381,7 +366,6 @@ fn parse_lambda(p: &mut Parser) -> CompletedMarker {
                 }
             }
         });
-        p.expect(RBrace);
     });
     m.complete(p, Lambda)
 }
@@ -420,11 +404,10 @@ fn at_infix_word(p: &Parser) -> bool {
             .is_some_and(super::keywords::is_builtin_infix)
 }
 
-/// At the end of the current expression: a closer, a column-0 line (a new
-/// statement), or a qSQL clause boundary.
+/// At the end of the current expression: a closer, the statement's end (a
+/// column-0 line too: [`Parser::next_statement`]), or a qSQL clause boundary.
 fn at_boundary(p: &Parser) -> bool {
     matches!(p.current(), None | Some(Semi | RBrace | RBracket | RParen))
-        || p.has_preceding_newline()
         || at_qsql_stop(p)
         || (p.qsql_comma_stop && at_separator(p))
 }

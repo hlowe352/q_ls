@@ -37,10 +37,9 @@ pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
     let keyword = p.token_index();
     p.bump(); // keyword
 
-    if kind == SyntaxKind::SelectExpr && p.at(SyntaxKind::LBracket) && !p.has_preceding_newline() {
+    if kind == SyntaxKind::SelectExpr && p.at(SyntaxKind::LBracket) {
         let lm = p.start();
-        p.bump(); // [
-        p.enclose(SyntaxKind::RBracket, |p| {
+        p.enclose(|p| {
             if at_order(p) {
                 parse_order(p);
             } else {
@@ -50,7 +49,6 @@ pub fn parse_qsql(p: &mut Parser) -> CompletedMarker {
                 parse_order(p);
             }
         });
-        p.expect(SyntaxKind::RBracket);
         lm.complete(p, SyntaxKind::LimitClause);
     }
 
@@ -167,16 +165,15 @@ fn at_columns_end(p: &Parser) -> bool {
     at_kw(p, "from") || at_kw(p, "by") || at_statement_end(p)
 }
 
-/// At the end of the statement: the text's end, a `;`, or a column-0 line,
-/// which starts a new statement even in a query (`select a` then `from t`
-/// is `'from`).
+/// At the end of the statement: a `;`, or the text's end, which a column-0
+/// line is too, even in a query (`select a` then `from t` is `'from`).
 fn at_statement_end(p: &Parser) -> bool {
-    p.at_end() || p.at(SyntaxKind::Semi) || p.has_preceding_newline()
+    p.at_end() || p.at(SyntaxKind::Semi)
 }
 
-/// Is the current token the contextual keyword `kw` of this statement?
+/// Is the current token the contextual keyword `kw`?
 fn at_kw(p: &Parser, kw: &str) -> bool {
-    p.at(SyntaxKind::Ident) && p.current_text() == Some(kw) && !p.has_preceding_newline()
+    p.at(SyntaxKind::Ident) && p.current_text() == Some(kw)
 }
 
 fn at_order(p: &Parser) -> bool {

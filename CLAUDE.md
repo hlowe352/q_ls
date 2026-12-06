@@ -39,6 +39,7 @@ Check behaviour against a real q 4.1 (`q script.q -q`) before changing it: intui
 
 - Rowan attaches whitespace and comments to the *next* token, so `node.first_token()` may be trivia: use `q_parser::first_token`.
 - Change `qsql_stop` / `qsql_comma_stop` only through `with_qsql_flags`, which restores them; bracketed sub-parsers clear both.
+- A column-0 line is a fence: past it the parser sees the end of the text, and only `grammar::root` moves on (`Parser::next_statement`). Grammar rules never test for newlines; open brackets with `Parser::enclose`, which reports one a fence cuts off.
 
 # Tests
 

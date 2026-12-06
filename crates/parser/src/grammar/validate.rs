@@ -36,63 +36,61 @@ pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
     }
 }
 
-/// A column-0 line that isn't blank or a `/` line comment starts a new
-/// statement, even inside an open bracket or string, so that never closes:
-/// q signals at the innermost bracket (`(1;` then `x)` is `'(`, `f:{a`
-/// then `}` is `'{`, `f["a` then `b"]` is `'[`), or at a string's quote
-/// outside any (`s:"a` then `b"`). A block comment between is no line of
-/// its own (`f:{a`, `/`, `\`, ` b}` runs). Where the parser closed the
-/// bracket anyway, this reports it, once; where it didn't, it reported the
-/// missing closer.
+/// A column-0 line in a string starts a new statement, so the string never
+/// closes: q signals at the innermost bracket around it (`f["a` then `b"]`
+/// is `'[`), or at its quote outside any (`s:"a` then `b"`). The parser
+/// reports a bracket a column-0 line cuts off between tokens
+/// ([`Parser::enclose`](crate::parser::Parser::enclose)); a string is one
+/// token, so this checks the tree. Each bracket is reported once, and only
+/// if the parser closed it.
 fn unclosed_by_column0(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
     let message = |what: &str| {
         format!("a column-0 line starts a new statement, so this `{what}` never closes")
     };
     let mut reported = Vec::new();
-    for t in root
+    let strings = root
         .descendants_with_tokens()
         .filter_map(SyntaxElement::into_token)
-    {
-        let starts_line =
-            !t.kind().is_trivia() && t.prev_token().is_some_and(|p| p.kind() == K::Newline);
-        let string_line = t.kind() == K::String
-            && t.text()
-                .split('\n')
-                .skip(1)
-                .any(|l| !l.is_empty() && !l.starts_with([' ', '\t', '\r']));
-        if !starts_line && !string_line {
-            continue;
-        }
-        let Some((node, opener)) = innermost_bracket(&t) else {
-            if string_line {
-                errors.push(ParseError::at(&t, message("\"")));
+        .filter(|t| {
+            t.kind() == K::String
+                && t.text()
+                    .split('\n')
+                    .skip(1)
+                    .any(|l| !l.is_empty() && !l.starts_with([' ', '\t', '\r']))
+        });
+    for t in strings {
+        match innermost_bracket(&t) {
+            None => errors.push(ParseError::at(&t, message("\""))),
+            Some((node, opener)) if closed(&node, &opener) && !reported.contains(&node) => {
+                errors.push(ParseError::at(&opener, message(opener.text())));
+                reported.push(node);
             }
-            continue;
-        };
-        let close = match opener.kind() {
-            K::LParen => K::RParen,
-            K::LBracket => K::RBracket,
-            _ => K::RBrace,
-        };
-        let closed = node
-            .last_child_or_token()
-            .is_some_and(|c| c.kind() == close);
-        if closed && !reported.contains(&node) {
-            errors.push(ParseError::at(&opener, message(opener.text())));
-            reported.push(node);
+            Some(_) => {}
         }
     }
 }
 
+/// Does the bracket `node` opened by `opener` end in its closer? If not,
+/// the parser reported it.
+fn closed(node: &SyntaxNode, opener: &SyntaxToken) -> bool {
+    let close = match opener.kind() {
+        K::LParen => K::RParen,
+        K::LBracket => K::RBracket,
+        _ => K::RBrace,
+    };
+    node.last_child_or_token()
+        .is_some_and(|c| c.kind() == close)
+}
+
 /// The innermost bracket around `t`, with its opener: the nearest node whose
-/// own first child is an opener other than `t`.
+/// own first child is an opener.
 fn innermost_bracket(t: &SyntaxToken) -> Option<(SyntaxNode, SyntaxToken)> {
     t.parent_ancestors().find_map(|n| {
         let opener = n
             .children_with_tokens()
             .find(|e| !e.kind().is_trivia())?
             .into_token()
-            .filter(|o| o != t && matches!(o.kind(), K::LParen | K::LBracket | K::LBrace))?;
+            .filter(|o| matches!(o.kind(), K::LParen | K::LBracket | K::LBrace))?;
         Some((n, opener))
     })
 }
