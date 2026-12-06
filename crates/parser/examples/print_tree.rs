@@ -46,25 +46,28 @@ fn print(source: &str) {
     for err in &parse.errors {
         let before = &source[..err.offset];
         let line = before.matches('\n').count() + 1;
-        let column = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+        let column = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
         let span = &source[err.offset..err.offset + err.len];
         eprintln!("  ERROR {line}:{column} {span:?}: {}", err.message);
     }
     print_node(&parse.syntax(), 0);
 }
 
+/// The text `read` gave, or exit with why `what` couldn't be read.
+fn or_exit(read: std::io::Result<String>, what: &str) -> String {
+    read.unwrap_or_else(|e| {
+        eprintln!("error reading {what}: {e}");
+        std::process::exit(1);
+    })
+}
+
 fn main() {
     let paths: Vec<String> = std::env::args().skip(1).collect();
     if paths.is_empty() {
-        let mut source = String::new();
-        std::io::Read::read_to_string(&mut std::io::stdin(), &mut source).unwrap();
-        print(&source);
+        print(&or_exit(std::io::read_to_string(std::io::stdin()), "stdin"));
     }
     for path in &paths {
-        let source = std::fs::read_to_string(path).unwrap_or_else(|e| {
-            eprintln!("error reading {path:?}: {e}");
-            std::process::exit(1);
-        });
+        let source = or_exit(std::fs::read_to_string(path), &format!("{path:?}"));
         println!("=== {path} ===");
         print(&source);
     }

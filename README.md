@@ -31,8 +31,8 @@ Optional tools:
 - `cargo-llvm-cov`: coverage
 
 `cargo run -p q-parser --example print_tree -- file.q` prints a file's syntax
-tree and its errors. `CLAUDE.md` describes the conventions, what each test suite covers, and
-where a change's tests go.
+tree and its errors. `CLAUDE.md` describes the conventions, what each test
+suite covers, and where a change's tests go.
 
 ## Usage
 
