@@ -2,7 +2,7 @@ use logos::Logos;
 use smol_str::SmolStr;
 
 use crate::grammar::expressions::{is_bit_literal, is_literal, is_scalar_literal};
-use crate::syntax_kind::{SyntaxKind, SyntaxNode};
+use crate::syntax_kind::{SyntaxKind, SyntaxNode, SyntaxToken};
 
 #[derive(Debug, Clone)]
 pub struct ParseError {
@@ -12,6 +12,16 @@ pub struct ParseError {
 }
 
 impl ParseError {
+    /// An error covering `token`.
+    pub(crate) fn at(token: &SyntaxToken, message: impl Into<String>) -> Self {
+        let range = token.text_range();
+        Self {
+            message: message.into(),
+            offset: range.start().into(),
+            len: range.len().into(),
+        }
+    }
+
     /// An error covering `node`, from its first non-trivia token to its end.
     pub(crate) fn covering(node: &SyntaxNode, message: impl Into<String>) -> Self {
         let range = node.text_range();

@@ -9,12 +9,13 @@ use crate::ast::{
 };
 use crate::first_token;
 use crate::parser::ParseError;
-use crate::syntax_kind::{SyntaxElement, SyntaxKind as K, SyntaxNode};
+use crate::syntax_kind::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken};
 
 /// Every check, over every node: qSQL columns and groups, dictionary and
 /// table entry names, assignments to reserved names, and lambda parameter
-/// slots.
+/// slots; and over the tokens, column-0 lines in a bracket or string.
 pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
+    unclosed_by_column0(root, errors);
     for node in root.descendants() {
         match node.kind() {
             // q rejects a bad column name before it compares names.
@@ -33,6 +34,67 @@ pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
             _ => {}
         }
     }
+}
+
+/// A column-0 line that isn't blank or a `/` line comment starts a new
+/// statement, even inside an open bracket or string, so that never closes:
+/// q signals at the innermost bracket (`(1;` then `x)` is `'(`, `f:{a`
+/// then `}` is `'{`, `f["a` then `b"]` is `'[`), or at a string's quote
+/// outside any (`s:"a` then `b"`). A block comment between is no line of
+/// its own (`f:{a`, `/`, `\`, ` b}` runs). Where the parser closed the
+/// bracket anyway, this reports it, once; where it didn't, it reported the
+/// missing closer.
+fn unclosed_by_column0(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
+    let message = |what: &str| {
+        format!("a column-0 line starts a new statement, so this `{what}` never closes")
+    };
+    let mut reported = Vec::new();
+    for t in root
+        .descendants_with_tokens()
+        .filter_map(SyntaxElement::into_token)
+    {
+        let starts_line =
+            !t.kind().is_trivia() && t.prev_token().is_some_and(|p| p.kind() == K::Newline);
+        let string_line = t.kind() == K::String
+            && t.text()
+                .split('\n')
+                .skip(1)
+                .any(|l| !l.is_empty() && !l.starts_with([' ', '\t', '\r']));
+        if !starts_line && !string_line {
+            continue;
+        }
+        let Some((node, opener)) = innermost_bracket(&t) else {
+            if string_line {
+                errors.push(ParseError::at(&t, message("\"")));
+            }
+            continue;
+        };
+        let close = match opener.kind() {
+            K::LParen => K::RParen,
+            K::LBracket => K::RBracket,
+            _ => K::RBrace,
+        };
+        let closed = node
+            .last_child_or_token()
+            .is_some_and(|c| c.kind() == close);
+        if closed && !reported.contains(&node) {
+            errors.push(ParseError::at(&opener, message(opener.text())));
+            reported.push(node);
+        }
+    }
+}
+
+/// The innermost bracket around `t`, with its opener: the nearest node whose
+/// own first child is an opener other than `t`.
+fn innermost_bracket(t: &SyntaxToken) -> Option<(SyntaxNode, SyntaxToken)> {
+    t.parent_ancestors().find_map(|n| {
+        let opener = n
+            .children_with_tokens()
+            .find(|e| !e.kind().is_trivia())?
+            .into_token()
+            .filter(|o| o != t && matches!(o.kind(), K::LParen | K::LBracket | K::LBrace))?;
+        Some((n, opener))
+    })
 }
 
 /// Each entry of a dictionary or table literal, its keys and columns, must
