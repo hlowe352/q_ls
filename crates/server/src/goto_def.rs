@@ -91,6 +91,7 @@ pub mod tests {
         "»a:100;\nselect from t where {«a<x} b",
         "»a:100;\nupdate c:{«a+x} b from t",
         "a:100;\nselect c:{select «a from x} each b from t", // a query inside has its columns
+        "»b:01b;\nselect from t\nwhere «b",                  // a column-0 `where` is a new statement
         "`a`b set 1 2;\n«a",                               // a vector names no table
         "`a`b upsert ([]c:1);\n«a",                        // ...for any verb
         "@[`»f;0;:;1];\n«f",                               // functional amend defines
