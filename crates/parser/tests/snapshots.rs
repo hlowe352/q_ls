@@ -526,6 +526,8 @@ const PREFIX_VERBS: &[(&str, &str)] = &[
     ("raze select from each t", "each"), ("select +/price from trade", "+/"),
     ("1: \"hello\"", "1:"), ("{[a] +1}", "+"), ("+/ x", "+/"), ("+//x", "+//"),
     ("+/ -1 2 3", "+/"), ("{x}/ 1 2", "{x}/"),
+    // `#!` is a shebang only first in the script; elsewhere `#` then `!`.
+    ("3#!4", "!"), ("x#!y", "!"), ("a:1\n#!", "#"),
 ];
 
 /// A boolean or byte takes no sign, after a noun too, where the `-` would

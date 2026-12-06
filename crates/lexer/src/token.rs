@@ -294,9 +294,8 @@ pub enum Token {
     /// column-0 `\` line to the end of the script. Recognised by the parser.
     CommentBlock,
 
-    /// Shebang: `#!/usr/bin/env q`
-    // Greedy by design: it runs to the end of the line.
-    #[regex(r"#![^\r\n]*", allow_greedy = true)]
+    /// Shebang: a `#!` line first in the script (`#!/usr/bin/env q`);
+    /// elsewhere `#!` is `#` then `!`. Recognised by the parser.
     Shebang,
 
     /// Exit: a column-0 `\\` line, alone or before a blank. Recognised by the
@@ -555,7 +554,7 @@ mod tests {
     ("0Wu", "Minute"),
     ("0Wv", "Second"),
     ("0Wp", "Timestamp"),
-    ("#!/usr/bin/env q", "Shebang"),
+    ("#!x", "Hash Bang Ident"),
     ("# !x", "Hash Bang Ident"),
     ("2024.01m", "Month"),
     ("0D00:00:00.000000000", "Timespan"),

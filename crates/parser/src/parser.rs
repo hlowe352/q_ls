@@ -167,6 +167,8 @@ fn clock_kind(word: &str) -> SyntaxKind {
 /// Lex `source`, re-inserting the whitespace logos skips. Comments, DSL
 /// lines and system commands depend on line context the lexer can't see, so
 /// they are recognised here, before the text they cover is lexed:
+/// - a `#!` line first in the script is a shebang; elsewhere `#!` is `#`
+///   then `!`;
 /// - a column-0 `/` line opens a block comment closed by a column-0 `\` line;
 /// - outside one, a column-0 `\` line ends the script;
 /// - a `/` at line start or after whitespace comments to end of line;
@@ -192,7 +194,9 @@ fn lex(source: &str) -> Vec<LexedToken> {
         let line = || &rest[..rest.find(['\r', '\n']).unwrap_or(rest.len())];
         let line_start = pos == 0 || source[..pos].ends_with('\n');
         let col0 = line_start && start == pos;
-        let special = if col0 && line().trim_end() == "/" {
+        let special = if start == 0 && rest.starts_with("#!") {
+            Some((SyntaxKind::Shebang, line().len()))
+        } else if col0 && line().trim_end() == "/" {
             Some((SyntaxKind::CommentBlock, block_comment_len(rest)))
         } else if col0 && line().trim_end() == "\\" {
             Some((SyntaxKind::CommentBlock, rest.len()))
