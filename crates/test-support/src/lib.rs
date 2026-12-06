@@ -3,9 +3,11 @@
 //! tests and benchmarks run over.
 
 use std::fmt::Write as _;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 /// `s` as a q string literal: `a"b` gives `"a\"b"`, and a control char
 /// other than `\n` `\r` `\t` an octal escape (`\001`), as q rejects most raw.
@@ -38,28 +40,71 @@ pub fn q_bin() -> Option<PathBuf> {
 /// Run `script` as a q script and return its stdout.
 ///
 /// # Errors
-/// If q stops before the end of the script (a q error), with its output.
+/// If q stops before the end of the script (a q error), with its output,
+/// or runs for a minute.
 ///
 /// # Panics
 /// If the temporary script can't be written or q can't be started.
 pub fn run_q(q: &Path, script: &str) -> Result<String, String> {
     const DONE: &str = "q-test-support: done";
-    static RUN: AtomicUsize = AtomicUsize::new(0);
-    let run = RUN.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!("q_test_{}_{run}.q", std::process::id()));
-    std::fs::write(&path, format!("{script}\n-1 \"{DONE}\";\nexit 0\n")).unwrap();
-    let out = Command::new(q)
-        .arg(&path)
-        .arg("-q")
-        .stdin(Stdio::null())
-        .output()
-        .expect("run q");
-    std::fs::remove_file(&path).unwrap();
+    let script = format!("{script}\n-1 \"{DONE}\";\nexit 0\n");
+    let out = run_script(q, &script, Duration::from_secs(60)).ok_or("q ran for a minute")?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     match stdout.strip_suffix(&format!("{DONE}\n")) {
         Some(body) => Ok(body.to_string()),
         None => Err(format!("{stdout}{}", String::from_utf8_lossy(&out.stderr))),
     }
+}
+
+/// Run `script` as a q script with stdin closed, so q exits at its end, or
+/// with status 1 where it signals. `None` if q runs past `limit`, when it
+/// is killed.
+///
+/// # Panics
+/// If the temporary script can't be written or q can't be started.
+#[must_use]
+pub fn run_script(q: &Path, script: &str, limit: Duration) -> Option<Output> {
+    static RUN: AtomicUsize = AtomicUsize::new(0);
+    let run = RUN.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("q_test_{}_{run}.q", std::process::id()));
+    std::fs::write(&path, script).unwrap();
+    let mut child = Command::new(q)
+        .arg(&path)
+        .arg("-q")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run q");
+    // Drain each pipe as q writes, so a full one can't stall it.
+    let drain = |mut pipe: Box<dyn Read + Send>| {
+        std::thread::spawn(move || {
+            let mut out = Vec::new();
+            pipe.read_to_end(&mut out).unwrap();
+            out
+        })
+    };
+    let stdout = drain(Box::new(child.stdout.take().unwrap()));
+    let stderr = drain(Box::new(child.stderr.take().unwrap()));
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break Some(status);
+        }
+        if start.elapsed() > limit {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    std::fs::remove_file(&path).unwrap();
+    let (stdout, stderr) = (stdout.join().unwrap(), stderr.join().unwrap());
+    Some(Output {
+        status: status?,
+        stdout,
+        stderr,
+    })
 }
 
 /// The `.q` files of a fixture directory in `crates/parser/tests/data`
@@ -108,6 +153,20 @@ mod tests {
         ("\u{0}\u{1}\u{c}\u{1f}", r#""\000\001\014\037""#),
         ("é", r#""é""#),
     ];
+
+    /// A script q runs, one it signals in, and one it runs past the limit.
+    #[test]
+    fn run_script() {
+        let Some(q) = super::q_bin() else {
+            eprintln!("skipped: no q binary");
+            return;
+        };
+        let limit = std::time::Duration::from_secs(2);
+        let run = |script| super::run_script(&q, script, limit).map(|out| out.status.success());
+        assert_eq!(run("a:1\n-1 string a;"), Some(true));
+        assert_eq!(run("a:1\nb:1 2+1 2 3"), Some(false));
+        assert_eq!(run("while[1b;]"), None);
+    }
 
     #[test]
     fn qstr_quotes() {

@@ -1,3 +1,5 @@
+mod support;
+
 use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode};
 
 fn print_node(node: &SyntaxNode, indent: usize) {
@@ -38,37 +40,15 @@ fn print_node(node: &SyntaxNode, indent: usize) {
     }
 }
 
-/// Print each error with where it starts (`line:column`, from 1) and the
-/// text it covers, as a Rust string to paste into an error table, then
-/// the tree.
-fn print(source: &str) {
-    let parse = q_parser::parse(source);
-    for err in &parse.errors {
-        let before = &source[..err.offset];
-        let line = before.matches('\n').count() + 1;
-        let column = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
-        let span = &source[err.offset..err.offset + err.len];
-        eprintln!("  ERROR {line}:{column} {span:?}: {}", err.message);
-    }
-    print_node(&parse.syntax(), 0);
-}
-
-/// The text `read` gave, or exit with why `what` couldn't be read.
-fn or_exit(read: std::io::Result<String>, what: &str) -> String {
-    read.unwrap_or_else(|e| {
-        eprintln!("error reading {what}: {e}");
-        std::process::exit(1);
-    })
-}
-
 fn main() {
-    let paths: Vec<String> = std::env::args().skip(1).collect();
-    if paths.is_empty() {
-        print(&or_exit(std::io::read_to_string(std::io::stdin()), "stdin"));
-    }
-    for path in &paths {
-        let source = or_exit(std::fs::read_to_string(path), &format!("{path:?}"));
-        println!("=== {path} ===");
-        print(&source);
+    for (path, source) in support::sources() {
+        if let Some(path) = path {
+            println!("=== {path} ===");
+        }
+        let parse = q_parser::parse(&source);
+        for error in support::errors(&source, &parse) {
+            eprintln!("  {error}");
+        }
+        print_node(&parse.syntax(), 0);
     }
 }
