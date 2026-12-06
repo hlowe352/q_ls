@@ -307,6 +307,16 @@ pub struct Parser {
     /// The closers the open brackets, parentheses and braces expect,
     /// innermost last ([`Parser::enclose`]).
     closing: Vec<SyntaxKind>,
+    /// By rank: the next token after it that starts a column-0 line, which
+    /// starts a new statement ([`Parser::fence`]).
+    next_line: Vec<usize>,
+    /// Rank of the current statement's first token ([`Parser::next_statement`]).
+    stmt_start: usize,
+    /// The fence that last cut off open brackets, and their closers,
+    /// innermost first: on the fence's line they close nothing, so they
+    /// are skipped without another error ([`Parser::eat_cut_closer`]).
+    cut_fence: Option<usize>,
+    cut: Vec<SyntaxKind>,
 }
 
 impl Parser {
@@ -315,9 +325,22 @@ impl Parser {
     pub fn new(source: &str) -> Self {
         let tokens = lex(source);
 
-        let nt = (0..tokens.len())
+        let nt: Vec<usize> = (0..tokens.len())
             .filter(|&i| !tokens[i].kind.is_trivia())
             .collect();
+        // By rank, the next token that starts a column-0 line. q's
+        // continuation rule: a line starting with a blank continues the
+        // statement; one starting in column 0 starts a new one. A comment
+        // line, or a block comment, between is no line of its own.
+        let mut next_line = vec![nt.len(); nt.len() + 1];
+        for r in (1..nt.len()).rev() {
+            let run_start = nt[r - 1] + 1;
+            let line_start = tokens[run_start..nt[r]]
+                .iter()
+                .rposition(|t| t.kind == SyntaxKind::Newline)
+                .is_some_and(|n| tokens[run_start + n + 1].kind != SyntaxKind::Whitespace);
+            next_line[r - 1] = if line_start { r } else { next_line[r] };
+        }
         Self {
             tokens,
             pos: 0,
@@ -328,6 +351,10 @@ impl Parser {
             qsql_stop: QsqlStop::No,
             qsql_comma_stop: false,
             closing: Vec::new(),
+            next_line,
+            stmt_start: 0,
+            cut_fence: None,
+            cut: Vec::new(),
         }
     }
 
@@ -338,9 +365,37 @@ impl Parser {
         Marker::new(pos)
     }
 
-    /// Index into `tokens` of the `n`-th non-trivia token from here.
+    /// Index into `tokens` of the `n`-th non-trivia token from here, short
+    /// of the [fence](Self::fence).
     fn non_trivia_idx(&self, n: usize) -> Option<usize> {
-        self.nt.get(self.nt_cursor + n).copied()
+        let rank = self.nt_cursor + n;
+        if rank >= self.fence() {
+            return None;
+        }
+        self.nt.get(rank).copied()
+    }
+
+    /// Rank of the first token the current statement can't reach: the next
+    /// column-0 line, which starts a new statement even inside an open
+    /// bracket or query (`f:{a` then `}` is `'{`). Past it the parser sees
+    /// the end of the text, and only [`Self::next_statement`] moves on.
+    fn fence(&self) -> usize {
+        self.next_line[self.stmt_start]
+    }
+
+    /// Is the cursor at the [fence](Self::fence), with text past it?
+    fn fenced(&self) -> bool {
+        self.nt_cursor < self.nt.len() && self.nt_cursor >= self.fence()
+    }
+
+    /// Start the next top-level statement at the cursor, past the fence.
+    pub fn next_statement(&mut self) {
+        self.stmt_start = self.nt_cursor;
+        if self.next_line[self.nt_cursor.saturating_sub(1)] == self.nt_cursor
+            && self.cut_fence != Some(self.nt_cursor)
+        {
+            self.cut.clear();
+        }
     }
 
     /// Is there a newline between the current non-trivia token and the next?
@@ -399,26 +454,6 @@ impl Parser {
         self.current().is_none()
     }
 
-    /// Does a statement-ending newline precede the next non-trivia token?
-    ///
-    /// q's continuation rule: a line starting with whitespace continues the
-    /// previous statement; a non-blank line in column 0 starts a new one.
-    #[must_use]
-    pub fn has_preceding_newline(&self) -> bool {
-        let last_newline = self.tokens[self.pos..]
-            .iter()
-            .take_while(|t| t.kind.is_trivia())
-            .enumerate()
-            .filter(|(_, t)| t.kind == SyntaxKind::Newline)
-            .last()
-            .map(|(n, _)| n);
-        last_newline.is_some_and(|n| {
-            self.tokens
-                .get(self.pos + n + 1)
-                .is_none_or(|t| t.kind != SyntaxKind::Whitespace)
-        })
-    }
-
     /// Emit leading trivia tokens, advancing past them.
     pub fn eat_trivia(&mut self) {
         while self.pos < self.tokens.len() && self.tokens[self.pos].kind.is_trivia() {
@@ -426,8 +461,10 @@ impl Parser {
         }
     }
 
-    /// Emit leading trivia then consume one non-trivia token.
+    /// Emit leading trivia then consume one non-trivia token. Never at the
+    /// [fence](Self::fence): callers bump a token they have seen.
     pub fn bump(&mut self) {
+        debug_assert!(!self.fenced(), "bump at the fence");
         self.eat_trivia();
         if self.pos < self.tokens.len() {
             self.push_token(None);
@@ -454,13 +491,66 @@ impl Parser {
         at
     }
 
-    /// Parse a construct that `closer` ends, with `closer` expected: a
+    /// Parse a bracketed construct: consume the opener at the cursor (`(`,
+    /// `[` or `{`), run `f` for what it holds, then consume its closer. A
     /// closer closes the innermost open construct that expects it.
-    pub fn enclose<T>(&mut self, closer: SyntaxKind, f: impl FnOnce(&mut Self) -> T) -> T {
+    ///
+    /// Without its closer, the error consumes the token there, unless it is
+    /// one an open construct expects ([`Self::at_closing`]). At a fence
+    /// the bracket never closes: q signals at the innermost opener the
+    /// fence cuts off, once, and that line's matching closers are skipped
+    /// ([`Self::eat_cut_closer`]).
+    pub fn enclose<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let opener = self.nt_cursor;
+        let closer = match self.current() {
+            Some(SyntaxKind::LParen) => SyntaxKind::RParen,
+            Some(SyntaxKind::LBracket) => SyntaxKind::RBracket,
+            _ => SyntaxKind::RBrace,
+        };
+        self.bump();
         self.closing.push(closer);
         let out = f(self);
+        if !self.eat(closer) {
+            self.unclosed(closer, opener);
+        }
         self.closing.pop();
         out
+    }
+
+    fn unclosed(&mut self, closer: SyntaxKind, opener: usize) {
+        if self.fenced() {
+            let fence = self.nt_cursor;
+            if self.cut_fence != Some(fence) {
+                let text = &self.tokens[self.nt[opener]].text;
+                let message = format!(
+                    "a column-0 line starts a new statement, so this `{text}` never closes"
+                );
+                self.error_tokens(message, opener..opener + 1);
+                self.cut_fence = Some(fence);
+                self.cut.clear();
+            }
+            self.cut.push(closer);
+            return;
+        }
+        let message = format!("expected {closer:?}");
+        if self.at_closing() {
+            self.error_since(message, self.token_index());
+        } else {
+            self.error(message);
+        }
+    }
+
+    /// Skip a closer of a bracket the fence cut off, as an error token with
+    /// no error of its own: q never reads it (`f:{[x]`, ` x`, `}`).
+    pub fn eat_cut_closer(&mut self) -> bool {
+        let at = self.cut.first().is_some_and(|&k| self.at(k));
+        if at {
+            self.cut.remove(0);
+            self.eat_trivia();
+            self.push_token(Some(SyntaxKind::Error));
+            self.nt_cursor += 1;
+        }
+        at
     }
 
     /// Is the current token a closer an open construct expects? A construct
@@ -470,24 +560,10 @@ impl Parser {
         self.current().is_some_and(|k| self.closing.contains(&k))
     }
 
-    /// Consume `kind` or emit a parse error. The error consumes the token,
-    /// unless it is one an open construct expects ([`Self::at_closing`]) or
-    /// starts a new statement on a line of its own: `x:(1` then `g:1`.
-    pub fn expect(&mut self, kind: SyntaxKind) {
-        if self.eat(kind) {
-            return;
-        }
-        let message = format!("expected {kind:?}");
-        if self.at_closing() || self.has_preceding_newline() {
-            self.error_since(message, self.token_index());
-        } else {
-            self.error(message);
-        }
-    }
-
     /// Record an error spanning the current token and emit that token as
     /// [`SyntaxKind::Error`] so the tree stays lossless.
     pub fn error(&mut self, message: String) {
+        debug_assert!(!self.fenced(), "an error token at the fence");
         let start = self.nt_cursor;
         self.eat_trivia();
         if self.pos < self.tokens.len() {

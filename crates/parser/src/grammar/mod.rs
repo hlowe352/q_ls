@@ -12,7 +12,11 @@ use crate::syntax_kind::SyntaxKind;
 
 /// Parse the top-level file: a sequence of statements.
 pub fn root(p: &mut Parser) {
-    while !p.at_end() {
+    loop {
+        p.next_statement();
+        if p.at_end() {
+            break;
+        }
         statement(p);
         p.eat_trivia();
     }
