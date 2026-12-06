@@ -4,5 +4,18 @@
     "frontend-design@claude-plugins-official": false,
     "typescript-lsp@claude-plugins-official": false,
     "clangd-lsp@claude-plugins-official": false
+  },
+  "permissions": {
+    "allow": [
+      "Bash(cargo build *)",
+      "Bash(cargo test *)",
+      "Bash(cargo nextest *)",
+      "Bash(cargo clippy *)",
+      "Bash(cargo fmt *)",
+      "Bash(cargo bench *)",
+      "Bash(cargo qtree *)",
+      "Bash(cargo qcheck *)",
+      "WebFetch(domain:code.kx.com)"
+    ]
   }
 }
