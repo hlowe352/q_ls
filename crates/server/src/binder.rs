@@ -645,35 +645,59 @@ fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
 
 /// Is the symbol `lit` applied, which reads the global it names? It is
 /// the function of an application (`` `f[x] ``, `` `f x ``, `` `f@x ``,
-/// `` `f . x ``, `` @[`f;x] ``, `` .[`f;x] ``) or what `value` or `get`
-/// evaluates (`` value `f ``, `` value(`f;x) ``).
+/// `` `f . x ``, `` @[`f;x] ``, `` .[`f;x] ``), or what `value`, `get`,
+/// `eval` or `reval` evaluates: the symbol (`` value `f ``) or the first
+/// item of a list (`` value(`f;x) ``).
 fn applied(lit: &SyntaxNode) -> bool {
-    let is_lit = |n: Option<SyntaxNode>| n.map(|n| unparen(&n)).as_ref() == Some(lit);
-    let spelled = |n: Option<SyntaxNode>, words: &[&str]| {
-        n.and_then(|n| first_token(&n))
-            .is_some_and(|t| words.contains(&t.text()))
-    };
-    let evaluated = |n: &SyntaxNode| {
-        ast::outer(n)
-            .and_then(Apply::cast)
-            .is_some_and(|a| a.arg().as_ref() == Some(n) && spelled(a.callee(), &["value", "get"]))
-    };
+    let evaluated = |n: &SyntaxNode| word(sole_function(n), &["value", "get", "eval", "reval"]);
+    let first = |list: &SyntaxNode| ast::slots(list)[0].as_ref().map(unparen).as_ref() == Some(lit);
     ast::outer(lit).is_some_and(|around| match around.kind() {
-        SyntaxKind::IndexExpr => is_lit(Call::cast(around).and_then(|c| c.callee())),
+        SyntaxKind::IndexExpr => Call::cast(around).and_then(|c| c.callee()).as_ref() == Some(lit),
         SyntaxKind::ApplyExpr => {
-            is_lit(Apply::cast(around).and_then(|a| a.callee())) || evaluated(lit)
+            Apply::cast(around).and_then(|a| a.callee()).as_ref() == Some(lit) || evaluated(lit)
         }
-        SyntaxKind::BinExpr => Binary::cast(around).is_some_and(|b| {
-            is_lit(b.left())
-                && b.verb()
-                    .is_some_and(|v| matches!(v.to_string().as_str(), "@" | "."))
-        }),
-        SyntaxKind::ArgList => Call::of_arg(lit).is_some_and(|(call, i)| {
-            i == 0 && call.args().len() == 2 && spelled(call.callee(), &["@", "."])
-        }),
-        SyntaxKind::ListExpr => is_lit(ast::slots(&around)[0].clone()) && evaluated(&around),
+        SyntaxKind::BinExpr => {
+            Binary::cast(around).is_some_and(|b| {
+                b.left().map(|l| unparen(&l)).as_ref() == Some(lit)
+                    && b.verb()
+                        .is_some_and(|v| matches!(v.to_string().as_str(), "@" | "."))
+            }) || evaluated(lit)
+        }
+        SyntaxKind::ArgList => {
+            Call::of_arg(lit).is_some_and(|(call, i)| {
+                i == 0 && call.args().len() == 2 && word(call.callee(), &["@", "."])
+            }) || evaluated(lit)
+        }
+        SyntaxKind::ListExpr => first(&around) && evaluated(&around),
         _ => false,
     })
+}
+
+/// The function applied to `node` alone: `f` of `f x`, `f[x]` or `f@x`.
+fn sole_function(node: &SyntaxNode) -> Option<SyntaxNode> {
+    let around = ast::outer(node)?;
+    match around.kind() {
+        SyntaxKind::ApplyExpr => Apply::cast(around)
+            .filter(|a| a.arg().as_ref() == Some(node))?
+            .callee(),
+        SyntaxKind::ArgList => Call::of_arg(node)
+            .filter(|(c, _)| c.args().len() == 1)?
+            .0
+            .callee(),
+        SyntaxKind::BinExpr => Binary::cast(around)
+            .filter(|b| {
+                b.verb().is_some_and(|v| v.to_string() == "@")
+                    && b.right().map(|r| unparen(&r)).as_ref() == Some(node)
+            })?
+            .left(),
+        _ => None,
+    }
+}
+
+/// Is `node` one of `words` alone: a name or a verb, not `value[d]`?
+fn word(node: Option<SyntaxNode>, words: &[&str]) -> bool {
+    node.filter(|n| matches!(n.kind(), SyntaxKind::IdentExpr | SyntaxKind::VerbExpr))
+        .is_some_and(|n| words.contains(&n.text().to_string().trim()))
 }
 
 /// A global that a functional [`Amend`] changes, named by the symbol

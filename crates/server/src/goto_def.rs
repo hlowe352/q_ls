@@ -68,6 +68,10 @@ pub mod tests {
         "fn:99;\nf:{[»fn] «fn+1}",                          // param beats global
         "fn:99;\nf:{»x:42; «x+fn}",                         // local beats global
         "»fn:99;\nbar:«fn",                                 // top level
+        "\\d .n\n»f:{x}\n\\d .\n`«.n.f[2]",                      // an applied qualified symbol
+        "»f:{x}\n\\d .n\ng:{`«..f 2}",                          // ...`..` is the root
+        "».n.f:{x}; @[`«.n.f;2]",
+        "».n.f:{x}; value(`«.n.f;2)",
         "f:{[fn] g:{[»fn] «fn+1}; fn}",                     // inner param shadows outer
         "»a:100;\nf:{[a] g:{«a+1}; g[]}",                   // no closures: global, not outer param
         "f:{[a] g:{«a+1}; g[]}",                            // ...and outer param not visible

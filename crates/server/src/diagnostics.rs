@@ -210,6 +210,7 @@ mod tests {
     #[rustfmt::skip]
     const UNRESOLVED: &[(&str, &[&str])] = &[
         ("f:{[x] x+y}", &["y"]),
+        ("`.nope.f[]; `.nope.f; `nope[]", &[".nope.f"]),        // only an applied qualified symbol
         ("f:{[x] count x}", &[]),                           // builtin
         ("f:{[t;q] aj0[`time;t;q]}", &[]),                  // reserved builtin
         ("f:{[x] x+1}", &[]),                               // param

@@ -74,9 +74,11 @@ mod tests {
         "\\d .cache\n«»cache:1\n\\d .\nr:select id from ».cache.cache where 1b",
         // A qualified symbol q applies reads the global it names
         "«».n.f:{x}; `».n.f[2]; `».n.f 2; (`».n.f)@2; `».n.f . 2; @[`».n.f;2]; .[`».n.f;2]",
-        "«».n.f:{x}; value `».n.f; get(`».n.f); value(`».n.f;2)",
+        "«».n.f:{x}; value `».n.f; get(`».n.f); value(`».n.f;2); value[`».n.f]; value@(`».n.f;2)",
+        "«».n.f:{x}; eval(`».n.f;2); reval[(`».n.f;2)]; value[(`».n.f)]",
         // ...not one it passes as data, nor an unqualified one
         "«».n.f:{x}; (`.n.f;`); g[`.n.f]; `.n.f`.n.g 2; value(2;`.n.f); `.n.f+2",
+        "«».n.f:{x}; value[`d] `.n.f; value[`d](`.n.f;`x); value' `.n.f; @'[`.n.f;2]",
         "«»f:{x}; `f[2]; value `f",
         // Qualified and bare forms are the same symbol
         "\\d .cache\n»cache:1\nf:{exec size from »cache}\n\\d .\nshow «».cache.cache",
