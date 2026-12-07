@@ -36,41 +36,25 @@ pub fn hover(doc: &Document, pos: Position, workspace: &WorkspaceIndex) -> Optio
         let column = text[spelled.len().into()..].trim_start_matches('.');
         return markdown(format!("column `{column}` of **`{owner}`**"));
     }
-    // The definition goto-definition finds, for its signature and comment.
-    let def = (doc.bindings().definition(&name.symbol, name.range.start()))
-        .map(|off| (doc, off))
-        .or_else(|| match &name.symbol {
-            Symbol::Global(q) => workspace
-                .resolve_global(q)?
-                .first()
-                .and_then(|(uri, off)| Some((workspace.get(uri)?, *off))),
-            Symbol::Local { .. } => None,
-        });
-    let (sig, comment) = def.map_or_default(|(d, off)| {
+    let defs = workspace.definitions(doc, &name.symbol, name.range.start());
+    let (sig, comment) = defs.first().map_or_default(|&(_, d, off)| {
         (
             signature(d, off).unwrap_or_default(),
             leading_comment(d, off),
         )
     });
-    let heading = match &name.symbol {
-        Symbol::Local { .. } => format!("**`{text}{sig}`**"),
-        Symbol::Global(q) if !doc.bindings().defs(&name.symbol).is_empty() => {
-            if q == text {
-                format!("**`{text}{sig}`**")
-            } else {
-                format!("`{text}` → **`{q}{sig}`**")
-            }
-        }
-        Symbol::Global(q) => {
-            workspace.resolve_global(q)?;
-            format!("**`{q}{sig}`** *(workspace)*")
-        }
+    let heading = match (&name.symbol, defs.first()) {
+        (Symbol::Local { .. }, _) => format!("**`{text}{sig}`**"),
+        (Symbol::Global(q), Some((None, ..))) if q == text => format!("**`{text}{sig}`**"),
+        (Symbol::Global(q), Some((None, ..))) => format!("`{text}` → **`{q}{sig}`**"),
+        (Symbol::Global(q), Some(_)) => format!("**`{q}{sig}`** *(workspace)*"),
+        (Symbol::Global(_), None) => return None,
     };
     markdown(heading + &comment)
 }
 
 /// The parameters of the lambda the definition at `offset` assigns, as a
-/// call spells them: its signature (`[a;b]`), else its implicit ones by
+/// call spells them: its signature's (`[a;b]`), else its implicit ones by
 /// rank (`{x+y}` is `[x;y]`).
 fn signature(doc: &Document, offset: u32) -> Option<String> {
     let rank = doc.bindings().def_rank(offset)?;
@@ -78,45 +62,47 @@ fn signature(doc: &Document, offset: u32) -> Option<String> {
         .parse()
         .syntax()
         .covering_element(doc.bindings().function(offset)?);
-    let params = lambda.into_node().and_then(Lambda::cast)?.param_list();
-    Some(params.map_or_else(
-        || format!("[{}]", ["x", "y", "z"][..rank].join(";")),
-        |p| p.to_string(),
-    ))
+    let params: Vec<String> = match lambda.into_node().and_then(Lambda::cast)?.signature() {
+        Some(slots) => (slots.iter().flatten())
+            .map(|p| p.to_string().trim().to_owned())
+            .collect(),
+        None => ["x", "y", "z"][..rank]
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+    };
+    Some(format!("[{}]", params.join(";")))
 }
 
 /// The `/` comment lines directly above the line holding the definition at
 /// `offset`, markers stripped, as a paragraph after a blank line. A blank
-/// line or a block comment ends them.
+/// line, a block comment or a line of code ends them.
 fn leading_comment(doc: &Document, offset: u32) -> String {
-    let mut lines = Vec::new();
-    let mut at = doc.token_at(offset as usize);
-    while let Some(token) = at {
-        // Skipping blanks: the line break before `token`, then a comment
-        // starting its own line.
-        let mut before = std::iter::successors(token.prev_token(), SyntaxToken::prev_token)
-            .filter(|t| t.kind() != SyntaxKind::Whitespace);
-        let comment = before
-            .next()
-            .filter(|t| t.kind() == SyntaxKind::Newline)
-            .and(before.next());
-        at = comment.filter(|c| {
-            c.kind() == SyntaxKind::LineComment
-                && before
-                    .next()
-                    .is_none_or(|t| t.kind() == SyntaxKind::Newline)
-        });
-        lines.extend(
-            at.as_ref()
-                .map(|c| c.text().trim_start_matches('/').trim().to_string()),
-        );
-    }
+    let first = doc.token_at(offset as usize);
+    let mut lines: Vec<String> =
+        std::iter::successors(first.as_ref().and_then(comment_above), comment_above)
+            .map(|c| c.text().trim_start_matches('/').trim().to_string())
+            .collect();
     lines.reverse();
     if lines.is_empty() {
         String::new()
     } else {
         format!("\n\n{}", lines.join("\n"))
     }
+}
+
+/// The line comment alone on the line above the one holding `token`.
+fn comment_above(token: &SyntaxToken) -> Option<SyntaxToken> {
+    let mut before = std::iter::successors(token.prev_token(), SyntaxToken::prev_token);
+    let newline = before.find(|t| t.kind() == SyntaxKind::Newline)?;
+    let mut line = std::iter::successors(newline.prev_token(), SyntaxToken::prev_token)
+        .filter(|t| t.kind() != SyntaxKind::Whitespace);
+    let comment = line
+        .next()
+        .filter(|t| t.kind() == SyntaxKind::LineComment)?;
+    line.next()
+        .is_none_or(|t| t.kind() == SyntaxKind::Newline)
+        .then_some(comment)
 }
 
 fn operator_doc(op: &str) -> Option<String> {
@@ -169,7 +155,14 @@ mod tests {
         ("/ gap\n\nf:1\n«f", Some("**`f`**")),                    // a blank line detaches it
         ("a:1 / trailing\nf:1\n«f", Some("**`f`**")),               // not its own line
         ("/\nblock\n\\\nf:1\n«f", Some("**`f`**")),                // block comment
-        ("/ c\na:1;f:1\n«f", Some("**`f`**")),                      // not first on its line
+        ("/ c\na:1;f:1\n«f", Some("**`f`**\n\nc")),                 // the comment of its line
+        ("/ c\n(f):{x}\n«f", Some("**`f[x]`**\n\nc")),
+        ("/ c\n`f set {x}\n«f", Some("**`f[x]`**\n\nc")),
+        ("/ c\r\nf:1\r\n«f", Some("**`f`**\n\nc")),
+        ("/ c\n  \nf:1\n«f", Some("**`f`**")),                     // a blank line of spaces
+        ("g:{\n  / in\n  h:{x}; «h}", Some("**`h[x]`**\n\nin")),
+        ("f:{[]1}; «f", Some("**`f[]`**")),
+        ("f:{ [a;\n b] a}; «f", Some("**`f[a;b]`**")),                // the signature's names only
         ("\\d .ns\n/ doc\nf:{x}\n\\d .\n«.ns.f", Some("**`.ns.f[x]`**\n\ndoc")),
     ];
 

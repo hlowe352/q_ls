@@ -630,8 +630,7 @@ impl Apply {
 }
 
 impl Lambda {
-    #[must_use]
-    pub fn param_list(&self) -> Option<SyntaxNode> {
+    fn param_list(&self) -> Option<SyntaxNode> {
         self.0.children().find(|c| c.kind() == K::ParamList)
     }
 

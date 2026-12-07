@@ -1,4 +1,3 @@
-use crate::binder::Symbol;
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 use tower_lsp_server::ls_types::{GotoDefinitionResponse, Location, Position, Range, Uri};
@@ -12,23 +11,14 @@ pub fn goto_definition(
     uri: &Uri,
     workspace: &WorkspaceIndex,
 ) -> Option<GotoDefinitionResponse> {
-    let bindings = doc.bindings();
-    let name = bindings.name_at(doc.offset_of(pos))?;
-    let location = |uri: &Uri, d: &Document, off: u32| {
-        let p = d.position_of(off as usize);
-        Location::new(uri.clone(), Range::new(p, p))
-    };
+    let name = doc.bindings().name_at(doc.offset_of(pos))?;
     let (symbol, _) = workspace.target(doc, name);
-    if let Some(def) = bindings.definition(&symbol, name.range.start()) {
-        return Some(GotoDefinitionResponse::Scalar(location(uri, doc, def)));
-    }
-    let Symbol::Global(qualified) = &symbol else {
-        return None;
-    };
-    let locations: Vec<Location> = workspace
-        .resolve_global(qualified)?
-        .iter()
-        .filter_map(|(u, off)| Some(location(u, workspace.get(u)?, *off)))
+    let defs = workspace.definitions(doc, &symbol, name.range.start());
+    let locations: Vec<Location> = (defs.into_iter())
+        .map(|(u, d, off)| {
+            let p = d.position_of(off as usize);
+            Location::new(u.unwrap_or(uri).clone(), Range::new(p, p))
+        })
         .collect();
     (!locations.is_empty()).then_some(GotoDefinitionResponse::Array(locations))
 }
@@ -40,10 +30,8 @@ pub mod tests {
 
     /// Flatten a goto-definition response, asserting it is non-empty.
     pub fn locations(resp: Option<GotoDefinitionResponse>) -> Vec<Location> {
-        let locs = match resp.expect("expected a definition") {
-            GotoDefinitionResponse::Scalar(loc) => vec![loc],
-            GotoDefinitionResponse::Array(locs) => locs,
-            GotoDefinitionResponse::Link(_) => panic!("unexpected Link response"),
+        let Some(GotoDefinitionResponse::Array(locs)) = resp else {
+            panic!("expected definitions, got {resp:?}");
         };
         assert_ne!(locs, []);
         locs

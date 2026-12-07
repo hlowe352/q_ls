@@ -3,7 +3,7 @@
 
 use crate::binder::{Name, Symbol};
 use crate::document::Document;
-use q_parser::TextRange;
+use q_parser::{TextRange, TextSize};
 use smol_str::SmolStr;
 use std::collections::HashMap;
 use tower_lsp_server::ls_types::Uri;
@@ -67,6 +67,29 @@ impl WorkspaceIndex {
     /// workspace ([`Name::target`]).
     pub fn target(&self, doc: &Document, name: &Name) -> (Symbol, TextRange) {
         name.target(|q| self.is_defined(doc, q))
+    }
+
+    /// Where `symbol`, read at `at` in `doc`, is defined: its nearest
+    /// definition in `doc` ([`Bindings::definition`], with no uri), else,
+    /// for a global, each one in the workspace.
+    ///
+    /// [`Bindings::definition`]: crate::binder::Bindings::definition
+    pub fn definitions<'a>(
+        &'a self,
+        doc: &'a Document,
+        symbol: &Symbol,
+        at: TextSize,
+    ) -> Vec<(Option<&'a Uri>, &'a Document, u32)> {
+        if let Some(def) = doc.bindings().definition(symbol, at) {
+            return vec![(None, doc, def)];
+        }
+        let Symbol::Global(q) = symbol else {
+            return Vec::new();
+        };
+        let sites = self.resolve_global(q).into_iter().flatten();
+        sites
+            .filter_map(|(u, off)| Some((Some(u), self.get(u)?, *off)))
+            .collect()
     }
 
     /// Each name reading `symbol`, with the part that spells it
