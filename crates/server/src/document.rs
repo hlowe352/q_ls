@@ -1,4 +1,4 @@
-use q_parser::{Parse, SyntaxToken, TextSize};
+use q_parser::{Parse, SyntaxToken, TextRange, TextSize};
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
 
@@ -72,6 +72,12 @@ impl Document {
 
     pub fn position_of(&self, offset: usize) -> Position {
         self.line_index.position(&self.text, offset)
+    }
+
+    /// The editor range of the byte range `range`.
+    pub fn range_of(&self, range: TextRange) -> Range {
+        let [start, end] = [range.start(), range.end()].map(|o| self.position_of(o.into()));
+        Range::new(start, end)
     }
 
     /// The non-trivia token at byte `offset`, or ending there (a cursor

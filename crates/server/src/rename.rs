@@ -3,9 +3,7 @@
 //! Renames every occurrence [`crate::references::find_references`] finds.
 
 use std::collections::HashMap;
-use tower_lsp_server::ls_types::{
-    Position, PrepareRenameResponse, Range, TextEdit, Uri, WorkspaceEdit,
-};
+use tower_lsp_server::ls_types::{Position, PrepareRenameResponse, TextEdit, Uri, WorkspaceEdit};
 
 use crate::document::Document;
 use crate::references::find_references;
@@ -21,10 +19,7 @@ pub fn prepare_rename(
     let name = doc.bindings().name_at(doc.offset_of(pos))?;
     let (_, range) = workspace.target(doc, name);
     Some(PrepareRenameResponse::RangeWithPlaceholder {
-        range: Range::new(
-            doc.position_of(range.start().into()),
-            doc.position_of(range.end().into()),
-        ),
+        range: doc.range_of(range),
         placeholder: doc.text()[range].to_string(),
     })
 }
@@ -82,6 +77,7 @@ fn is_valid_identifier(name: &str) -> bool {
 mod tests {
     use super::*;
     use crate::workspace_index::tests::{doc, index, uri};
+    use tower_lsp_server::ls_types::Range;
 
     /// New text of each single-file edit, in source order, renaming the
     /// identifier at byte `cursor` to `new_name`.

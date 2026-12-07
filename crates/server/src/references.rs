@@ -4,7 +4,6 @@
 //! "Same symbol" is the binder's: rebindings in one scope (`a:1; a:2; a`)
 //! are one symbol; the same spelling in another scope is another symbol.
 
-use q_parser::TextRange;
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
 
@@ -39,19 +38,9 @@ pub fn find_references(
                 .iter()
                 .filter(|n| include_declaration || !n.is_def())
                 .filter_map(move |n| n.reads(symbol, |q| workspace.is_defined(d, q)))
-                .map(move |range| location(d, u, range))
+                .map(move |range| Location::new(u.clone(), d.range_of(range)))
         })
         .collect()
-}
-
-fn location(doc: &Document, uri: &Uri, range: TextRange) -> Location {
-    Location::new(
-        uri.clone(),
-        Range::new(
-            doc.position_of(range.start().into()),
-            doc.position_of(range.end().into()),
-        ),
-    )
 }
 
 #[cfg(test)]
