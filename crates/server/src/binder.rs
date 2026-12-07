@@ -136,8 +136,12 @@ struct Value {
 }
 
 impl Value {
-    fn of(value: &SyntaxNode) -> Self {
-        let value = ast::value_of(value);
+    /// What the tree says about `value`; nothing when it is unknown
+    /// (`(a;b)::x`, `` @[`.;`a`b;:;v] ``).
+    fn of(value: Option<&SyntaxNode>) -> Self {
+        let Some(value) = value.map(ast::value_of) else {
+            return Self::default();
+        };
         let function = ast::lambda_of(&value, ast::value_of).map(|l| l.text_range().start().into());
         Self {
             signals_on_dot: signals_on_dot(value.clone()),
@@ -206,6 +210,13 @@ impl Bindings {
     /// from (`f:{x}`, `f:{x}/`, `` `f set {x} ``), if it makes one.
     pub fn function(&self, offset: u32) -> Option<u32> {
         self.values.get(&offset)?.function
+    }
+
+    /// Does the definition at `offset` give its name a whole value (`a:`,
+    /// each name of `(a;b):`, `a::`, `` `a set v ``, `` .[`a;();:;v] ``),
+    /// rather than change part of it (`a[i]:v`, `a+:1`, `` `a insert x ``)?
+    pub fn assigns(&self, offset: u32) -> bool {
+        self.values.contains_key(&offset)
     }
 
     /// Globals defined in this document, with their definition offsets.
@@ -304,7 +315,7 @@ impl Builder {
                     if let Some(named) = named_symbol(&node) {
                         if let Some(value) = named.value {
                             self.values
-                                .insert(named.token.text_range().start().into(), Value::of(&value));
+                                .insert(named.token.text_range().start().into(), value);
                         }
                         let ns = named.ns.unwrap_or_else(|| ns.clone());
                         self.push(named.token, true, named.role, lambda, &ns);
@@ -337,6 +348,9 @@ impl Builder {
             } else if item {
                 Role::Amend
             } else {
+                // Given the checked argument: `{[.a.b:{x}] 1}` is `{x}[argument]`.
+                self.values
+                    .insert(name.text_range().start().into(), Value::default());
                 Role::Declare
             };
             self.targets.insert(name.text_range().start().into(), role);
@@ -372,8 +386,8 @@ impl Builder {
             if root {
                 self.root.insert(off);
             }
-            if let Some(value) = value {
-                self.values.insert(off, Value::of(&value));
+            if op != SyntaxKind::CompoundAssign && !item {
+                self.values.insert(off, Value::of(value.as_ref()));
             }
             self.targets.insert(off, role);
         }
@@ -498,8 +512,8 @@ fn signals_on_dot(value: SyntaxNode) -> bool {
 struct NamedSymbol {
     token: SyntaxToken,
     role: Role,
-    /// The value it is given, when the whole of it is replaced.
-    value: Option<SyntaxNode>,
+    /// What it is given, when the whole of it is replaced.
+    value: Option<Value>,
     /// The namespace it is in, when the code says (`` @[`.ns;`a;…] ``).
     ns: Option<SmolStr>,
 }
@@ -549,7 +563,7 @@ fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
     };
     let set = verb.text() == "set";
     (set || matches!(verb.text(), "upsert" | "insert"))
-        .then(|| named(Role::Amend, value.filter(|_| set)))
+        .then(|| named(Role::Amend, set.then(|| Value::of(value.as_ref()))))
 }
 
 /// A global that a functional [`Amend`] changes, named by the symbol
@@ -567,18 +581,19 @@ fn amended(lit: &SyntaxNode, token: &SyntaxToken, name: &str) -> Option<NamedSym
     // argument itself.
     let vector = ast::vector_of(lit);
     let (amend, i) = Amend::of_arg(vector.as_ref().unwrap_or(lit))?;
-    let value = amend.value().filter(|_| amend.assigns()).cloned();
-    let (value, ns) = match (i, amended_namespace(&amend)) {
+    // Whether it replaces the whole global, and whether the value is the
+    // global's, not an item's of a vector the index names.
+    let (whole, known, ns) = match (i, amended_namespace(&amend)) {
         (0, None) if vector.is_none() && !matches!(name, "." | "..") => {
-            (value.filter(|_| amend.selects_all()), None)
+            (amend.selects_all(), true, None)
         }
-        (1, Some(ns)) => (value.filter(|_| vector.is_none()), Some(ns)),
+        (1, Some(ns)) => (true, vector.is_none(), Some(ns)),
         _ => return None,
     };
     Some(NamedSymbol {
         token: token.clone(),
         role: Role::Amend,
-        value,
+        value: (whole && amend.assigns()).then(|| Value::of(amend.value().filter(|_| known))),
         ns,
     })
 }
@@ -646,7 +661,7 @@ fn qualify(name: &str, ns: &str) -> SmolStr {
 
 #[cfg(test)]
 mod tests {
-    use crate::workspace_index::tests::doc;
+    use crate::workspace_index::tests::{doc, markers};
 
     #[test]
     fn namespace_applies_inside_cond_progn() {
@@ -657,6 +672,38 @@ mod tests {
             globals.contains(&".proc.cp") && !globals.contains(&"cp"),
             "{globals:?}"
         );
+    }
+
+    #[test]
+    fn whole_value_definitions() {
+        // `»` marks each definition that gives its name a whole value; the
+        // others change an item or apply an operator.
+        #[rustfmt::skip]
+        let cases = [
+            "»a:1; a[1]:2; a+:1; a,:3",
+            "(»b;»c):(1;{x}); (»d;»e):x",
+            "»f:{»g::1; h+:1; `»k set 2}",
+            "»t:([]x:()); `t insert 1; `t upsert 2",
+            "@[`m;0;neg]; .[`»n;();:;{x}]; .[`p;();+;1]",
+            "@[`.;`»p`»q;:;(10;20)]; @[`.;`r;+;1]",
+            "\\d .ns\n»x::1\n»y:2\n`»z set {x}\n\\d .",
+            "»a:1 2 3\na[1]::5",
+            "»f:{(»g;»h)::x}",
+            "»f:{[a] »a::2}",
+            "»f:{[(a;».b.c)] 1}; »g:{[».b.c:`j] 1}",
+        ];
+        for case in cases {
+            let (src, _, want) = markers(case);
+            let d = doc(&src);
+            let b = d.bindings();
+            let defs = b.names().iter().filter(|n| n.is_def());
+            let got: Vec<usize> = defs
+                .map(|n| n.range.start())
+                .filter(|&at| b.assigns(at.into()))
+                .map(usize::from)
+                .collect();
+            assert_eq!(got, want, "{case}");
+        }
     }
 
     #[test]
