@@ -4,6 +4,7 @@
 
 mod common;
 
+use q_parser::SyntaxKind::{self, DslLine, Exit, SystemCmd};
 use q_parser::{MAX_NESTING, SyntaxNode, parse};
 use rowan::NodeOrToken;
 use std::fmt::Write as _;
@@ -67,6 +68,7 @@ fn shapes() {
 const STATEMENT_COUNTS: &[(&str, usize)] = &[
     ("f x\n    +y", 1), ("f x\ng y", 2), ("b:til 3\n[1]", 2), ("c:{x}\n'[f;g]", 2),
     ("d:1\n,[2;3]", 2), ("e:1\n -1", 1), ("x:1\n/\nblock\nstuff\n\\\ny:2\n", 2),
+    ("x:1\nk)1\n -x\nz:1", 3),
 ];
 
 #[test]
@@ -196,7 +198,61 @@ fn error_spans() {
 const COMMANDS_IN_BRACKETS: &[&str] = &["(\n\\l file.q)", "f[\n\\l file.q]"];
 
 /// System commands where a statement can start.
-const COMMANDS: &[&str] = &["f\\", "\\l file.q", "x:1\n\\l file.q"];
+const COMMANDS: &[&str] = &[
+    "f\\",
+    "\\l file.q",
+    "x:1\n\\l file.q",
+    "x:1\n\\d .\n y:2\nz:3",        // q joins ` y:2` to `\d .`
+    "x:1\n\\d .\n/ c\n\n y:2\nz:3", // across comment and blank lines
+    "x:1\n\\d .\n/ c\nz:3",         // but not before a column-0 line
+];
+
+/// Each column-0 system command's or `k)` / `p)` line's kind and text,
+/// with the lines q joins to it: the indented lines up to the next column-0
+/// line of code, and any blank or comment lines between (`\c 20 80` then
+/// ` 100` is `'domain`). q exits at `\\` alone with no line joined, or
+/// before a blank and more text; `\\` with a line joined is a shell command.
+#[rustfmt::skip]
+const JOINED_LINES: &[(&str, SyntaxKind, &str)] = &[
+    ("\\c 20 80\n 100\nx:1", SystemCmd, "\\c 20 80\n 100"),
+    ("\\c 20 80\n\t100", SystemCmd, "\\c 20 80\n\t100"),
+    ("\\c 20 80\n 100\n  200\nx", SystemCmd, "\\c 20 80\n 100\n  200"),
+    ("\\a\n\n b", SystemCmd, "\\a\n\n b"),                   // a blank line
+    ("\\a\n   \n b", SystemCmd, "\\a\n   \n b"),             // ...of blanks
+    ("\\a\n\t\n b", SystemCmd, "\\a\n\t\n b"),
+    ("\\a\n/ x\n b", SystemCmd, "\\a\n/ x\n b"),             // a comment line
+    ("\\a\n / x", SystemCmd, "\\a\n / x"),                     // an indented one is text
+    ("\\a\n/\nz\n\\\n b", SystemCmd, "\\a\n/\nz\n\\\n b"),     // a block comment
+    ("\\a\n/\n b", SystemCmd, "\\a"),                         // ...never closed
+    ("\\a\n/ x\nb", SystemCmd, "\\a"),                       // none after the last
+    ("\\a\n  \nb", SystemCmd, "\\a"),
+    ("\\a\n\\\n b", SystemCmd, "\\a"),                       // the terminator ends it
+    ("\\a\n\\b\n c", SystemCmd, "\\a"),                      // as does a command
+    ("\\a\nk)1\n c", SystemCmd, "\\a"),                       // ...or a `k)` line
+    ("\\a\r\n b\r\nc", SystemCmd, "\\a\r\n b"),
+    ("\\a /x\n b", SystemCmd, "\\a /x\n b"),                 // no comment in a command
+    ("\\\\", Exit, "\\\\"),
+    ("\\\\ ", Exit, "\\\\ "),
+    ("\\\\\n 1", SystemCmd, "\\\\\n 1"),
+    ("\\\\ \n 1", SystemCmd, "\\\\ \n 1"),                   // a trailing blank is none
+    ("\\\\ x\n 1", Exit, "\\\\ x\n 1"),                    // `\\ x` exits, joined or not
+    ("\\\\\t1\n 1", Exit, "\\\\\t1\n 1"),
+    ("x:1\nk)1\n -x\nz", DslLine, "k)1\n -x"),
+    ("p)1\n\n/ c\n x\nz", DslLine, "p)1\n\n/ c\n x"),
+];
+
+#[test]
+fn joined_lines() {
+    for (src, kind, text) in JOINED_LINES {
+        let command = parse(src)
+            .syntax()
+            .descendants_with_tokens()
+            .filter_map(NodeOrToken::into_token)
+            .find(|t| matches!(t.kind(), SystemCmd | Exit | DslLine));
+        let got = command.map(|t| (t.kind(), t.text().to_string()));
+        assert_eq!(got, Some((*kind, (*text).to_string())), "{src:?}");
+    }
+}
 
 /// A select column and a group can't share a name (q 4.1), with the item
 /// the error spans.

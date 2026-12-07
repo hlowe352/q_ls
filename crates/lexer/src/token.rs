@@ -300,12 +300,13 @@ pub enum Token {
     /// elsewhere `#!` is `#` then `!`. Recognised by the parser.
     Shebang,
 
-    /// Exit: a column-0 `\\` line, alone or before a blank. Recognised by the
-    /// parser.
+    /// Exit: a column-0 `\\` line, alone with no line joined to it, or before
+    /// a blank and more text. Recognised by the parser.
     Exit,
 
     /// System command: a column-0 `\` line (`\l file.q`, `\t expr`, `\:`,
-    /// `\\x`), but for a lone `\` and exit. Recognised by the parser.
+    /// `\\x`) with the lines q joins to it, but for a lone `\` and exit.
+    /// Recognised by the parser.
     SystemCmd,
 
     /// Backslash: the scan adverb, a `\` outside column 0 but for `\:`.

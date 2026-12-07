@@ -185,10 +185,13 @@ fn after_symbol(tokens: &[LexedToken]) -> bool {
 /// - a column-0 `/` line opens a block comment closed by a column-0 `\` line;
 /// - outside one, a column-0 `\` line ends the script;
 /// - a `/` at line start or after whitespace comments to end of line;
-/// - `k)` / `p)` at line start make the rest of the line a `DslLine`;
+/// - `k)` / `p)` at line start make the rest of the line a `DslLine`, with
+///   the lines q joins to it at column 0 ([`joined_len`]);
 /// - any other column-0 `\` line is a system command (`\l f.q`, `\:`,
-///   `\\x`), or exit if it is `\\` alone or before a blank; a `\` elsewhere
-///   is the scan adverb (`x+\y`, `x+ \y`), or with `:` each-left;
+///   `\\x`) with the lines q joins to it, or exit if it is `\\` alone
+///   (trailing blanks aside) with no line joined, or `\\` before a blank and
+///   more text; a `\` elsewhere is the scan adverb (`x+\y`, `x+ \y`), or
+///   with `:` each-left;
 /// - a symbol starts with `_` only touching a symbol before it (`` `a`_b ``):
 ///   elsewhere `` `_a `` is the null symbol, then `_` and `a`;
 /// - a `-` before a word that starts like a number is its sign unless it
@@ -217,17 +220,23 @@ fn lex(source: &str) -> Vec<LexedToken> {
         } else if col0 && line().trim_end() == "\\" {
             Some((SyntaxKind::CommentBlock, rest.len()))
         } else if col0 && rest.starts_with('\\') {
-            let line = line();
-            let kind = if line.split([' ', '\t']).next() == Some("\\\\") {
+            // q exits at `\\` alone, or before a blank and more text.
+            let len = joined_len(rest);
+            let cmd = line().trim_end();
+            let exit = (cmd == "\\\\" && len == line().len())
+                || cmd.starts_with("\\\\ ")
+                || cmd.starts_with("\\\\\t");
+            let kind = if exit {
                 SyntaxKind::Exit
             } else {
                 SyntaxKind::SystemCmd
             };
-            Some((kind, line.len()))
+            Some((kind, len))
         } else if rest.starts_with('/') && (line_start || start > pos) {
             Some((SyntaxKind::LineComment, line().len()))
         } else if line_start && (rest.starts_with("k)") || rest.starts_with("p)")) {
-            Some((SyntaxKind::DslLine, line().len()))
+            let len = if col0 { joined_len(rest) } else { line().len() };
+            Some((SyntaxKind::DslLine, len))
         } else if !col0 && rest.starts_with('\\') && !rest.starts_with("\\:") {
             Some((SyntaxKind::Backslash, 1))
         } else if rest.starts_with("`_") && !(start == pos && after_symbol(&tokens)) {
@@ -296,6 +305,34 @@ fn block_comment_len(rest: &str) -> usize {
         len += line.len();
     }
     rest.len()
+}
+
+/// Length of the column-0 line opening `rest` with the lines q joins to it,
+/// for a system command or a `k)` / `p)` line, as for a statement: through
+/// the last indented line before the next column-0 line of code (`\c 20 80`
+/// then ` 100` is `'domain`). Blank and comment lines between are joined
+/// too, column-0 ones and a block comment's lines included; after the last
+/// indented line they are not.
+fn joined_len(rest: &str) -> usize {
+    let first = rest.find('\n').map_or(rest.len(), |i| i + 1);
+    let mut len = rest[..first].trim_end_matches(['\r', '\n']).len();
+    let mut pos = first;
+    while pos < rest.len() {
+        let tail = &rest[pos..];
+        let line = &tail[..tail.find('\n').map_or(tail.len(), |i| i + 1)];
+        let text = line.trim_end_matches(['\r', '\n']);
+        if text.trim_end() == "/" {
+            pos += block_comment_len(tail);
+            continue;
+        }
+        if text.starts_with([' ', '\t']) && !text.trim().is_empty() {
+            len = pos + text.len();
+        } else if !text.trim().is_empty() && !text.starts_with('/') {
+            break;
+        }
+        pos += line.len();
+    }
+    len
 }
 
 /// Can a token end a noun (so a following `-` is subtraction)?

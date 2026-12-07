@@ -125,6 +125,9 @@ pub mod tests {
         "»a:1\nsystem \"d.ns\"\n«a",
         "\\d .ns x\n»a:1\n\\d .\n«.ns.a",                       // `\d` takes only the first word
         "\\d .ns /c\n»a:1\n\\d .\n«.ns.a",
+        "\\d .ns\n x\na:1\n\\d .\n«.ns.a",                    // q joins ` x` to `\d`: the namespace is `.ns\n`
+        "\\d .ns\n x\n»a:1\n«a\n\\d .",                       // ...where `a` is defined
+        "\\d .ns\r\n x\r\na:1\r\n\\d .\r\n«.ns.a",          // ...with CRLF too, as q drops the `\r`
         "f:{[path] »a,:raze 1 2 3; «a}",                    // `,:` on a non-local amends a global
         "f:{a,:1 2; »a,:3 4; «a}",                          // ...last amend before use
         "f:{a:0; »a,:1; «a}",                               // `,:` on a local stays local
