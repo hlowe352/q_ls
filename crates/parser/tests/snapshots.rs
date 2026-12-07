@@ -330,6 +330,9 @@ const UNCLOSED_BY_COLUMN0: &[(&str, Option<&str>)] = &[
     ("f[\"a\nb\"]", Some("[")),
     ("f:{\"a\nb\"}", Some("{")),
     ("f:{\"a\nb\"\n}", Some("{")),                // once
+    ("s:\"\n\"", Some("\"\n\"")),               // a one-char string, at its quote
+    ("f[\"\n\"]", Some("[")),
+    ("x:(1;\"\n\")", Some("(")),
     ("f:{a\n/\n\\\n b}", None),                   // a block comment is no line
     ("f:{a\n/\n\\\nb}", Some("{")),               // ...but what follows it may be
     ("x:(1;\n/\nz\n\\\n 2)", None),

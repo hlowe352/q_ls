@@ -50,9 +50,10 @@ pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
     }
 }
 
-/// A column-0 line in a string starts a new statement, so the string never
-/// closes: q signals at the innermost bracket around it (`f["a` then `b"]`
-/// is `'[`), or at its quote outside any (`s:"a` then `b"`). The parser
+/// A column-0 line in a string (a `String`, or a `Char` holding just the
+/// newline) starts a new statement, so the string never closes: q signals
+/// at the innermost bracket around it (`f["a` then `b"]` is `'[`), or at
+/// its quote outside any (`s:"a` then `b"`). The parser
 /// reports a bracket a column-0 line cuts off between tokens
 /// ([`Parser::enclose`](crate::parser::Parser::enclose)); a string is one
 /// token, so this checks the tree. Each bracket is reported once, and only
@@ -66,7 +67,7 @@ fn unclosed_by_column0(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
         .descendants_with_tokens()
         .filter_map(SyntaxElement::into_token)
         .filter(|t| {
-            t.kind() == K::String
+            matches!(t.kind(), K::String | K::Char)
                 && t.text()
                     .split('\n')
                     .skip(1)
