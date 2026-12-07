@@ -25,6 +25,10 @@ use logos::Logos;
 // `1e.h` is the real `1e` applied to `.h` and `1e+` is `1e` then `+`, but
 // `1ee.h`, `1e-.h` and `12::2` are each one bad word.
 #[logos(subpattern step = r"([0-9A-Za-df-z]|e([0-9A-Za-z-]|[+.][0-9]))[.:]*")]
+// A number-like word a type letter `c` or `s` can end: any but one q reads
+// as a byte, whose second char is `x` (`1xc` and `1xs` are errors, `0xc`
+// the byte `0x0c`).
+#[logos(subpattern textword = r"((\.[0-9]|[0-9]\.)[.:]*|[0-9]([0-9A-Za-df-wyz][.:]*|e([0-9A-Za-z-]|[+.][0-9])[.:]*))(?&step)*e?|[0-9]e?")]
 // One char of a string, as q 4.1 reads it: a printable ASCII byte, a tab,
 // newline, form feed, carriage return or DEL (other control bytes are
 // errors), or an escape (`\n \r \t \/ \\ \"`, octal `\000` to `\377`; any
@@ -117,14 +121,18 @@ pub enum Token {
     /// Char atom written as a number-like word with the type letter `c`:
     /// `9c` is `"9"`, and any other (`10c`, `1.5c`, `0Nc`, `12:00c`, `12:c`)
     /// is a blank, `" "`, as each item of a char vector is (`1 2c` is
-    /// `"12"`). Any number-like word takes the `c` except one q reads as a
-    /// byte, whose second char is `x` (`1xc` is an error, `0xc` the byte
-    /// `0x0c`); the `c` ends the word (`1cd` is an error).
-    #[regex(
-        r"((\.[0-9]|[0-9]\.)[.:]*|[0-9]([0-9A-Za-df-wyz][.:]*|e([0-9A-Za-z-]|[+.][0-9])[.:]*))(?&step)*e?c|[0-9]e?c",
-        priority = 2
-    )]
+    /// `"12"`). The `c` ends the word (`1cd` is an error).
+    #[regex(r"((?&textword))c", priority = 2)]
     NumChar,
+
+    /// A number-like word with the type letter `s`: q parses it as the
+    /// symbol of its text, sign and letters included (`1s`, `-1s` and `1js`
+    /// are `` `1 ``, `` `-1 `` and `` `1j ``), but leaves it out of the `enlist`
+    /// that quotes a symbol, so it runs as a name: `1s` reads the name `1`
+    /// (a global, or in qSQL a column), and `1 2s` is the call `1[2]`. A char vector reads it as
+    /// text (`1s 2c` is `" 2"`). The `s` ends the word (`1sx` is an error).
+    #[regex(r"((?&textword))s", priority = 2)]
+    NumSymbol,
 
     /// String (char list): `""`, `"hello"`, `"é"`. Quoted text q rejects
     /// (`"\a"`, a raw control byte) is one [`Token::Error`].
@@ -367,6 +375,25 @@ mod tests {
     ("1xc", "Error"),     // ...and fails to here
     ("1cd", "Error"),     // a type letter ends the word
     ("1:2c", "FileOp1 NumChar"),
+    ("1s", "NumSymbol"),
+    ("1.5s", "NumSymbol"),
+    ("1e5s", "NumSymbol"),
+    ("1e-s", "NumSymbol"),
+    ("1es", "NumSymbol"),
+    (".5:eas", "NumSymbol"),
+    ("2020.01.01s", "NumSymbol"),
+    ("12:30ps", "NumSymbol"),
+    ("0Ns", "NumSymbol"),
+    ("1js", "NumSymbol"),
+    ("1cs", "NumSymbol"),     // a `c` short of last is a step
+    ("1sc", "NumChar"),       // ...as is an `s`
+    ("1ss", "NumSymbol"),
+    ("1scs", "NumSymbol"),
+    ("0D12:00s", "NumSymbol"),
+    ("12xs", "NumSymbol"),
+    ("1xs", "Error"),         // a second char `x` is a byte's
+    ("1sx", "Error"),         // the `s` ends the word
+    ("1:2s", "FileOp1 NumSymbol"),
     (r#"" ""#, "Char"),
     (r#""\n""#, "Char"),
     (r#""\t""#, "Char"),

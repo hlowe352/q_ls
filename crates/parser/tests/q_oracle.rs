@@ -87,6 +87,7 @@ fn to_q(n: &SyntaxNode) -> Option<String> {
         K::ListExpr => format!("({};{})", g("enlist"), entries(n)?.join(";")),
         // q enlists a symbol vector, as it does a symbol atom.
         K::VectorExpr if flat(n).starts_with('`') => format!("(enlist {})", flat(n)),
+        K::VectorExpr | K::LiteralExpr if n.last_token()?.kind() == K::NumSymbol => names(n),
         K::VectorExpr => format!("({})", flat(n)),
         K::LiteralExpr | K::FileSymbolExpr => match toks[0].kind() {
             K::Symbol | K::FileSymbol => format!("(enlist {})", toks[0].text()),
@@ -136,6 +137,27 @@ fn to_q(n: &SyntaxNode) -> Option<String> {
         K::Lambda => flat(n),
         _ => return None,
     })
+}
+
+/// A literal ending in a word with the type letter `s` (`1 2s`): q's tree
+/// holds the symbols of the words' texts, the last without its `s`, bare.
+fn names(literal: &SyntaxNode) -> String {
+    let words: Vec<_> = literal
+        .descendants_with_tokens()
+        .filter_map(SyntaxElement::into_token)
+        .filter(|t| !t.kind().is_trivia())
+        .collect();
+    let (last, rest) = words.split_last().unwrap();
+    let texts: Vec<_> = rest
+        .iter()
+        .map(SyntaxToken::text)
+        .chain([last.text().strip_suffix('s').unwrap()])
+        .map(qstr)
+        .collect();
+    match texts.as_slice() {
+        [one] => format!("(`${one})"),
+        _ => format!("(`$((),{}))", texts.join(";(),")),
+    }
 }
 
 /// `f` in function position: q writes a parenthesised primitive applied

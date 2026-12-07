@@ -7,6 +7,29 @@
 
 use crate::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken};
 
+/// Is `node` a literal q runs as names: one ending in a word with the type
+/// letter `s` (`1s` reads the name `1`, `1 2s` is the call `1[2]`)? An
+/// item of a vector is not one: the vector is.
+#[must_use]
+pub fn runs_as_names(node: &SyntaxNode) -> bool {
+    use rowan::{Language, NodeOrToken};
+    if !matches!(node.kind(), K::LiteralExpr | K::VectorExpr) {
+        return false;
+    }
+    // Read the last word in the green tree: a cursor walk for every
+    // literal costs a long list several percent of its parse.
+    let green = node.green();
+    let mut last = green.children().last();
+    while let Some(NodeOrToken::Node(n)) = last {
+        last = n.children().last();
+    }
+    let word = last
+        .and_then(NodeOrToken::into_token)
+        .map(rowan::GreenTokenData::kind);
+    word == Some(crate::QLang::kind_to_raw(K::NumSymbol))
+        && node.parent().is_none_or(|p| p.kind() != K::VectorExpr)
+}
+
 /// The expression inside `ExprStmt` and parenthesis wrappers: `((1))` is `1`.
 #[must_use]
 pub fn unparen(node: &SyntaxNode) -> SyntaxNode {
