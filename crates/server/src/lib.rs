@@ -22,6 +22,7 @@ mod snapshots;
 mod symbols;
 mod syntax;
 mod workspace_index;
+mod workspace_symbols;
 
 pub use backend::QLanguageServer;
 
@@ -112,6 +113,7 @@ pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
     diagnostics::compute_diagnostics(doc, &workspace, &config::Config::default());
     semantic::semantic_tokens(doc);
     symbols::document_symbols(doc);
+    workspace_symbols::workspace_symbols(&workspace, "");
     let mut prefixes = std::collections::HashSet::new();
     let tokens = syntax::tokens(&doc.parse().syntax()).filter(|t| !t.kind().is_trivia());
     for offset in tokens

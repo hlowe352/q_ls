@@ -419,6 +419,9 @@ fn every_request_is_routed() {
     assert_ne!(tokens["data"], json!([]));
     let symbols = s.request("textDocument/documentSymbol", td);
     assert_eq!(symbols[0]["name"], "y");
+    let found = s.request("workspace/symbol", json!({ "query": "help" }));
+    assert_eq!(found[0]["name"], "helper", "{found}");
+    assert_eq!(found[0]["location"]["uri"], lib, "{found}");
 
     // Unknown documents get empty answers, not errors.
     let missing = ws.uri("missing.q");
