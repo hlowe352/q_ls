@@ -403,9 +403,10 @@ impl Return {
     /// (`'nyi`, or `'type` in a qSQL clause): always (`x:1;:1`, `f[:1]`), or
     /// maybe, on a path q may skip: past the first argument of a
     /// [control word](Call::control_word) (`if[0b;:1]` runs), or in a
-    /// view's body (`a::(:1)` runs until `a` is read; [`in_view_line`]). `None` in a lambda,
-    /// where it returns; inside another return, which goes first; or as a
-    /// verb's right operand (`x+ :y`), which the parser reports.
+    /// view's body, a q line that starts with `name::` (`a::(:1)` runs
+    /// until `a` is read). `None` in a lambda, where it returns; inside
+    /// another return, which goes first; or as a verb's right operand
+    /// (`x+ :y`), which the parser reports.
     #[must_use]
     pub fn outside_lambda(&self) -> Option<Runs> {
         let ret = &self.0;
