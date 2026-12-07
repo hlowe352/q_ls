@@ -12,15 +12,15 @@ pub fn compute_diagnostics(
     workspace: &WorkspaceIndex,
     config: &Config,
 ) -> Vec<Diagnostic> {
-    let errors = doc.parse().errors.iter().map(|err| {
-        diagnostic(
-            doc,
-            err.offset,
-            err.len,
-            DiagnosticSeverity::ERROR,
-            err.message.clone(),
-        )
-    });
+    let parse = doc.parse();
+    let errors = parse.errors.iter().map(|e| (e, DiagnosticSeverity::ERROR));
+    let warnings = parse
+        .warnings
+        .iter()
+        .map(|e| (e, DiagnosticSeverity::WARNING));
+    let errors = errors
+        .chain(warnings)
+        .map(|(e, severity)| diagnostic(doc, e.offset, e.len, severity, e.message.clone()));
     errors
         .chain(unresolved_reference_warnings(doc, workspace, config))
         .chain(dictionary_dot_warnings(doc, workspace))
@@ -352,6 +352,45 @@ mod tests {
         ("(f:`j;g):(1;{x}); g[1;2]", &["[1;2]"]),
         ("(f;g):({x};{y};{z}); f[1;2]", &[]),                // another length: q signals 'length
     ];
+
+    /// `(source, the text of each return warning)`: a return outside a
+    /// lambda on a path q may skip. One q always runs is a parse error
+    /// (`RETURNS` in q-parser's `snapshots.rs`).
+    #[rustfmt::skip]
+    const RETURN_WARNINGS: &[(&str, &[&str])] = &[
+        ("if[0b;:2]", &[":2"]), ("$[0b;:2;3]", &[":2"]), ("$[1b;3;:2]", &[":2"]),
+        ("do[0;:1]", &[":1"]), ("while[0b;:1]", &[":1"]),
+        ("if[1b;if[0b;:1]]", &[":1"]),
+        ("a::(:1)", &[":1"]), ("a::1+(:1)", &[":1"]),                 // a view's body
+        ("a.b::(:1)", &[":1"]), ("a:: (:1)", &[":1"]),
+        ("/ c\na::1;:2", &[":2"]), ("x:1 / c\na::1;:2", &[":2"]),      // past a comment
+        ("a::1;:2", &[":2"]),
+        ("a::(:1)\n ;:2", &[":1", ":2"]), ("a::1\n ;b::(:1)", &[":1"]),  // an indented line continues it
+        ("a::(:1)\n  ;b:2;:3", &[":1", ":3"]), ("a::1;if[1b;:2]", &[":2"]),             // ...to the line's end
+        ("x:1;a::(:1)", &[]), ("(a)::(:1)", &[]), ("b:a::(:1)", &[]),  // no view: an error
+        ("\\d .ns\na::(:1)\n\\d .", &[":1"]),
+        ("{[]if[0b;:1]}[]", &[]), ("{:1}[]", &[]), ("{d::(:1)}", &[]),  // in a lambda
+        (":1", &[]), ("$[0b;:1]", &[]), (".ns.f::(:1)", &[]),          // always run: an error
+        ("e[0]::(:1)", &[]),
+        ("if[0b;x+ :y]", &[]),                                         // the parser's
+    ];
+
+    #[test]
+    fn return_warnings() {
+        for (src, want) in RETURN_WARNINGS {
+            let doc = Document::new((*src).to_string(), 0);
+            let got: Vec<_> =
+                compute_diagnostics(&doc, &WorkspaceIndex::default(), &Config::default())
+                    .iter()
+                    .filter(|d| d.message.starts_with("a return outside a lambda"))
+                    .map(|d| {
+                        doc.text()[doc.offset_of(d.range.start)..doc.offset_of(d.range.end)]
+                            .to_string()
+                    })
+                    .collect();
+            assert_eq!(got, *want, "source {src:?}");
+        }
+    }
 
     /// The text of each rank warning on `doc`.
     fn rank_flagged<'a>(doc: &'a Document, workspace: &WorkspaceIndex) -> Vec<&'a str> {

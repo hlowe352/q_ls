@@ -39,8 +39,11 @@ const CASES: &[&str] = &[
 /// minus), a control word (`if[…]`), and an item of vector notation (`(1) 2`
 /// applies `1`).
 fn wrappable(node: &SyntaxNode) -> bool {
-    let control =
-        || q_parser::first_token(node).is_some_and(|t| matches!(t.text(), "if" | "do" | "while"));
+    let control = || {
+        q_parser::ast::Call::cast(node.clone())
+            .and_then(|c| c.control_word())
+            .is_some_and(|w| w.text() != "$")
+    };
     match node.kind() {
         K::LiteralExpr | K::FileSymbolExpr => {
             node.parent().is_none_or(|p| p.kind() != K::VectorExpr)
