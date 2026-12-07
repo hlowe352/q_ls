@@ -72,6 +72,12 @@ mod tests {
         "\\d .cache\n«»cache:1\n\\d .\nupdate x:now from `».cache.cache where 1b",
         "\\d .cache\n«»cache:1\n\\d .\ndrop:{delete from `».cache.cache where id in x}",
         "\\d .cache\n«»cache:1\n\\d .\nr:select id from ».cache.cache where 1b",
+        // A qualified symbol q applies reads the global it names
+        "«».n.f:{x}; `».n.f[2]; `».n.f 2; (`».n.f)@2; `».n.f . 2; @[`».n.f;2]; .[`».n.f;2]",
+        "«».n.f:{x}; value `».n.f; get(`».n.f); value(`».n.f;2)",
+        // ...not one it passes as data, nor an unqualified one
+        "«».n.f:{x}; (`.n.f;`); g[`.n.f]; `.n.f`.n.g 2; value(2;`.n.f); `.n.f+2",
+        "«»f:{x}; `f[2]; value `f",
         // Qualified and bare forms are the same symbol
         "\\d .cache\n»cache:1\nf:{exec size from »cache}\n\\d .\nshow «».cache.cache",
         "\\d .cache\n«»cache:1\nf:{if[1b; exec size from »cache; 0]}",

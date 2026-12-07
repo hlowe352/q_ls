@@ -13198,8 +13198,10 @@ resulttrue Function 303:1-306:3 303:1-303:11
 4:20 p p@86
 4:22 p r@86
 4:25 u .dg.sendmetric
+4:55 u checkconfig
 4:69 u r@86
 4:89 u r@86
+4:100 u truefalse
 4:112 u p@86
 4:114 u r@86
 --
@@ -15004,6 +15006,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 387:2 d query@19819
 387:11 p u@20382
 387:13 p q@20382
+387:55 u .pm.execas
 387:67 u q@20382
 387:70 u u@20382
 387:100 u .pm.valp
@@ -15100,6 +15103,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 444:2 d query@21760
 444:11 p u@22772
 444:13 p q@22772
+444:55 u .pm.execas
 444:67 u q@22772
 444:70 u u@22772
 444:100 u .pm.valp
@@ -16532,6 +16536,7 @@ initcheck Function 73:1-75:45 73:1-73:10
 228:20 d fcnt@12509
 228:44 u querylogs
 229:3 d remaining@12509
+229:34 u querylogs
 229:49 u fcnt@12509
 230:3 u write
 230:29 u flushing@12509
@@ -19597,6 +19602,7 @@ upd Function 52:1-55:3 52:1-52:4
 61:1 a .stplg.zts
 62:5 p t@2621
 63:20 u t@2621
+64:8 u loghandles
 64:21 u t@2621
 64:37 u t@2621
 64:56 u t@2621
@@ -19618,6 +19624,7 @@ upd Function 52:1-55:3 52:1-52:4
 73:28 u t@2928
 73:34 u x@2928
 73:36 u now@2928
+74:4 u loghandles
 74:17 u t@2928
 74:32 u t@2928
 74:34 u x@2928
@@ -19644,6 +19651,7 @@ upd Function 52:1-55:3 52:1-52:4
 92:12 u t@3525
 92:18 u x@3525
 92:20 u now@3525
+93:4 u loghandles
 93:17 u t@3525
 93:32 u t@3525
 93:34 u x@3525
@@ -19736,15 +19744,18 @@ upd Function 52:1-55:3 52:1-52:4
 156:14 p x@5881
 157:3 u .lg.o
 157:46 u e@5881
+158:4 u loghandles
 158:17 u .stplg.errorlogname
 158:46 u t@5881
 158:48 u x@5881
 161:1 d .stplg.closelog
 161:12 p tab@6004
 162:11 d h@6004
+162:14 u currlog
 162:24 u tab@6004
 162:37 u .lg.o
 163:3 u .lg.o
+163:47 u currlog
 163:57 u tab@6004
 164:12 u h@6004
 164:15 u .lg.e
@@ -19926,6 +19937,7 @@ upd Function 52:1-55:3 52:1-52:4
 257:3 u .stplg.getnextendUTC
 258:3 a .stplg.i
 259:3 a .stplg.seqnum
+261:14 u createlogs
 261:31 u .sctp.loggingmode
 262:5 u .stplg.createdld
 262:15 u dbname@10413
@@ -20040,6 +20052,7 @@ init Function 249:1-278:3 249:1-249:5
 13:11 u x@468
 13:13 u p@468
 13:31 u t@468
+13:34 u currlog
 13:51 u t@468
 14:3 u .stpm.setmeta
 14:11 u .stplg.dldir
@@ -20052,6 +20065,7 @@ init Function 249:1-278:3 249:1-249:5
 18:11 u x@600
 18:13 u p@600
 18:15 u t@600
+18:18 u currlog
 18:34 u t@600
 19:3 u .stpm.setmeta
 19:11 u .stplg.dldir
@@ -23270,6 +23284,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 359:1 d .proc.reqset
 360:8 u .proc.req
 361:8 u .proc.req
+362:15 u .proc
 362:21 u .proc.req
 363:4 u .lg.o
 364:4 d .proc.reqset
@@ -23328,6 +23343,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 417:9 d t@18836
 417:23 u .proc.readprocs
 417:33 u .proc.file
+419:18 u .proc
 419:24 u .proc.req
 420:15 u t@18836
 421:15 u t@18836
@@ -23379,12 +23395,15 @@ stopproc Variable 21:1-21:45 21:1-21:9
 446:21 u .proc.readprocfile
 446:34 u .proc.file
 446:40 u .proc.req
+449:13 u .proc
 449:19 u .proc.req
 450:2 u .err.ex
 450:85 u .proc.req
+450:101 u .proc
 450:107 u .proc.req
 451:2 u .lg.o
 451:75 u .proc.req
+451:80 u .proc
 451:86 u .proc.req
 454:1 d .lg.o
 454:7 u .lg.l
