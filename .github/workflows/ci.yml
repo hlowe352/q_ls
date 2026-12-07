@@ -56,7 +56,7 @@ jobs:
       contents: read
       checks: write # the test results check
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/checks
         with:
           os: ubuntu-latest
@@ -78,7 +78,7 @@ jobs:
       contents: read
       checks: write # the test results check
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/checks
         with:
           os: macos-latest
@@ -105,7 +105,7 @@ jobs:
       actions: read # main's latest coverage artifact
       pull-requests: write # the comment
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # diff-cover diffs against the PR's base
 
@@ -125,7 +125,7 @@ jobs:
 
       - name: keep main's coverage
         if: github.event_name == 'push'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: main-coverage
           path: ${{ runner.temp }}/coverage

@@ -1,6 +1,6 @@
 # Update PRs for the actions the workflows and the local actions use.
-# Third-party actions are pinned to commit SHAs; Dependabot bumps the SHA
-# and its version comment together.
+# Every action is pinned to a commit SHA, as the repository's Actions
+# settings require; Dependabot bumps the SHA and its version comment together.
 version: 2
 updates:
   - package-ecosystem: github-actions
