@@ -19,7 +19,7 @@ use crate::syntax_kind::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken
 ///
 /// A node holding an `Error` is left to that error: the checks are for a
 /// well-formed tree.
-pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
+pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>, warnings: &mut Vec<ParseError>) {
     unclosed_by_column0(root, errors);
     let mut broken = HashSet::new();
     for error in root.descendants().filter(|n| n.kind() == K::Error) {
@@ -44,7 +44,7 @@ pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
             K::DeleteExpr => deleted_columns(&node, errors),
             K::BinExpr => reserved_assignment(&node, errors),
             K::Lambda => param_slots(&node, errors),
-            K::ReturnExpr => return_outside_lambda(&node, errors),
+            K::ReturnExpr => return_outside_lambda(&node, errors, warnings),
             K::DictExpr | K::TableExpr => entry_names(&node, errors),
             _ => {}
         }
@@ -163,13 +163,23 @@ fn reserved_assignment(bin: &SyntaxNode, errors: &mut Vec<ParseError>) {
     }
 }
 
-/// A return outside a lambda that q always runs (`x:1;:1`, `f[:1]`)
-/// signals; one q may skip gets a warning in the server instead
-/// ([`Return::outside_lambda`]).
-fn return_outside_lambda(ret: &SyntaxNode, errors: &mut Vec<ParseError>) {
-    let runs = Return::cast(ret.clone()).and_then(|r| r.outside_lambda());
-    if runs == Some(Runs::Always) {
-        errors.push(ParseError::covering(ret, "q can't return outside a lambda"));
+/// A return outside a lambda signals when q runs it: an error where it
+/// always does (`x:1;:1`, `f[:1]`), a warning where it may skip it
+/// (`if[0b;:1]`, `a::(:1)`; [`Return::outside_lambda`]).
+fn return_outside_lambda(
+    ret: &SyntaxNode,
+    errors: &mut Vec<ParseError>,
+    warnings: &mut Vec<ParseError>,
+) {
+    match Return::cast(ret.clone()).and_then(|r| r.outside_lambda()) {
+        Some(Runs::Always) => {
+            errors.push(ParseError::covering(ret, "q can't return outside a lambda"));
+        }
+        Some(Runs::Maybe) => warnings.push(ParseError::covering(
+            ret,
+            "a return outside a lambda: q signals 'nyi if it runs it",
+        )),
+        None => {}
     }
 }
 

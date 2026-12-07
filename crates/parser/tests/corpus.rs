@@ -133,6 +133,9 @@ const CLEAN: &[&str] = &[
     "x:1\nif[0b;\n :1]",
     "a::(:1)",
     "a::1+(:1)",
+    "a::1;:2",
+    "a.b::(:1)",
+    "a:: (:1)",
     "\\d .ns\na::(:1)\n\\d .",
     // A qSQL column named by a name, through parentheses, or a compound
     // assignment; a pattern inside a column's value is ordinary code.

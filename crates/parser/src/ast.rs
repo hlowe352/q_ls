@@ -403,7 +403,7 @@ impl Return {
     /// (`'nyi`, or `'type` in a qSQL clause): always (`x:1;:1`, `f[:1]`), or
     /// maybe, on a path q may skip: past the first argument of a
     /// [control word](Call::control_word) (`if[0b;:1]` runs), or in a
-    /// view's body (`a::(:1)` runs until `a` is read). `None` in a lambda,
+    /// view's body (`a::(:1)` runs until `a` is read; [`in_view_line`]). `None` in a lambda,
     /// where it returns; inside another return, which goes first; or as a
     /// verb's right operand (`x+ :y`), which the parser reports.
     #[must_use]
@@ -420,7 +420,8 @@ impl Return {
             }
             let branch =
                 Call::of_arg(&node).is_some_and(|(call, i)| i > 0 && call.control_word().is_some());
-            if branch || is_view_body(&node) {
+            let root = node.parent().is_some_and(|p| p.kind() == K::Root);
+            if branch || (root && in_view_line(&node)) {
                 runs = Runs::Maybe;
             }
         }
@@ -428,15 +429,43 @@ impl Return {
     }
 }
 
-/// Is `node` the body of a view, `a::body`: `::` to a name without a dot
-/// (outside a lambda, where `::` assigns a global)?
-fn is_view_body(node: &SyntaxNode) -> bool {
-    node.parent().and_then(Assign::cast).is_some_and(|a| {
-        a.op() == K::ColonColon
-            && a.value().as_ref() == Some(node)
-            && a.target()
-                .is_some_and(|t| t.kind() == K::IdentExpr && !t.text().contains_char('.'))
-    })
+/// Is the top-level statement `stmt` part of a view's body: on a q line
+/// (with the indented lines that continue it) whose first thing is `name::`, `::` touching a name that doesn't start
+/// with a dot (`a::`, `a.b::`)? Its body runs to the line's end only when
+/// `name` is read (`a::1;:2` runs). Any other `::` assigns at once
+/// (`;a::(:1)`, `a ::(:1)`, `(a)::(:1)`, `.a::(:1)`, `x:1;a::(:1)` signal).
+fn in_view_line(stmt: &SyntaxNode) -> bool {
+    // The q line's first thing: the nearest one at column 0, as indented
+    // lines continue the q line (`a::(:1)` then ` ;:2`).
+    let at_column0 = |e: &SyntaxElement| {
+        let first = match e {
+            SyntaxElement::Node(n) => crate::first_token(n),
+            SyntaxElement::Token(t) => Some(t.clone()),
+        };
+        first.is_some_and(|t| t.prev_token().is_none_or(|p| p.kind() == K::Newline))
+    };
+    let mut head = None;
+    let before = std::iter::successors(Some(SyntaxElement::Node(stmt.clone())), |e| {
+        e.prev_sibling_or_token()
+    });
+    for e in before.filter(|e| !e.kind().is_trivia() && e.kind() != K::Newline) {
+        let start = at_column0(&e);
+        head = Some(e);
+        if start {
+            break;
+        }
+    }
+    let assign = head
+        .and_then(SyntaxElement::into_node)
+        .and_then(|h| h.first_child())
+        .and_then(Binary::cast);
+    let Some((name, op)) = assign.and_then(|a| Some((a.left()?, a.verb()?))) else {
+        return false;
+    };
+    op.kind() == K::ColonColon
+        && name.kind() == K::IdentExpr
+        && name.text_range().end() == op.text_range().start()
+        && crate::first_token(&name).is_some_and(|t| !t.text().starts_with('.'))
 }
 
 /// Functional amend: `@[d;i;f]`, `@[d;i;f;y]`, `.[d;i;f]` or

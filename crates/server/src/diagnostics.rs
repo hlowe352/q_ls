@@ -3,7 +3,7 @@ use crate::config::Config;
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::SyntaxKind;
-use q_parser::ast::{Call, Return, Runs};
+use q_parser::ast::Call;
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
 
@@ -12,20 +12,19 @@ pub fn compute_diagnostics(
     workspace: &WorkspaceIndex,
     config: &Config,
 ) -> Vec<Diagnostic> {
-    let errors = doc.parse().errors.iter().map(|err| {
-        diagnostic(
-            doc,
-            err.offset,
-            err.len,
-            DiagnosticSeverity::ERROR,
-            err.message.clone(),
-        )
-    });
+    let parse = doc.parse();
+    let errors = parse.errors.iter().map(|e| (e, DiagnosticSeverity::ERROR));
+    let warnings = parse
+        .warnings
+        .iter()
+        .map(|e| (e, DiagnosticSeverity::WARNING));
+    let errors = errors
+        .chain(warnings)
+        .map(|(e, severity)| diagnostic(doc, e.offset, e.len, severity, e.message.clone()));
     errors
         .chain(unresolved_reference_warnings(doc, workspace, config))
         .chain(dictionary_dot_warnings(doc, workspace))
         .chain(rank_warnings(doc, workspace))
-        .chain(return_warnings(doc))
         .collect()
 }
 
@@ -174,30 +173,6 @@ fn rank_warnings<'a>(
                     format!("takes {rank} argument{s}, given {args}: q signals 'rank"),
                 )
             })
-        })
-}
-
-/// Warn on a return outside a lambda on a path q may skip: a branch
-/// (`if[0b;:1]`) or a view's body (`a::(:1)`). q signals `'nyi` if it runs
-/// it; where q always does, the parser reports it
-/// ([`Return::outside_lambda`]).
-fn return_warnings(doc: &Document) -> impl Iterator<Item = Diagnostic> + '_ {
-    let root = doc.parse().syntax();
-    root.descendants()
-        .filter_map(Return::cast)
-        .filter(|r| r.outside_lambda() == Some(Runs::Maybe))
-        .map(|r| {
-            let range = r.syntax().text_range();
-            let start = q_parser::first_token(r.syntax())
-                .map_or(range, |t| t.text_range())
-                .start();
-            diagnostic(
-                doc,
-                start.into(),
-                (range.end() - start).into(),
-                DiagnosticSeverity::WARNING,
-                "a return outside a lambda: q signals 'nyi if it runs it".to_string(),
-            )
         })
 }
 
@@ -387,6 +362,12 @@ mod tests {
         ("do[0;:1]", &[":1"]), ("while[0b;:1]", &[":1"]),
         ("if[1b;if[0b;:1]]", &[":1"]),
         ("a::(:1)", &[":1"]), ("a::1+(:1)", &[":1"]),                 // a view's body
+        ("a.b::(:1)", &[":1"]), ("a:: (:1)", &[":1"]),
+        ("/ c\na::1;:2", &[":2"]), ("x:1 / c\na::1;:2", &[":2"]),      // past a comment
+        ("a::1;:2", &[":2"]),
+        ("a::(:1)\n ;:2", &[":1", ":2"]), ("a::1\n ;b::(:1)", &[":1"]),  // an indented line continues it
+        ("a::(:1)\n  ;b:2;:3", &[":1", ":3"]), ("a::1;if[1b;:2]", &[":2"]),             // ...to the line's end
+        ("x:1;a::(:1)", &[]), ("(a)::(:1)", &[]), ("b:a::(:1)", &[]),  // no view: an error
         ("\\d .ns\na::(:1)\n\\d .", &[":1"]),
         ("{[]if[0b;:1]}[]", &[]), ("{:1}[]", &[]), ("{d::(:1)}", &[]),  // in a lambda
         (":1", &[]), ("$[0b;:1]", &[]), (".ns.f::(:1)", &[]),          // always run: an error
