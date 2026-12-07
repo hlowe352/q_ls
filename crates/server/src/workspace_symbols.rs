@@ -53,6 +53,17 @@ fn matches(query: &str, name: &str) -> bool {
 mod tests {
     use super::*;
     use crate::workspace_index::tests::{doc, index, markers, uri};
+    use serde_json::{Value, json};
+
+    /// The symbols found for `query`, as a client receives them, sorted.
+    fn found(idx: &WorkspaceIndex, query: &str) -> Vec<Value> {
+        let mut found: Vec<Value> = workspace_symbols(idx, query)
+            .iter()
+            .map(|s| serde_json::to_value(s).unwrap())
+            .collect();
+        found.sort_by_key(ToString::to_string);
+        found
+    }
 
     #[test]
     fn definitions_matching_the_query() {
@@ -70,24 +81,21 @@ mod tests {
         for (case, query, kinds) in cases {
             let (src, _, want) = markers(case);
             let d = doc(&src);
-            let mut idx = WorkspaceIndex::default();
-            idx.insert(uri("a.q"), doc(&src));
-            let mut found: Vec<(usize, char)> = workspace_symbols(&idx, query)
-                .into_iter()
+            let idx = index(&[("a.q", &src)]);
+            let mut sites: Vec<(usize, char)> = found(&idx, query)
+                .iter()
                 .map(|s| {
-                    let OneOf::Left(at) = s.location else {
-                        unreachable!("every symbol has a range")
-                    };
-                    let kind = if s.kind == SymbolKind::FUNCTION {
+                    let start = serde_json::from_value(s["location"]["range"]["start"].clone());
+                    let kind = if s["kind"] == json!(SymbolKind::FUNCTION) {
                         'F'
                     } else {
                         'V'
                     };
-                    (d.offset_of(at.range.start), kind)
+                    (d.offset_of(start.unwrap()), kind)
                 })
                 .collect();
-            found.sort_unstable();
-            let (sites, found_kinds): (Vec<usize>, String) = found.into_iter().unzip();
+            sites.sort_unstable();
+            let (sites, found_kinds): (Vec<usize>, String) = sites.into_iter().unzip();
             assert_eq!((sites, found_kinds.as_str()), (want, kinds), "{case}");
         }
     }
@@ -95,14 +103,10 @@ mod tests {
     #[test]
     fn definitions_in_every_file() {
         let idx = index(&[("a.q", "f:1"), ("b.q", "f:2; g:3")]);
-        let mut files: Vec<String> = workspace_symbols(&idx, "f")
-            .into_iter()
-            .filter_map(|s| match s.location {
-                OneOf::Left(at) => Some(at.uri.to_string()),
-                OneOf::Right(_) => None,
-            })
+        let files: Vec<Value> = found(&idx, "f")
+            .iter()
+            .map(|s| s["location"]["uri"].clone())
             .collect();
-        files.sort();
-        assert_eq!(files, [uri("a.q").to_string(), uri("b.q").to_string()]);
+        assert_eq!(files, [uri("a.q").as_str(), uri("b.q").as_str()]);
     }
 }
