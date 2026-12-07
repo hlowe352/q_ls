@@ -6,7 +6,8 @@ use std::path::Path;
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    /// Identifiers to skip when emitting "unresolved reference" warnings.
+    /// Globals, fully qualified, to skip when emitting "unresolved
+    /// reference" warnings.
     /// Useful for names assigned dynamically (e.g. via `@[.proc;...]`).
     pub suppress_unresolved: HashSet<String>,
 }
