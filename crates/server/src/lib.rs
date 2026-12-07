@@ -5,6 +5,7 @@ mod binder;
 #[cfg(test)]
 mod binding_oracle;
 mod builtins;
+mod call_hierarchy;
 mod completion;
 mod config;
 mod diagnostics;
@@ -134,5 +135,11 @@ pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
         references::find_references(doc, pos, true, &uri, &workspace);
         rename::prepare_rename(doc, pos, &workspace);
         rename::rename(doc, pos, "renamed", &uri, &workspace);
+        for item in call_hierarchy::prepare(doc, pos, &uri, &workspace) {
+            call_hierarchy::outgoing(&item, &workspace);
+            for call in call_hierarchy::incoming(&item, &workspace) {
+                call_hierarchy::outgoing(&call.from, &workspace);
+            }
+        }
     }
 }

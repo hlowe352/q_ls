@@ -68,6 +68,28 @@ impl WorkspaceIndex {
     pub fn target(&self, doc: &Document, name: &Name) -> (Symbol, TextRange) {
         name.target(|q| self.is_defined(doc, q))
     }
+
+    /// Each name reading `symbol`, with the part that spells it
+    /// ([`Name::reads`]): in `doc` (at `uri`), and for a global in every
+    /// other file.
+    pub fn reads<'a>(
+        &'a self,
+        uri: &'a Uri,
+        doc: &'a Document,
+        symbol: &'a Symbol,
+    ) -> impl Iterator<Item = (&'a Uri, &'a Document, &'a Name, TextRange)> {
+        let others = self
+            .files()
+            .filter(move |(u, _)| *u != uri && matches!(symbol, Symbol::Global(_)));
+        std::iter::once((uri, doc))
+            .chain(others)
+            .flat_map(move |(u, d)| {
+                d.bindings().names().iter().filter_map(move |n| {
+                    let range = n.reads(symbol, |q| self.is_defined(d, q))?;
+                    Some((u, d, n, range))
+                })
+            })
+    }
 }
 
 #[cfg(test)]

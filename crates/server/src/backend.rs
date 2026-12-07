@@ -234,6 +234,7 @@ impl LanguageServer for QLanguageServer {
                 references_provider: Some(OneOf::Left(true)),
                 document_symbol_provider: Some(OneOf::Left(true)),
                 workspace_symbol_provider: Some(OneOf::Left(true)),
+                call_hierarchy_provider: Some(CallHierarchyServerCapability::Simple(true)),
                 rename_provider: Some(OneOf::Right(RenameOptions {
                     prepare_provider: Some(true),
                     work_done_progress_options: WorkDoneProgressOptions::default(),
@@ -495,6 +496,40 @@ impl LanguageServer for QLanguageServer {
             ))
         })
         .await
+    }
+
+    async fn prepare_call_hierarchy(
+        &self,
+        params: CallHierarchyPrepareParams,
+    ) -> Result<Option<Vec<CallHierarchyItem>>> {
+        let tdp = params.text_document_position_params;
+        let uri = &tdp.text_document.uri;
+        self.with_doc(uri, |doc, ws| {
+            Some(crate::call_hierarchy::prepare(doc, tdp.position, uri, ws))
+        })
+        .await
+    }
+
+    async fn incoming_calls(
+        &self,
+        params: CallHierarchyIncomingCallsParams,
+    ) -> Result<Option<Vec<CallHierarchyIncomingCall>>> {
+        let st = self.state.read().await;
+        Ok(Some(crate::call_hierarchy::incoming(
+            &params.item,
+            &st.index,
+        )))
+    }
+
+    async fn outgoing_calls(
+        &self,
+        params: CallHierarchyOutgoingCallsParams,
+    ) -> Result<Option<Vec<CallHierarchyOutgoingCall>>> {
+        let st = self.state.read().await;
+        Ok(Some(crate::call_hierarchy::outgoing(
+            &params.item,
+            &st.index,
+        )))
     }
 
     async fn symbol(
