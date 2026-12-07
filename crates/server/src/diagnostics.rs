@@ -45,7 +45,8 @@ fn diagnostic(
 
 /// Warn on uses of a global whose target ([`WorkspaceIndex::target`]: `t`
 /// of `t.c`) is defined neither in this file nor in the workspace, unless
-/// the config's `suppress_unresolved` names it. A name is also defined when
+/// the config's `suppress_unresolved` names its global (`.ns.a` for a bare
+/// `a` under `\d .ns`). A name is also defined when
 /// it is a prefix of one at a dot (`.u` and `ab` are namespaces once `.u.x`
 /// or `ab.b` exist).
 fn unresolved_reference_warnings<'a>(
@@ -61,7 +62,7 @@ fn unresolved_reference_warnings<'a>(
         let text = &doc.text()[name.range];
         let resolved = name.is_def()
             || matches!(workspace.target(doc, name).0, Symbol::Global(t) if workspace.is_defined(doc, &t))
-            || config.suppress_unresolved.contains(text)
+            || config.suppress_unresolved.contains(qualified.as_str())
             || {
                 let member = format!("{qualified}.");
                 let mut defined = bindings
@@ -181,8 +182,13 @@ mod tests {
 
     /// Names flagged as unresolved in `src`, in source order.
     fn unresolved(src: &str) -> Vec<String> {
+        unresolved_with(src, &Config::default())
+    }
+
+    /// Names flagged as unresolved in `src` under `config`, in source order.
+    fn unresolved_with(src: &str, config: &Config) -> Vec<String> {
         let doc = Document::new(src.to_string(), 0);
-        let diags = compute_diagnostics(&doc, &WorkspaceIndex::default(), &Config::default());
+        let diags = compute_diagnostics(&doc, &WorkspaceIndex::default(), config);
         diags
             .into_iter()
             .filter_map(|d| {
@@ -192,8 +198,8 @@ mod tests {
             .collect()
     }
 
-    /// `(source, exact unresolved names)`. Cross-file resolution and the
-    /// `suppress_unresolved` config are covered end-to-end in tests/lsp.rs.
+    /// `(source, exact unresolved names)`. Cross-file resolution and
+    /// loading the config are covered end-to-end in tests/lsp.rs.
     #[rustfmt::skip]
     const UNRESOLVED: &[(&str, &[&str])] = &[
         ("f:{[x] x+y}", &["y"]),
@@ -226,6 +232,18 @@ mod tests {
         ("\\d .foo\nval:42\n\\d .\nshow val", &["val"]),    // back at root: `val` is `.foo.val`
         ("\\d .cache\ncache:([id:`u#`long$()] )\nfuncs:(`u#`long$())!()\n\\d .\nuse:.cache.cache", &[]),
         ("loadf:loadf0[0b]   /load a file if it hasn't been loaded", &["loadf0"]), // not comment words
+    ];
+
+    /// `(suppress_unresolved, source, exact unresolved names)`. An entry
+    /// names a global: under `\d .ns` a bare `a` is `.ns.a`, never root `a`.
+    #[rustfmt::skip]
+    const SUPPRESSED: &[(&[&str], &str, &[&str])] = &[
+        (&["a"], "a", &[]),
+        (&[".ns.a"], ".ns.a", &[]),
+        (&[".ns.a"], "\\d .ns\na", &[]),
+        (&[".ns.a"], "\\d .ns\nf:{a}", &[]),
+        (&["a"], "\\d .ns\na", &["a"]),                      // root `a` is another name
+        (&[".ns.a"], "a", &["a"]),
     ];
 
     /// Dot notation on a global defined only as a keyed table or a
@@ -450,6 +468,16 @@ mod tests {
     fn unresolved_references() {
         for (src, want) in UNRESOLVED {
             assert_eq!(unresolved(src), *want, "source {src:?}");
+        }
+    }
+
+    #[test]
+    fn suppressed_unresolved() {
+        for (names, src, want) in SUPPRESSED {
+            let config = Config {
+                suppress_unresolved: names.iter().map(ToString::to_string).collect(),
+            };
+            assert_eq!(unresolved_with(src, &config), *want, "{names:?} on {src:?}");
         }
     }
 

@@ -59,7 +59,8 @@ Each workspace folder is indexed from the git root containing it, as is an
 opened file outside them all; names resolve across every root, so code split
 over several repos works together. `.gitignore` / `.ignore` apply, and hidden
 directories are skipped. An optional `.q-ls.json` in a root (reloaded when it
-changes) lists names defined only at run time, so they don't warn as
+changes) lists globals defined only at run time, fully qualified (a bare
+`proctype` under `\d .proc` is `.proc.proctype`), so they don't warn as
 unresolved in that root's files:
 
 ```json
