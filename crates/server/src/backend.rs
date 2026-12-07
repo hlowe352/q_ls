@@ -233,6 +233,7 @@ impl LanguageServer for QLanguageServer {
                 definition_provider: Some(OneOf::Left(true)),
                 references_provider: Some(OneOf::Left(true)),
                 document_symbol_provider: Some(OneOf::Left(true)),
+                workspace_symbol_provider: Some(OneOf::Left(true)),
                 rename_provider: Some(OneOf::Right(RenameOptions {
                     prepare_provider: Some(true),
                     work_done_progress_options: WorkDoneProgressOptions::default(),
@@ -494,6 +495,15 @@ impl LanguageServer for QLanguageServer {
             ))
         })
         .await
+    }
+
+    async fn symbol(
+        &self,
+        params: WorkspaceSymbolParams,
+    ) -> Result<Option<WorkspaceSymbolResponse>> {
+        let st = self.state.read().await;
+        let symbols = crate::workspace_symbols::workspace_symbols(&st.index, &params.query);
+        Ok(Some(WorkspaceSymbolResponse::Nested(symbols)))
     }
 }
 
