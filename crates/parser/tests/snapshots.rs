@@ -1230,5 +1230,5 @@ fn script_oracle() {
         .chain(INVALID_LITERALS.iter().copied())
         .chain(COMMANDS_IN_BRACKETS.iter().copied())
         .chain(COMMANDS.iter().copied());
-    common::script_oracle(sources);
+    common::script_oracle(sources, &[]);
 }

@@ -116,7 +116,7 @@ fn script_oracle() {
         include_str!("../../../test_data/qsql.q"),
         include_str!("../../../test_data/errors.q"),
     ];
-    common::script_oracle(CLEAN.iter().copied().chain(test_data));
+    common::script_oracle(CLEAN.iter().copied().chain(test_data), &[]);
 }
 
 #[rustfmt::skip]
