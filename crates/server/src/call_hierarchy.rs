@@ -17,7 +17,7 @@ use smol_str::SmolStr;
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
 
-use crate::binder::Symbol;
+use crate::binder::{Name, Symbol};
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 
@@ -50,15 +50,12 @@ pub fn incoming(
     item: &CallHierarchyItem,
     workspace: &WorkspaceIndex,
 ) -> Vec<CallHierarchyIncomingCall> {
-    let Some((doc, Some(def))) = resolve(item, workspace) else {
-        return Vec::new();
-    };
-    let Some(symbol) = doc.bindings().name_at(def as usize).map(|n| &n.symbol) else {
+    let Some((doc, Some(function))) = resolve(item, workspace) else {
         return Vec::new();
     };
     // Ordered, so callers come in the same order each time.
     let mut by_caller: BTreeMap<(&Uri, Option<u32>), Vec<Range>> = BTreeMap::new();
-    let reads = workspace.reads(&item.uri, doc, symbol);
+    let reads = workspace.reads(&item.uri, doc, &function.name.symbol);
     for (uri, d, _, range) in reads.filter(|(_, _, n, _)| !n.is_def()) {
         let caller = d.bindings().caller(range.start().into());
         let ranges = by_caller.entry((uri, caller)).or_default();
@@ -88,7 +85,7 @@ pub fn outgoing(
         return Vec::new();
     };
     let bindings = doc.bindings();
-    let lambda = scope.and_then(|def| bindings.function(def));
+    let lambda = scope.map(|f| f.lambda);
     let names = bindings.names();
     let names = match lambda {
         Some(l) => {
@@ -129,19 +126,42 @@ fn functions(workspace: &WorkspaceIndex, qualified: &str) -> Vec<CallHierarchyIt
         .collect()
 }
 
+/// A global definition that makes a function.
+struct Function<'a> {
+    name: &'a Name,
+    qualified: &'a str,
+    lambda: TextRange,
+}
+
+impl<'a> Function<'a> {
+    /// The definition at `def` in `doc`, if it gives a global a function.
+    fn at(doc: &'a Document, def: u32) -> Option<Self> {
+        let bindings = doc.bindings();
+        let lambda = bindings.function(def)?;
+        let name = bindings
+            .name_at(def as usize)
+            .filter(|n| n.range.start() == def.into())?;
+        let Symbol::Global(qualified) = &name.symbol else {
+            return None;
+        };
+        Some(Self {
+            name,
+            qualified,
+            lambda,
+        })
+    }
+}
+
 /// The function the global definition at `def` makes, if it makes one,
 /// named by its qualified name and spanning the name and its lambda.
 fn function_item(uri: &Uri, doc: &Document, def: u32) -> Option<CallHierarchyItem> {
-    let bindings = doc.bindings();
-    let lambda = bindings.function(def)?;
-    let name = bindings
-        .name_at(def as usize)
-        .filter(|n| n.range.start() == def.into())?;
-    let Symbol::Global(q) = &name.symbol else {
-        return None;
-    };
+    let Function {
+        name,
+        qualified,
+        lambda,
+    } = Function::at(doc, def)?;
     Some(CallHierarchyItem {
-        name: q.to_string(),
+        name: qualified.to_string(),
         kind: SymbolKind::FUNCTION,
         tags: None,
         detail: None,
@@ -170,18 +190,18 @@ fn script_item(uri: &Uri, doc: &Document) -> CallHierarchyItem {
     }
 }
 
-/// The document `item` is in, with the global definition it is (`None`
-/// for a script's top level). `None` when the document no longer has it.
+/// The document `item` is in, with the function it is (`None` for a
+/// script's top level). `None` when the document no longer has it.
 fn resolve<'a>(
     item: &CallHierarchyItem,
     workspace: &'a WorkspaceIndex,
-) -> Option<(&'a Document, Option<u32>)> {
+) -> Option<(&'a Document, Option<Function<'a>>)> {
     let doc = workspace.get(&item.uri)?;
     if item.kind == SymbolKind::FILE {
         return Some((doc, None));
     }
     let def = u32::try_from(doc.offset_of(item.selection_range.start)).ok()?;
-    function_item(&item.uri, doc, def).map(|_| (doc, Some(def)))
+    Some((doc, Some(Function::at(doc, def)?)))
 }
 
 #[cfg(test)]
@@ -347,6 +367,12 @@ mod tests {
         let a = uri("a.q");
         let mut item = prepare(idx.get(&a).unwrap(), Position::new(0, 0), &a, &idx).remove(0);
         item.selection_range = Range::new(Position::new(0, 3), Position::new(0, 4));
+        assert_eq!(
+            (incoming(&item, &idx), outgoing(&item, &idx)),
+            (vec![], vec![])
+        );
+        // Nor does one naming a local function.
+        let idx = index(&[("a.q", "f:{g:{x}; g 1}")]);
         assert_eq!(
             (incoming(&item, &idx), outgoing(&item, &idx)),
             (vec![], vec![])
