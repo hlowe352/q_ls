@@ -30,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 use q_parser::ast::{
     self, Amend, Apply, Assign, Binary, Call, Dict, Lambda, Literal, Select, Table, Target, unparen,
 };
-use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
+use q_parser::{COMMAND_BLANKS, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 use smol_str::SmolStr;
 
 use crate::builtins::is_builtin;
@@ -591,12 +591,15 @@ fn amended_namespace(amend: &Amend) -> Option<SmolStr> {
 /// The namespace `node` switches to: `\d .ns` / `\d .`, or
 /// `system "d .ns"`. A bare `\d` (`system "d"`) only shows the current
 /// one, and `\d.ns` is a shell command: `d` takes its namespace after a
-/// blank, and only the first word (`\d .ns x` is `\d .ns`).
+/// blank, and only the first word (`\d .ns x` is `\d .ns`). A newline is
+/// no blank: with ` x` on a line q joins to it, the namespace is `.ns` and
+/// a newline.
 fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
     let cmd = match node.kind() {
         SyntaxKind::SystemCmdStmt => {
+            // q drops each line's `\r` before joining lines to a command.
             let t = tokens(node).find(|t| t.kind() == SyntaxKind::SystemCmd)?;
-            t.text()[1..].to_string()
+            t.text()[1..].replace("\r\n", "\n")
         }
         SyntaxKind::ApplyExpr => {
             let apply = Apply::cast(node.clone())?;
@@ -610,8 +613,8 @@ fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
     };
     let directive = cmd
         .strip_prefix('d')
-        .filter(|d| d.starts_with([' ', '\t']))?;
-    match directive.split([' ', '\t', '\r']).find(|w| !w.is_empty())? {
+        .filter(|d| d.starts_with(COMMAND_BLANKS))?;
+    match directive.split(COMMAND_BLANKS).find(|w| !w.is_empty())? {
         "." => Some(SmolStr::default()),
         ns if ns.starts_with('.') => Some(SmolStr::new(ns)),
         _ => None,

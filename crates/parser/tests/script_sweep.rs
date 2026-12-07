@@ -58,28 +58,15 @@ const INSERTS: &[&str] = &[
 /// match. Each must match one, so the list only shrinks.
 const KNOWN: &[common::Known] = &[
     (
-        "#243: an indented line continues the system command before it",
-        // q signals on the joined command, or runs it with the line as an
-        // argument (`\d .` then ` !(x;y)`), where q-ls reads the line as a
-        // statement and finds an error in it.
-        |src, disagreement| {
-            // The indented lines right after a command, which q joins to it.
-            let lines: Vec<&str> = src.lines().collect();
-            let joined: Vec<&str> = lines
-                .windows(2)
-                .filter(|w| w[0].len() > 1 && w[0].starts_with('\\') && w[1].starts_with(' '))
-                .map(|w| w[1].trim())
-                .collect();
-            match disagreement {
-                Disagreement::Signals(_) => {
-                    disagreement.q_error() == Some("nyi") && !joined.is_empty()
-                }
-                Disagreement::Runs(statement) => statement
-                    .lines()
-                    .next()
-                    .is_some_and(|l| joined.contains(&l.trim())),
-                _ => false,
-            }
+        "kept: q-ls checks no system command's arguments (`\\l file.q` with a line joined is 'nyi)",
+        // q names where it signalled on its second line: `  [2]  t.q:5: \l file.q`.
+        |_, disagreement| match disagreement {
+            Disagreement::Signals(output) => output
+                .lines()
+                .nth(1)
+                .and_then(|l| l.split_once(".q:")?.1.split_once(": "))
+                .is_some_and(|(_, code)| code.starts_with('\\')),
+            _ => false,
         },
     ),
     (
