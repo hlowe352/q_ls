@@ -201,15 +201,10 @@ impl QLanguageServer {
         tokio::spawn(async move {
             let dir = root.clone();
             let scan = tokio::task::spawn_blocking(move || collect_q_files(&dir));
-            let files = match scan.await {
-                Ok(files) => files,
-                // Finished all the same: other files' checks run without it.
-                Err(e) => {
-                    let msg = format!("q-ls: workspace indexing failed: {e}");
-                    client.log_message(MessageType::ERROR, msg).await;
-                    Vec::new()
-                }
-            };
+            // The scan drops unreadable files, so only a parser panic (which
+            // the fuzzer guards against) fails it: the panic hook reports it,
+            // and the root counts as scanned, so other files' checks still run.
+            let files = scan.await.unwrap_or_default();
             let n = files.len();
             let mut st = state.write().await;
             if !st.add_indexed(&root, files) {
