@@ -506,7 +506,13 @@ fn root_detected_from_first_opened_file_and_config_loaded() {
             .is_some_and(|m| m.contains("will detect from first opened file"))
     });
     let main = ws.uri("main.q");
-    s.open(&main, "helper dynamicName ghost");
+    // Published before the scan or after it: never a warning on `helper`.
+    let first = s.open(&main, "helper dynamicName ghost");
+    let first = messages(&first);
+    assert!(
+        first.is_empty() || first == ["unresolved reference `ghost`"],
+        "{first:?}"
+    );
     assert_eq!(s.wait_indexed(), "q-ls: indexed 1 .q files");
     // Diagnostics are re-published once the index (and config) are ready.
     let d = s.diagnostics(&main);

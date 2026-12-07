@@ -22,6 +22,10 @@ struct Root {
     folders: HashSet<PathBuf>,
     /// Found from an opened file: kept when its folders go.
     opened: bool,
+    /// Its scan has finished (or failed). Until every root's has, files
+    /// get only the diagnostics that read no other file, so a name defined
+    /// in a file not yet scanned doesn't warn.
+    indexed: bool,
 }
 
 #[derive(Default)]
@@ -77,15 +81,37 @@ impl State {
         }
     }
 
-    /// Diagnostics for `uri`, with the config of the root containing it.
+    /// Add the scanned `files` of `root` to the index (open documents keep
+    /// the editor's text) and mark it indexed; whether `root` is still a
+    /// root.
+    fn add_indexed(&mut self, root: &Path, files: Vec<(Uri, Document)>) -> bool {
+        let Some(r) = self.roots.get_mut(root) else {
+            return false;
+        };
+        r.indexed = true;
+        for (uri, doc) in files {
+            if !self.open.contains(&uri) {
+                self.index.insert(uri, doc);
+            }
+        }
+        true
+    }
+
+    /// Diagnostics for `uri`, with the config of the root containing it:
+    /// only those reading no other file while any root is being indexed,
+    /// as names resolve across every root.
     fn diagnostics(&self, uri: &Uri) -> Option<(Uri, Vec<Diagnostic>, i32)> {
         let doc = self.index.get(uri)?;
-        let default = Config::default();
-        let config = uri
-            .to_file_path()
-            .and_then(|p| self.root_of(&p))
-            .map_or(&default, |root| &root.config);
-        let diags = crate::diagnostics::compute_diagnostics(doc, &self.index, config);
+        let diags = if self.roots.values().all(|r| r.indexed) {
+            let default = Config::default();
+            let config = uri
+                .to_file_path()
+                .and_then(|p| self.root_of(&p))
+                .map_or(&default, |root| &root.config);
+            crate::diagnostics::compute_diagnostics(doc, &self.index, config)
+        } else {
+            crate::diagnostics::syntax_diagnostics(doc).collect()
+        };
         Some((uri.clone(), diags, doc.version()))
     }
 
@@ -175,23 +201,14 @@ impl QLanguageServer {
         tokio::spawn(async move {
             let dir = root.clone();
             let scan = tokio::task::spawn_blocking(move || collect_q_files(&dir));
-            let files = match scan.await {
-                Ok(files) => files,
-                Err(e) => {
-                    let msg = format!("q-ls: workspace indexing failed: {e}");
-                    client.log_message(MessageType::ERROR, msg).await;
-                    return;
-                }
-            };
+            // The scan drops unreadable files, so only a parser panic (which
+            // the fuzzer guards against) fails it: the panic hook reports it,
+            // and the root counts as scanned, so other files' checks still run.
+            let files = scan.await.unwrap_or_default();
             let n = files.len();
             let mut st = state.write().await;
-            if !st.roots.contains_key(&root) {
+            if !st.add_indexed(&root, files) {
                 return;
-            }
-            for (uri, doc) in files {
-                if !st.open.contains(&uri) {
-                    st.index.insert(uri, doc);
-                }
             }
             Self::publish(&client, st, State::open_diagnostics).await;
             let msg = format!("q-ls: indexed {n} .q files");
@@ -604,6 +621,49 @@ mod tests {
         st.remove_folder(&path("/s/sub"));
         assert!(st.rooted(&file("/s/y.q")));
         assert!(st.root_of(&path("/s-other/y.q")).is_none());
+    }
+
+    /// Files get the diagnostics that read other files only once every
+    /// root is indexed: before, `helper` from lib.q isn't known yet.
+    #[test]
+    fn workspace_diagnostics_wait_for_indexing() {
+        let file = |p: &str| -> Uri { format!("file:///r/{p}").parse().unwrap() };
+        let messages = |st: &State| -> Vec<String> {
+            let (_, diags, _) = st.diagnostics(&file("main.q")).unwrap();
+            diags.into_iter().map(|d| d.message).collect()
+        };
+        let mut st = State::default();
+        st.add_root(PathBuf::from("/r"), None);
+        st.open.insert(file("main.q"));
+        st.index.insert(
+            file("main.q"),
+            Document::new("helper ghost\nhelper[".into(), 1),
+        );
+        let syntax = messages(&st);
+        assert!(
+            syntax.iter().all(|m| !m.contains("unresolved")),
+            "{syntax:?}"
+        );
+        assert!(!syntax.is_empty(), "syntax errors still show");
+
+        let lib = (file("lib.q"), Document::new("helper:1".into(), 0));
+        let editor = (file("main.q"), Document::new("disk".into(), 0));
+        assert!(st.add_indexed(Path::new("/r"), vec![lib, editor]));
+        let mut want = syntax;
+        want.push("unresolved reference `ghost`".to_string());
+        assert_eq!(
+            messages(&st),
+            want,
+            "open text kept, workspace checks added"
+        );
+        assert!(!st.add_indexed(Path::new("/gone"), vec![]));
+
+        // A second root scanning holds them back again, in every root:
+        // `ghost` may be defined there.
+        st.add_root(PathBuf::from("/s"), None);
+        assert_eq!(messages(&st), want[..want.len() - 1]);
+        assert!(st.add_indexed(Path::new("/s"), vec![]));
+        assert_eq!(messages(&st), want);
     }
 
     #[test]
