@@ -1612,6 +1612,7 @@ checkcsv Function 59:1-73:140 59:1-59:9
   nulls Variable 72:13-72:93 72:13-72:18
   err Variable 73:28-73:131 73:28-73:31
 loadcsv Function 75:1-77:31 75:1-75:8
+  compressioncsv Variable 76:5-76:183 76:5-76:19
 traverse Function 79:1-79:110 79:1-79:9
   k Variable 79:29-79:36 79:29-79:30
 hdbstructure Function 81:1-99:36 81:1-81:13
@@ -1637,6 +1638,7 @@ showcomp Function 101:1-128:103 101:1-101:9
   t Variable 124:5-124:14 124:5-124:6
   t Variable 126:5-126:63 126:5-126:6
 compressfromtable Function 130:1-139:89 130:1-130:18
+  statstab Variable 131:5-131:98 131:5-131:13
   table Variable 134:5-134:86 134:5-134:10
 statstabupdate Function 141:1-143:132 141:1-141:15
 singlethreadcompress Function 145:1-149:10 145:1-145:21
@@ -1644,6 +1646,7 @@ multithreadcompress Function 151:1-155:10 151:1-151:20
 compressmaxage Function 158:1-161:6 158:1-158:15
 docompression Variable 163:1-163:35 163:1-163:14
 summarystats Function 165:1-177:71 165:1-165:13
+  statstab Variable 167:5-167:166 167:5-167:13
   compressedfiles Variable 168:5-168:61 168:5-168:20
   uncompressedfiles Variable 169:5-169:58 169:5-169:22
   memorysavings Variable 171:5-171:113 171:5-171:18
@@ -2012,6 +2015,8 @@ writedatapartition Function 69:1-82:3 69:1-69:19
   writepath Variable 74:2-74:52 74:2-74:11
 finish Function 84:1-97:3 84:1-84:7
 loadallfiles Function 100:1-145:3 100:1-100:13
+  partitions Variable 103:2-103:19 103:2-103:12
+  filesread Variable 104:2-104:15 104:2-104:11
   req Variable 110:2-110:46 110:2-110:5
   loadparams Variable 115:2-115:143 115:2-115:12
   reqtypes Variable 118:2-118:129 118:2-118:10
@@ -2463,6 +2468,7 @@ create Variable 37:5-37:105 37:5-37:11
 g Variable 38:5-38:105 38:5-38:6
 getSocket Variable 39:5-39:105 39:5-39:14
 connectdefault Function 44:1-48:58 44:1-44:15
+  connected Variable 46:2-46:106 46:2-46:11
 senddefault Function 51:1-59:6 51:1-51:12
   e Variable 52:31-52:63 52:31-52:32
   res Variable 57:2-57:37 57:2-57:5
@@ -3551,6 +3557,7 @@ dataformat Function 12:1-12:56 12:1-12:11
 updformat Function 13:1-13:85 13:1-13:10
 init Function 19:1-23:87 19:1-19:5
   new Variable 20:2-20:22 20:2-20:5
+  t Variable 21:2-21:10 21:2-21:3
 del Function 25:1-25:22 25:1-25:4
 close Function 28:1-28:60 28:1-28:6
 sel Function 33:1-33:14 33:1-33:4
@@ -4089,14 +4096,19 @@ numformat Function 3:1-3:56 3:1-3:10
 timeformat Function 4:1-4:97 4:1-4:11
 formatdict Function 5:1-5:127 5:1-5:11
 tablecount Function 7:1-15:31 7:1-7:11
+  .checks.errs Variable 8:5-8:21 8:5-8:17
   counts Variable 10:5-10:145 10:5-10:11
   c Variable 12:13-12:32 12:13-12:14
 hdbdatecheck Function 17:1-26:23 17:1-17:13
+  .checks.errs Variable 18:5-18:21 18:5-18:17
   counts Variable 19:5-19:103 19:5-19:11
 memorycheck Function 28:1-36:31 28:1-28:12
+  .checks.errs Variable 29:5-29:21 29:5-29:17
 symwcheck Function 38:1-46:31 38:1-38:10
+  .checks.errs Variable 39:5-39:21 39:5-39:17
   h Variable 41:10-41:23 41:10-41:11
 slowsubscriber Function 48:1-59:31 48:1-48:15
+  .checks.errs Variable 49:5-49:21 49:5-49:17
   slowsubs Variable 51:19-51:78 51:19-51:27
   subsdict Variable 52:9-52:41 52:9-52:17
 == common__os.q
@@ -4889,6 +4901,7 @@ SUBSCRIPTIONS Variable 9:1-9:137 9:1-9:14
 getsubscriptionhandles Function 11:1-15:3 11:1-11:23
   data Variable 13:3-13:128 13:3-13:7
 updatesubscriptions Function 17:1-22:3 17:1-17:20
+  .sub.SUBSCRIPTIONS Variable 21:3-21:125 21:3-21:21
 reconnectinit Variable 24:1-24:17 24:1-24:14
 reducesubs Function 26:1-47:3 26:1-26:11
   subtabs Variable 30:3-30:34 30:3-30:10
@@ -5344,6 +5357,8 @@ repairover Function 41:1-62:3 41:1-41:11
 --
 broadcast Variable 6:1-6:33 6:1-6:10
 init Function 8:1-8:35 8:1-8:5
+  w Variable 8:7-8:34 8:7-8:8
+  t Variable 8:19-8:30 8:19-8:20
 del Function 10:1-10:22 10:1-10:4
 sel Function 13:1-13:44 13:1-13:4
 pub Function 15:1-15:79 15:1-15:4
@@ -6762,6 +6777,7 @@ checkfreeformcolumns Function 125:1-141:3 125:1-125:21
 rollover Function 10:1-23:6 10:1-10:9
   A Variable 12:5-12:222 12:5-12:6
   A Variable 14:5-14:19 14:5-14:6
+  adjroll Variable 16:5-16:98 16:5-16:12
   rolltimeUTC Variable 18:5-18:49 18:5-18:16
   adjdata Variable 20:5-20:103 20:5-20:12
   querytimeUTC Variable 21:5-21:60 21:5-21:17
@@ -10409,6 +10425,7 @@ dashexec Function 8:1-10:3 8:1-8:9
 dashremote Function 16:1-18:3 16:1-16:11
 dashjoin Function 21:1-25:3 21:1-21:9
 dashps Function 27:1-38:3 27:1-27:7
+  dashparams Variable 31:5-31:61 31:5-31:15
 formatresponse Function 43:1-49:40 43:1-43:15
   res Variable 45:3-45:18 45:3-45:6
 init Function 52:1-59:3 52:1-52:5
@@ -10755,6 +10772,13 @@ readfunctionfile Function 42:1-48:3 42:1-42:17
 readpermissions Function 54:1-82:3 54:1-54:16
   f Variable 57:8-57:24 57:8-57:9
   files Variable 60:2-63:74 60:2-60:7
+  hosts Variable 70:2-70:58 70:2-70:7
+  users Variable 71:2-71:58 71:2-71:7
+  funcs Variable 72:2-72:63 72:2-72:7
+  HOSTPATTERNS Variable 74:2-74:50 74:2-74:14
+  USERTOKENS Variable 78:2-78:61 78:2-78:12
+  POWERUSERTOKENS Variable 79:9-79:82 79:9-79:24
+  BESPOKETOKENS Variable 81:9-81:132 81:9-81:22
 likeany Function 84:1-84:37 84:1-84:8
 loginvalid Function 86:1-86:144 86:1-86:11
 validuser Function 87:1-87:169 87:1-87:10
@@ -11112,6 +11136,7 @@ flushusage Function 55:1-55:86 55:1-55:11
 createlog Function 57:1-67:3 57:1-57:10
   basename Variable 58:2-58:66 58:2-58:10
   lf Variable 62:42-62:64 62:42-62:44
+  logh Variable 63:2-63:22 63:2-63:6
 readlog Function 70:1-75:132 70:1-70:8
 rolllog Function 79:1-81:26 79:1-79:8
 rolllogauto Function 83:1-83:105 83:1-83:12
@@ -11867,25 +11892,36 @@ virtualtable Variable 38:1-38:64 38:1-38:13
 publictrack Variable 39:1-39:47 39:1-39:12
 adduser Function 42:1-44:19 42:1-42:8
 removeuser Function 45:1-45:37 45:1-45:11
+  user Variable 45:16-45:36 45:16-45:20
 addgroup Function 46:1-48:20 46:1-46:9
 removegroup Function 49:1-49:48 49:1-49:12
+  groupinfo Variable 49:17-49:47 49:17-49:26
 addrole Function 50:1-50:31 50:1-50:8
 removerole Function 51:1-51:45 51:1-51:11
+  roleinfo Variable 51:16-51:44 51:16-51:24
 addtogroup Function 52:1-54:48 52:1-52:11
 removefromgroup Function 55:1-55:91 55:1-55:16
+  usergroup Variable 55:45-55:89 55:45-55:54
 assignrole Function 56:1-58:46 56:1-56:11
 unassignrole Function 59:1-59:84 59:1-59:13
+  userrole Variable 59:41-59:82 59:41-59:49
 addfunction Function 60:1-60:72 60:1-60:12
 removefunction Function 61:1-61:106 61:1-61:15
+  functiongroup Variable 61:48-61:104 61:48-61:61
 grantaccess Function 62:1-62:63 62:1-62:12
 revokeaccess Function 63:1-63:82 63:1-63:13
+  access Variable 63:43-63:80 63:43-63:49
 grantfunction Function 64:1-64:69 64:1-64:14
 revokefunction Function 65:1-65:94 65:1-65:15
   t Variable 65:34-65:57 65:34-65:35
+  function Variable 65:58-65:92 65:58-65:66
 createvirtualtable Function 66:1-66:80 66:1-66:19
 removevirtualtable Function 67:1-67:87 67:1-67:19
+  virtualtable Variable 67:49-67:85 67:49-67:61
 addpublic Function 68:1-68:55 68:1-68:10
+  publictrack Variable 68:17-68:54 68:17-68:28
 removepublic Function 69:1-69:53 69:1-69:13
+  publictrack Variable 69:18-69:52 69:18-69:29
 cloneuser Function 70:1-72:45 70:1-70:10
   ul Variable 70:65-70:116 70:65-70:67
 pdict Function 76:1-87:5 76:1-76:6
@@ -12728,7 +12764,9 @@ formatprocs Function 310:1-314:6 310:1-310:12
 getipctype Function 317:1-320:6 317:1-317:11
   tokens Variable 318:9-318:52 318:9-318:15
 startup Function 323:1-345:13 323:1-323:8
+  procstab Variable 325:5-325:59 325:5-325:13
   procs Variable 325:15-325:59 325:15-325:20
+  nontorqprocesstab Variable 326:5-326:110 326:5-326:22
   connectedprocs Variable 334:5-334:65 334:5-334:19
   procs Variable 335:5-335:83 335:5-335:10
   nontorqprocs Variable 336:5-336:102 336:5-336:17
@@ -14102,13 +14140,19 @@ writedownengine Function 87:1-102:4 87:1-87:16
   restemp1 Variable 90:3-90:62 90:3-90:11
   restemp2 Variable 91:3-91:66 91:3-91:11
   restemp3 Variable 92:3-92:27 92:3-92:11
+  .dqe.resultstab Variable 93:3-93:28 93:3-93:18
+  .dqe.resultstab Variable 95:3-95:28 95:3-95:18
+  .dqe.resultstab Variable 97:3-97:28 97:3-97:18
   hdbs Variable 99:3-99:72 99:3-99:7
 writedownadvanced Function 104:1-119:4 104:1-104:18
   dbprocs Variable 106:3-106:118 106:3-106:10
   advtemp1 Variable 107:3-107:63 107:3-107:11
   advtemp2 Variable 108:3-108:67 108:3-108:11
   advtemp3 Variable 109:3-109:28 109:3-109:11
+  .dqe.advancedres Variable 110:3-110:29 110:3-110:19
+  .dqe.advancedres Variable 112:3-113:105 112:3-112:19
   advtemp2 Variable 112:21-113:105 112:21-112:29
+  .dqe.advancedres Variable 114:3-114:29 114:3-114:19
   hdbs Variable 116:3-116:72 116:3-116:7
 .dqe.currentpartition Variable 123:1-123:42 123:1-123:22
 .servers.CONNECTIONS Variable 126:1-126:84 126:1-126:21
@@ -14118,6 +14162,10 @@ writedownadvanced Function 104:1-119:4 104:1-104:18
   restemp2 Variable 133:3-133:66 133:3-133:11
   advtemp1 Variable 134:3-134:63 134:3-134:11
   advtemp2 Variable 135:3-135:67 135:3-135:11
+  .dqe.resultstab Variable 136:3-136:28 136:3-136:18
+  .dqe.advancedres Variable 137:3-137:29 137:3-137:19
+  .dqe.resultstab Variable 139:3-139:28 139:3-139:18
+  .dqe.advancedres Variable 140:3-140:29 140:3-140:19
   hdbs Variable 143:3-143:72 143:3-143:7
   .dqe.currentpartition Variable 158:3-158:29 158:3-158:24
   .eodtime.nextroll Variable 161:5-161:73 161:5-161:22
@@ -14455,6 +14503,7 @@ csvloader Function 16:1-29:3 16:1-16:10
   fullcsv Variable 17:2-17:135 17:2-17:9
   check Variable 18:2-18:72 18:2-18:7
   nullrows Variable 23:2-23:93 23:2-23:10
+  filealertercsv Variable 25:2-25:41 25:2-25:16
 loadprocessed Function 32:1-35:85 32:1-32:14
 find Function 38:1-42:49 38:1-38:5
   findstring Variable 39:2-39:125 39:2-39:12
@@ -15272,6 +15321,7 @@ valp Variable 88:1-88:78 88:1-88:5
 val Variable 89:1-89:63 89:1-89:4
 eod Variable 91:1-91:7 91:1-91:4
 seteod Function 92:1-92:61 92:1-92:7
+  eod Variable 92:53-92:59 92:53-92:56
 checkeod Function 93:1-93:129 93:1-93:9
   ids Variable 93:51-93:63 93:51-93:54
 queryid Variable 96:1-96:10 96:1-96:8
@@ -15698,6 +15748,8 @@ runnow Variable 6:1-6:31 6:1-6:7
 inputcsv Variable 9:1-9:25 9:1-9:9
 .hk.extrausage Variable 12:1-37:3 12:1-12:15
 csvloader Function 42:1-52:36 42:1-42:10
+  housekeepingcsv Variable 44:2-44:153 44:2-44:17
+  housekeepingcsv Variable 45:2-45:85 45:2-45:17
   hk Variable 45:67-45:85 45:67-45:69
   check Variable 46:2-46:93 46:2-46:7
   nullcheck Variable 50:12-50:77 50:12-50:21
@@ -15879,19 +15931,30 @@ symfilepath Variable 9:47-9:60 9:47-9:58
 symsize Variable 10:1-10:24 10:1-10:8
 partitionsize Variable 10:9-10:24 10:9-10:22
 loadsym Function 13:1-17:3 13:1-13:8
+  symsize Variable 16:5-16:32 16:5-16:12
 loadidb Function 20:1-24:3 20:1-20:8
+  partitionsize Variable 23:5-23:36 23:5-23:18
 loaddb Function 27:1-32:3 27:1-27:7
   starttime Variable 28:5-28:25 28:5-28:14
 rollover Function 35:1-40:3 35:1-35:9
+  currentpartition Variable 36:5-36:25 36:5-36:21
+  idbdir Variable 37:5-37:73 37:5-37:11
 intradayreload Function 43:1-49:3 43:1-43:15
   starttime Variable 44:5-44:25 44:5-44:14
 symfilehaschanged Function 52:1-54:3 52:1-52:18
   c Variable 53:16-53:36 53:16-53:17
+  symsize Variable 53:38-53:48 53:38-53:45
 partitioncounthaschanged Function 59:1-62:3 59:1-59:25
   c Variable 61:22-61:40 61:22-61:23
+  partitionsize Variable 61:42-61:58 61:42-61:55
 clearrowcountcache Function 66:1-66:50 66:1-66:19
 setparametersfromwdb Function 68:1-77:3 68:1-68:21
   params Variable 70:5-70:170 70:5-70:11
+  savedir Variable 71:5-71:28 71:5-71:12
+  currentpartition Variable 72:5-72:32 72:5-72:21
+  symfilepath Variable 73:5-73:45 73:5-73:16
+  writedownmode Variable 74:5-74:29 74:5-74:18
+  idbdir Variable 75:5-75:73 75:5-75:11
 init Function 79:1-96:6 79:1-79:5
   w Variable 84:5-84:46 84:5-84:6
 reload Variable 101:1-101:27 101:1-101:7
@@ -16063,6 +16126,7 @@ s Variable 12:3-12:68 12:3-12:4
 .monitor.agecheck Variable 9:1-9:57 9:1-9:18
 .monitor.lagtime Variable 10:1-10:55 10:1-10:17
 upd Function 13:1-24:8 13:1-13:4
+  hb_x Variable 16:93-16:100 16:93-16:97
 subscribedhandles Variable 26:1-26:24 26:1-26:18
 subscribe Function 29:1-33:3 29:1-29:10
 .servers.addprocscustom Function 43:1-47:3 43:1-43:24
@@ -17888,10 +17952,21 @@ upd Function 34:1-34:47 34:1-34:4
 jcounts Variable 37:1-37:28 37:1-37:8
 icounts Variable 38:1-38:28 38:1-38:8
 ld Function 39:1-39:227 39:1-39:3
+  L Variable 39:21-39:49 39:21-39:22
+  i Variable 39:64-39:93 39:64-39:65
+  j Variable 39:67-39:93 39:67-39:68
+  i Variable 39:79-39:92 39:79-39:80
+  jcounts Variable 39:94-39:110 39:94-39:101
 tick Function 40:1-40:151 40:1-40:5
+  d Variable 40:90-40:103 40:90-40:91
+  l Variable 40:107-40:117 40:107-40:108
+  L Variable 40:118-40:141 40:118-40:119
+  l Variable 40:142-40:149 40:142-40:143
 endofday Function 42:1-42:219 42:1-42:9
+  icounts Variable 42:22-42:50 42:22-42:29
   .eodtime.nextroll Variable 42:59-42:99 42:59-42:76
   .eodtime.dailyadj Variable 42:141-42:188 42:141-42:158
+  l Variable 42:203-42:217 42:203-42:204
 ts Function 43:1-43:92 43:1-43:3
 upd Function 49:2-65:7 49:2-49:5
   a Variable 54:6-54:30 54:6-54:7
@@ -19044,12 +19119,16 @@ endofday Function 204:1-232:6 204:1-204:9
   tablist Variable 211:5-211:53 211:5-211:12
   changeset Variable 222:30-222:85 222:30-222:39
   r Variable 224:40-224:73 224:40-224:41
+  currentpartition Variable 228:5-228:27 228:5-228:21
 endofdaysave Function 234:1-239:6 234:1-234:13
   tl Variable 236:47-236:64 236:47-236:49
 handler Function 242:1-253:10 242:1-242:8
 flushend Function 257:1-266:6 257:1-257:9
+  reloadcomplete Variable 263:6-263:24 263:6-263:20
 reloadsummary Variable 269:1-269:88 269:1-269:14
 doreload Function 271:1-280:6 271:1-271:9
+  reloadcomplete Variable 272:5-272:23 272:5-272:19
+  timeouttime Variable 277:20-277:55 277:20-277:31
 setcompression Function 283:1-286:19 283:1-283:15
 resetcompression Function 287:1-287:42 287:1-287:17
 movetohdb Function 293:1-305:3 293:1-293:10
@@ -19080,6 +19159,7 @@ endofdaysortandmerge Function 435:1-452:3 435:1-435:21
   tnds Variable 442:4-442:64 442:4-442:8
 endofdaysort Function 455:1-468:6 455:1-455:13
 reloadproc Function 471:1-489:10 471:1-471:11
+  countreload Variable 473:9-473:93 473:9-473:20
   sendfunc Function 476:9-476:128 476:9-476:17
   reloadfunc Function 479:9-480:146 479:9-479:19
     r Variable 479:31-479:150 479:31-479:32
@@ -19099,6 +19179,7 @@ subscribe Function 539:1-547:3 539:1-539:10
 fixpartition Function 550:1-565:6 550:1-550:13
   tplogdate Variable 552:13-552:40 552:13-552:22
   orig Variable 552:42-552:63 552:42-552:46
+  currentpartition Variable 555:9-555:36 555:9-555:25
   pth1 Variable 557:9-557:57 557:9-557:13
   pth2 Variable 558:9-558:62 558:9-558:13
 initmissingtables Function 570:1-574:3 570:1-570:18
@@ -19418,7 +19499,10 @@ subscribe Function 14:1-28:4 14:1-14:10
   s Variable 15:3-15:57 15:3-15:4
   subproc Variable 17:7-17:22 17:7-17:14
   r Variable 21:7-21:72 21:7-21:8
+  .u.d Variable 22:22-22:33 22:22-22:26
   subtabs Variable 24:9-24:62 24:9-24:16
+  .u.jcounts Variable 25:9-25:93 25:9-25:19
+  .u.icounts Variable 25:21-25:93 25:21-25:31
 init Function 31:1-41:3 31:1-31:5
 upd Function 52:1-55:3 52:1-52:4
   x Variable 53:3-53:17 53:3-53:4
@@ -19918,17 +20002,33 @@ closelog Function 161:1-166:3 161:1-161:9
 rolllog Function 169:1-178:3 169:1-169:8
 endofdaydata Variable 181:1-181:116 181:1-181:13
 endofperiod Function 185:1-192:4 185:1-185:12
+  currperiod Variable 190:3-190:21 190:3-190:13
 stpeoperiod Function 196:1-207:4 196:1-196:12
+  currperiod Variable 201:3-201:25 201:3-201:13
+  nextperiod Variable 202:15-202:52 202:15-202:25
 periodrollover Function 210:1-213:4 210:1-210:15
 endofday Function 216:1-222:4 216:1-216:9
 dayrollover Function 225:1-235:4 225:1-225:12
   .eodtime.nextroll Variable 226:15-226:57 226:15-226:32
   .stpm.metatable Variable 231:3-231:36 231:3-231:18
 getnextendUTC Function 238:1-238:85 238:1-238:14
+  nextendUTC Variable 238:16-238:84 238:16-238:26
 checkends Function 240:1-247:3 240:1-240:10
   x1 Variable 244:19-244:41 244:19-244:21
 init Function 249:1-278:3 249:1-249:5
+  t Variable 250:3-250:31 250:3-250:4
+  msgcount Variable 251:3-251:35 251:3-251:11
+  rowcount Variable 251:13-251:35 251:13-251:21
+  tmpmsgcount Variable 252:3-252:50 252:3-252:14
+  tmprowcount Variable 252:16-252:50 252:16-252:27
+  logtabs Variable 253:3-253:48 253:3-253:10
+  rolltabs Variable 254:3-254:87 254:3-254:11
+  currperiod Variable 255:3-255:57 255:3-255:13
+  nextperiod Variable 256:3-256:40 256:3-256:13
+  i Variable 258:3-258:7 258:3-258:4
+  seqnum Variable 259:3-259:12 259:3-259:9
   .stpm.metatable Variable 267:5-267:83 267:5-267:20
+  i Variable 269:5-269:47 269:5-269:6
 == segmentedtickerplant__stpmeta.q
 6:1 d .stpm.metatable
 10:1 d .stpm.updmeta
@@ -21453,8 +21553,16 @@ upd Function 4:1-10:3 4:1-4:4
 --
 src Variable 3:14-3:48 3:14-3:17
 ld Function 9:1-9:196 9:1-9:3
+  L Variable 9:21-9:49 9:21-9:22
+  i Variable 9:64-9:80 9:64-9:65
+  j Variable 9:67-9:80 9:67-9:68
 tick Function 10:1-10:145 10:1-10:5
+  d Variable 10:90-10:97 10:90-10:91
+  l Variable 10:101-10:111 10:101-10:102
+  L Variable 10:112-10:135 10:112-10:113
+  l Variable 10:136-10:143 10:136-10:137
 endofday Function 12:1-12:52 12:1-12:9
+  l Variable 12:36-12:50 12:36-12:37
 ts Function 13:1-13:68 13:1-13:3
 upd Function 17:2-19:45 17:2-17:5
   a Variable 18:41-18:47 18:41-18:42
@@ -21623,6 +21731,8 @@ updates Variable 2:1-2:118 2:1-2:8
 17:38 u x@449
 --
 init Function 4:1-4:35 4:1-4:5
+  w Variable 4:7-4:34 4:7-4:8
+  t Variable 4:19-4:30 4:19-4:20
 del Function 6:1-6:22 6:1-6:4
 sel Function 9:1-9:44 9:1-9:4
 pub Function 11:1-11:79 11:1-11:4

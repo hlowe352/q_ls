@@ -1,4 +1,3 @@
-use crate::binder::Role;
 use crate::document::Document;
 use q_parser::ast::{Assign, lambda_of, unparen};
 use q_parser::{SyntaxKind, SyntaxNode};
@@ -57,18 +56,18 @@ fn symbols(doc: &Document, assign: &Assign) -> Vec<DocumentSymbol> {
     if assign.value().is_none() {
         return Vec::new();
     }
+    let bindings = doc.bindings();
     #[allow(deprecated)]
     assign
         .bound()
         .into_iter()
-        .filter(|(t, _)| {
-            doc.bindings()
-                .name_at(t.name.text_range().start().into())
-                .is_some_and(|n| n.role == Role::Declare && n.range == t.name.text_range())
-        })
-        .map(|(t, value)| {
-            let function = doc.bindings().function(t.name.text_range().start().into());
-            DocumentSymbol {
+        .filter_map(|(t, value)| {
+            let def = t.name.text_range().start().into();
+            if !bindings.assigns(def) {
+                return None;
+            }
+            let function = bindings.function(def);
+            Some(DocumentSymbol {
                 name: t.name.text().to_string(),
                 detail: None,
                 kind: if function.is_some() {
@@ -83,7 +82,7 @@ fn symbols(doc: &Document, assign: &Assign) -> Vec<DocumentSymbol> {
                 children: function
                     .and(value.and_then(|v| lambda_of(&v, unparen)))
                     .map(|l| symbols_under(doc, &l)),
-            }
+            })
         })
         .collect()
 }
