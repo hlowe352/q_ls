@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use super::keywords;
 use crate::ast::{
     Apply, Assign, Binary, Call, Dict, Lambda, Projection, Return, Runs, Select, Table,
-    entry_value, parts, slots, unparen,
+    entry_value, parts, runs_as_names, slots, unparen,
 };
 use crate::first_token;
 use crate::parser::ParseError;
@@ -45,6 +45,7 @@ pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>, warnings: &mut 
             K::BinExpr => reserved_assignment(&node, errors),
             K::Lambda => param_slots(&node, errors),
             K::ReturnExpr => return_outside_lambda(&node, errors, warnings),
+            K::LiteralExpr | K::VectorExpr => names_not_symbols(&node, warnings),
             K::DictExpr | K::TableExpr => entry_names(&node, errors),
             _ => {}
         }
@@ -180,6 +181,18 @@ fn return_outside_lambda(
             "a return outside a lambda: q signals 'nyi if it runs it",
         )),
         None => {}
+    }
+}
+
+/// A literal ending in a word with the type letter `s` looks like a symbol
+/// but runs as names ([`runs_as_names`]): a warning, as it runs only where
+/// something is named so (a global from `` `1 set 5 ``, or a column).
+fn names_not_symbols(literal: &SyntaxNode, warnings: &mut Vec<ParseError>) {
+    if runs_as_names(literal) {
+        warnings.push(ParseError::covering(
+            literal,
+            "q runs a word with the type letter `s` as a name, not a symbol: `1s` reads the name `1`, `1 2s` calls `1[2]`",
+        ));
     }
 }
 

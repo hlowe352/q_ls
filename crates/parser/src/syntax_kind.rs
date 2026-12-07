@@ -32,7 +32,7 @@ macro_rules! syntax_kinds {
 syntax_kinds! {
     tokens {
         Boolean, BooleanList, Integer, Float, Timestamp, Date, Month, Guid, Timespan, Datetime,
-        Clock, Minute, Second, Time, Byte, ByteList, Char, NumChar, String, Symbol, FileSymbol, DottedIdent, Ident,
+        Clock, Minute, Second, Time, Byte, ByteList, Char, NumChar, NumSymbol, String, Symbol, FileSymbol, DottedIdent, Ident,
         Plus, Minus, Star, Percent, Bang, Amp, Pipe, Caret, Hash, Underscore, Tilde,
         Dollar, Query, At, Comma, NotEq, LtEq, GtEq, Eq, Lt, Gt, Dot, CompoundAssign,
         FileOp0, FileOp1, FileOp2, ColonColon, Colon, EachPrior, EachRight, EachLeft,

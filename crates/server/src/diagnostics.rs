@@ -273,13 +273,18 @@ mod tests {
         ("(d;e):(([a:1;b:2]);1); d.a", &["d.a"]),           // a pattern name gets its item
     ];
 
-    /// The text of each dot-notation warning on `doc`.
-    fn dot_warnings<'a>(doc: &'a Document, workspace: &WorkspaceIndex) -> Vec<&'a str> {
+    /// The text each diagnostic on `doc` whose message holds `message` covers.
+    fn flagged<'a>(doc: &'a Document, workspace: &WorkspaceIndex, message: &str) -> Vec<&'a str> {
         compute_diagnostics(doc, workspace, &Config::default())
             .iter()
-            .filter(|d| d.message.contains("dot notation reads only"))
+            .filter(|d| d.message.contains(message))
             .map(|d| &doc.text()[doc.offset_of(d.range.start)..doc.offset_of(d.range.end)])
             .collect()
+    }
+
+    /// The text of each dot-notation warning on `doc`.
+    fn dot_warnings<'a>(doc: &'a Document, workspace: &WorkspaceIndex) -> Vec<&'a str> {
+        flagged(doc, workspace, "dot notation reads only")
     }
 
     #[test]
@@ -379,26 +384,36 @@ mod tests {
     fn return_warnings() {
         for (src, want) in RETURN_WARNINGS {
             let doc = Document::new((*src).to_string(), 0);
-            let got: Vec<_> =
-                compute_diagnostics(&doc, &WorkspaceIndex::default(), &Config::default())
-                    .iter()
-                    .filter(|d| d.message.starts_with("a return outside a lambda"))
-                    .map(|d| {
-                        doc.text()[doc.offset_of(d.range.start)..doc.offset_of(d.range.end)]
-                            .to_string()
-                    })
-                    .collect();
+            let got = flagged(
+                &doc,
+                &WorkspaceIndex::default(),
+                "a return outside a lambda",
+            );
+            assert_eq!(got, *want, "source {src:?}");
+        }
+    }
+
+    /// `(source, the text of each warning on a word with the type letter
+    /// `s`)`: q runs the literal it ends as names, not a symbol.
+    #[rustfmt::skip]
+    const NAME_WORDS: &[(&str, &[&str])] = &[
+        ("1s", &["1s"]), ("x -1s", &["-1s"]), ("x-1s", &["1s"]), ("1 2s", &["1 2s"]),
+        ("(1s;2s)", &["1s", "2s"]), ("f[1h 2s]", &["1h 2s"]),
+        ("1s 2c", &[]), ("1c", &[]), ("`1", &[]),                     // a char vector, a symbol
+    ];
+
+    #[test]
+    fn name_word_warnings() {
+        for (src, want) in NAME_WORDS {
+            let doc = Document::new((*src).to_string(), 0);
+            let got = flagged(&doc, &WorkspaceIndex::default(), "type letter `s`");
             assert_eq!(got, *want, "source {src:?}");
         }
     }
 
     /// The text of each rank warning on `doc`.
     fn rank_flagged<'a>(doc: &'a Document, workspace: &WorkspaceIndex) -> Vec<&'a str> {
-        compute_diagnostics(doc, workspace, &Config::default())
-            .iter()
-            .filter(|d| d.message.contains("'rank"))
-            .map(|d| &doc.text()[doc.offset_of(d.range.start)..doc.offset_of(d.range.end)])
-            .collect()
+        flagged(doc, workspace, "'rank")
     }
 
     #[test]

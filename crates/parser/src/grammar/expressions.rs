@@ -490,6 +490,7 @@ pub(crate) fn is_scalar_literal(kind: SyntaxKind) -> bool {
             | Time
             | Timestamp
             | NumChar
+            | NumSymbol
     )
 }
 

@@ -277,7 +277,8 @@ fn lex(source: &str) -> Vec<LexedToken> {
             // which takes no type letter: `-0Nd`, `-0Ng` and `-0nh` are
             // errors. It signs a date infinity (`-0Wd`) but no written date
             // (`-2020.01.01`, one bad literal; `-2020.01m` is a month). A
-            // char reads its word as text, sign and all (`-0Nc`). Any other
+            // char or a symbol reads its word as text, sign and all (`-0Nc`,
+            // `-1s`). Any other
             // word takes no sign, and is one bad word with it: a boolean or
             // byte (`x -1b`, `-0x01`), a file verb (`x -0:`), or a word that
             // is no literal (`x -1a`, `x -9:`).
@@ -285,7 +286,7 @@ fn lex(source: &str) -> Vec<LexedToken> {
                 _ if kind == SyntaxKind::Clock => {
                     clock_kind(&source[span.start - usize::from(sign)..span.end])
                 }
-                _ if kind == SyntaxKind::NumChar => kind,
+                _ if matches!(kind, SyntaxKind::NumChar | SyntaxKind::NumSymbol) => kind,
                 _ if sign && !is_scalar_literal(kind) => SyntaxKind::Error,
                 t if sign && t.starts_with("0N") => SyntaxKind::Error,
                 "0n" if sign => SyntaxKind::Timespan,

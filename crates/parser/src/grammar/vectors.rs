@@ -18,7 +18,9 @@
 //!    a long vector, as a float); the infinities `0W` and `0w` fit every
 //!    vector but a guid's. A char vector (`1 2c`) holds any scalar item,
 //!    typed or not (`1h 2c` is `" 2"`), as q reads each item's text as a
-//!    char: a lone digit is that digit, anything else a blank. Otherwise
+//!    char: a lone digit is that digit, anything else a blank. So does a
+//!    vector ending in a word with the type letter `s` (`1h 2s` is
+//!    `` `1h`2 ``), as q takes each item's text as a symbol. Otherwise
 //!    [`fits`] says, by type.
 //! 3. **q reads each clock word as the vector's type** ([`Reads`]): whole,
 //!    letter and all, by that type's reader (a timestamp vector's is the
@@ -35,7 +37,7 @@
 //! its day could be a month (q reads `2020.01.02` there as `2020.02`). A
 //! sign changes nothing.
 
-use crate::ast::{Dict, Literal, entry_value, slots, unparen};
+use crate::ast::{Dict, Literal, entry_value, runs_as_names, slots, unparen};
 use crate::{SyntaxKind, SyntaxNode, SyntaxToken};
 use q_lexer::clock::{Reader, Reading};
 
@@ -240,6 +242,7 @@ pub(super) fn item(kind: SyntaxKind, text: &str) -> Item {
         K::Date => plain(Ty::Date, Form::Plain),
         K::Month => typed(Ty::Month),
         K::NumChar => typed(Ty::Char),
+        K::NumSymbol => typed(Ty::Symbol),
         K::Guid => typed(Ty::Guid),
         // `5p`, `0Np`
         K::Timestamp if text.ends_with('p') => typed(Ty::Timestamp),
@@ -310,8 +313,8 @@ fn widen(items: &[Item], ty: Ty) -> Ty {
 fn fits(ty: Ty, item: Item) -> bool {
     use Ty::{Date, Datetime, Float, Long, Month, Real, Timespan, Timestamp};
     match item.form {
-        // q reads each item's text as a char.
-        _ if ty == Ty::Char => true,
+        // q reads each item's text as a char or a symbol.
+        _ if matches!(ty, Ty::Char | Ty::Symbol) => true,
         Form::Null => true,
         Form::Infinity => ty != Ty::Guid,
         Form::Clock(reads) => reads.whole_in(ty),
@@ -320,12 +323,13 @@ fn fits(ty: Ty, item: Item) -> bool {
         Form::Hour => matches!(ty, Month | Date | Datetime),
         Form::LateDay if ty == Month => false,
         _ => match ty {
-            Ty::Guid | Ty::Bool | Ty::Byte | Ty::Symbol => false,
+            Ty::Guid | Ty::Bool | Ty::Byte => false,
+            Ty::Char | Ty::Symbol => unreachable!("every item fits, above"),
             // A long's text reads as a short, int or long, or a clock's
             // hour: `1 12:00` is a minute vector.
             Ty::Short | Ty::Int | Long | Ty::Minute | Ty::Second => item.ty == Long,
             Real | Float => matches!(item.ty, Long | Float),
-            Timestamp | Timespan | Ty::Char => true,
+            Timestamp | Timespan => true,
             Month => item.ty == Date,
             Date | Datetime => matches!(item.ty, Timestamp | Date | Datetime),
             Ty::Time => matches!(item.ty, Long | Float),
@@ -337,10 +341,14 @@ fn fits(ty: Ty, item: Item) -> bool {
 /// literal (`1 2`, `` `x`y ``, `10b`, `"xy"`, `0x0102`), or a list or
 /// dictionary literal whose items are all atom literals of one type
 /// (`(1;0N)`, `([a:1;b:2])`; one entry, `([a:1])`, is enlisted). Anything
-/// computed (`1+1`, `enlist 1`) is unknown, so it isn't.
+/// computed (`1+1`, `enlist 1`) is unknown, so it isn't, nor is a literal
+/// q runs as names (`1 2s`, `(1s;2s)`).
 #[must_use]
 pub fn joins_to_vector(node: &SyntaxNode) -> bool {
     let node = &unparen(node);
+    if runs_as_names(node) {
+        return false;
+    }
     if let Some(token) = Literal::cast(node.clone()).and_then(|l| l.token()) {
         return atom_type(&token).is_none();
     }
@@ -361,6 +369,7 @@ pub fn joins_to_vector(node: &SyntaxNode) -> bool {
     };
     let mut types = items
         .into_iter()
+        .map(|i| i.filter(|i| !runs_as_names(i)))
         .map(|i| atom_type(&Literal::cast(i?)?.token()?));
     types
         .next()
@@ -483,6 +492,11 @@ mod tests {
         ("12:30:45.12345u 12:00", None),
         ("123:30:45. 12:00", Some(Ty::Time)),
         ("1 2c", Some(Ty::Char)),
+        ("1 2s", Some(Ty::Symbol)),
+        ("1h 0Ng 12:30:00.000 1c 2s", Some(Ty::Symbol)),
+        ("1s 2c", Some(Ty::Char)),
+        ("1 2s 3", None),
+        ("1s 0N", None),
         ("1h 0Ng 2020.01.02D12:00 1c 2c", Some(Ty::Char)),
         ("1 2c 3", None),
         ("1c 0N", None),
@@ -533,6 +547,7 @@ mod tests {
         ("d:(\"\\012\";\"y\")", true), ("d:(0x1;0x02)", true), ("d:(12:30u;12:00)", true), ("d:(12:30:45t;12:00:00.000)", true),
         ("d:(`:a;`b)", true), ("d:0x123", true),
         ("d:(1c;2c)", true), ("d:(1c;\"a\")", true), ("d:(1c;0N)", false),
+        ("d:1s 2c", true), ("d:1 2s", false), ("d:(1s;2s)", false), ("d:(1s;`a)", false), // `1s` runs as a name
         ("d:(\"\\t\";\"y\")", true), ("d:(\"\\/\";\"y\")", true), ("d:(0x0;0x01)", true), ("d:(\"ab\";\"y\")", false),
         ("d:([a:1;b:2])", true), ("d:([a:1])", true), ("d:([a:2020.01.02;b:2020.01.03])", true),
         ("d:([a:`x;b:`y])", true), ("d:([a:1;2])", true), ("d:((1);2)", true), ("d:([a:(1);b:2])", true), ("d:(1 2)", true), ("d:(a:1;b:2)", false), ("d:(x[0]:1;2)", false),
