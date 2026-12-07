@@ -14,8 +14,10 @@ use std::collections::BTreeMap;
 
 use q_parser::{TextRange, TextSize};
 use smol_str::SmolStr;
-#[allow(clippy::wildcard_imports)]
-use tower_lsp_server::ls_types::*;
+use tower_lsp_server::ls_types::{
+    CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyOutgoingCall, Position, Range,
+    SymbolKind, Uri,
+};
 
 use crate::binder::{Name, Symbol};
 use crate::document::Document;

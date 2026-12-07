@@ -4,8 +4,7 @@ use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::SyntaxKind;
 use q_parser::ast::Call;
-#[allow(clippy::wildcard_imports)]
-use tower_lsp_server::ls_types::*;
+use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, Range};
 
 pub fn compute_diagnostics(
     doc: &Document,

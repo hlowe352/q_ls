@@ -2,8 +2,7 @@ use crate::builtins::BUILTINS;
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 use std::collections::HashSet;
-#[allow(clippy::wildcard_imports)]
-use tower_lsp_server::ls_types::*;
+use tower_lsp_server::ls_types::{CompletionItem, CompletionItemKind, Position};
 
 /// The identifier being typed before byte `offset`. Completion depends on
 /// the cursor only through it.

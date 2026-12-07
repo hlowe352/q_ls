@@ -176,9 +176,8 @@ impl Bindings {
     }
 
     /// The name at byte `offset` (inside it, or just after its last byte).
-    #[allow(clippy::cast_possible_truncation)]
     pub fn name_at(&self, offset: usize) -> Option<&Name> {
-        let off = TextSize::from(offset as u32);
+        let off = TextSize::try_from(offset).ok()?;
         let i = self.names.partition_point(|n| n.range.start() <= off);
         self.names[..i]
             .last()

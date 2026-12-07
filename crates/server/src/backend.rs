@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::{RwLock, RwLockWriteGuard};
 use tower_lsp_server::jsonrpc::Result;
+// The whole LSP surface: dozens of request, response and capability types.
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
 use tower_lsp_server::{Client, LanguageServer};
