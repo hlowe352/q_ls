@@ -90,12 +90,6 @@ const KNOWN: &[common::Known] = &[
                 && src.lines().any(|l| l.starts_with(':'))
         },
     ),
-    (
-        "#245: a one-char string cut by a column-0 line",
-        |src, disagreement| {
-            matches!(disagreement, Disagreement::Signals(_)) && src.contains("\"\n\"")
-        },
-    ),
 ];
 
 /// The byte offsets of `src` an insert goes at: each token boundary but
