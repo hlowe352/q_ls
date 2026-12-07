@@ -474,6 +474,31 @@ fn lone_cr_ends_an_lsp_line() {
     assert_eq!(messages(&s.diagnostics(&b)), Vec::<String>::new());
 }
 
+/// A root reached through a symlink: the client sends the link's path, the
+/// indexer walks the files under it, and each file is indexed once.
+#[cfg(unix)]
+#[test]
+fn a_root_through_a_symlink_indexes_each_file_once() {
+    let ws = Workspace::new("symlink", &[("a.q", "f:1\nf")]);
+    let link = ws.0.with_extension("link");
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&ws.0, &link).unwrap();
+    let (mut s, _) = Server::start(Some(&link));
+    s.wait_indexed();
+    let a = uri(&link.join("a.q"));
+    s.open(&a, "f:1\nf");
+    let refs = s.at(
+        "references",
+        &a,
+        1,
+        0,
+        json!({ "context": { "includeDeclaration": true } }),
+    );
+    let _ = std::fs::remove_file(&link);
+    assert_eq!(refs.as_array().map(Vec::len), Some(2), "{refs}");
+    assert!(s.stop(), "server did not exit cleanly");
+}
+
 #[test]
 fn every_request_is_routed() {
     let ws = Workspace::new(
