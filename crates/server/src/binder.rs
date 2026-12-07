@@ -18,6 +18,9 @@
 //!   is one, else the global.
 //! - A backtick symbol before `set`, `upsert` or `insert` (or first in
 //!   `` set[`a;1] ``) assigns that global; `` `..name `` is a root name.
+//! - A qualified symbol q applies reads that global (`` `.ns.f[x] ``,
+//!   `` value(`.ns.f;x) ``, see [`applied`]); an unqualified one reads in
+//!   the namespace current where it runs, unknown inside a lambda.
 //! - Dot notation reads only globals: a dotted use that is not itself
 //!   defined reads into its longest defined prefix at a dot (`t.c` reads
 //!   column `c` of `t`; `.ns.t.a` reads `.ns.t`), see [`Name::target`].
@@ -600,14 +603,19 @@ fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
     if let Some(named) = amended(lit, &token, &name) {
         return Some(named);
     }
-    // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q, and
-    // an item of a vector is no operand or argument, so the match rejects it.
     let named = |role, value| NamedSymbol {
         token: token.clone(),
         role,
         value,
         ns: None,
     };
+    // Only a qualified symbol names one global wherever it runs.
+    if applied(lit) {
+        return (name.starts_with('.') && !matches!(name.as_str(), "." | ".."))
+            .then(|| named(Role::Use, None));
+    }
+    // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q, and
+    // an item of a vector is no operand or argument, so the match rejects it.
     let (verb, value) = match ast::outer(lit)? {
         around if around.kind() == SyntaxKind::FromClause => return Some(named(Role::Use, None)),
         // `` `t verb x ``, `` (`t) verb x ``
@@ -633,6 +641,63 @@ fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
     let set = verb.text() == "set";
     (set || matches!(verb.text(), "upsert" | "insert"))
         .then(|| named(Role::Amend, set.then(|| Value::of(value.as_ref()))))
+}
+
+/// Is the symbol `lit` applied, which reads the global it names? It is
+/// the function of an application (`` `f[x] ``, `` `f x ``, `` `f@x ``,
+/// `` `f . x ``, `` @[`f;x] ``, `` .[`f;x] ``), or what `value`, `get`,
+/// `eval` or `reval` evaluates: the symbol (`` value `f ``) or the first
+/// item of a list (`` value(`f;x) ``).
+fn applied(lit: &SyntaxNode) -> bool {
+    let evaluated = |n: &SyntaxNode| word(sole_function(n), &["value", "get", "eval", "reval"]);
+    let first = |list: &SyntaxNode| ast::slots(list)[0].as_ref().map(unparen).as_ref() == Some(lit);
+    ast::outer(lit).is_some_and(|around| match around.kind() {
+        SyntaxKind::IndexExpr => Call::cast(around).and_then(|c| c.callee()).as_ref() == Some(lit),
+        SyntaxKind::ApplyExpr => {
+            Apply::cast(around).and_then(|a| a.callee()).as_ref() == Some(lit) || evaluated(lit)
+        }
+        SyntaxKind::BinExpr => {
+            Binary::cast(around).is_some_and(|b| {
+                b.left().map(|l| unparen(&l)).as_ref() == Some(lit)
+                    && b.verb()
+                        .is_some_and(|v| matches!(v.to_string().as_str(), "@" | "."))
+            }) || evaluated(lit)
+        }
+        SyntaxKind::ArgList => {
+            Call::of_arg(lit).is_some_and(|(call, i)| {
+                i == 0 && call.args().len() == 2 && word(call.callee(), &["@", "."])
+            }) || evaluated(lit)
+        }
+        SyntaxKind::ListExpr => first(&around) && evaluated(&around),
+        _ => false,
+    })
+}
+
+/// The function applied to `node` alone: `f` of `f x`, `f[x]` or `f@x`.
+fn sole_function(node: &SyntaxNode) -> Option<SyntaxNode> {
+    let around = ast::outer(node)?;
+    match around.kind() {
+        SyntaxKind::ApplyExpr => Apply::cast(around)
+            .filter(|a| a.arg().as_ref() == Some(node))?
+            .callee(),
+        SyntaxKind::ArgList => Call::of_arg(node)
+            .filter(|(c, _)| c.args().len() == 1)?
+            .0
+            .callee(),
+        SyntaxKind::BinExpr => Binary::cast(around)
+            .filter(|b| {
+                b.verb().is_some_and(|v| v.to_string() == "@")
+                    && b.right().map(|r| unparen(&r)).as_ref() == Some(node)
+            })?
+            .left(),
+        _ => None,
+    }
+}
+
+/// Is `node` one of `words` alone: a name or a verb, not `value[d]`?
+fn word(node: Option<SyntaxNode>, words: &[&str]) -> bool {
+    node.filter(|n| matches!(n.kind(), SyntaxKind::IdentExpr | SyntaxKind::VerbExpr))
+        .is_some_and(|n| words.contains(&n.text().to_string().trim()))
 }
 
 /// A global that a functional [`Amend`] changes, named by the symbol
