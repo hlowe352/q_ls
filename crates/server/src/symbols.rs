@@ -1,6 +1,6 @@
 use crate::binder::Role;
 use crate::document::Document;
-use q_parser::ast::{Assign, unparen, value_of};
+use q_parser::ast::{Assign, lambda_of, unparen};
 use q_parser::{SyntaxKind, SyntaxNode};
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
@@ -27,7 +27,7 @@ fn symbols_under(doc: &Document, node: &SyntaxNode) -> Vec<DocumentSymbol> {
             if !syms.is_empty() {
                 // A lambda it holds is walked for the symbol's children; any
                 // other value may assign more names (`a:b:1`, `f:g:{x}`).
-                let holds = assign.value().and_then(|v| lambda_of(&v, false));
+                let holds = assign.value().and_then(|v| lambda_of(&v, unparen));
                 next = if holds.is_some() {
                     Vec::new()
                 } else {
@@ -42,10 +42,12 @@ fn symbols_under(doc: &Document, node: &SyntaxNode) -> Vec<DocumentSymbol> {
 }
 
 /// A symbol for each name `assign` declares (`name:`, a top-level
-/// `name::`, each of a pattern `(a;b):`): a function if the value it gets
-/// ([`Assign::bound`]: its item of `({x};1)`) is a lambda, even through
-/// another assignment (`f:g:{x}`), with that lambda's assignments as
-/// children when `assign` holds it itself.
+/// `name::`, each of a pattern `(a;b):`): a function if the definition
+/// makes one ([`Bindings::function`]: `f` of `f:g:{x}`, of `(f;g):({x};1)`),
+/// with that lambda's assignments as children when `assign` holds it
+/// itself ([`Assign::bound`]: `g`, not `f`, of `f:g:{x}`).
+///
+/// [`Bindings::function`]: crate::binder::Bindings::function
 fn symbols(doc: &Document, assign: &Assign) -> Vec<DocumentSymbol> {
     let range = |r: q_parser::TextRange| {
         Range::new(
@@ -70,44 +72,26 @@ fn symbols(doc: &Document, assign: &Assign) -> Vec<DocumentSymbol> {
                 .name_at(t.name.text_range().start().into())
                 .is_some_and(|n| n.role == Role::Declare && n.range == t.name.text_range())
         })
-        .map(|(t, value)| DocumentSymbol {
-            name: t.name.text().to_string(),
-            detail: None,
-            kind: if value.as_ref().and_then(|v| lambda_of(v, true)).is_some() {
-                SymbolKind::FUNCTION
-            } else {
-                SymbolKind::VARIABLE
-            },
-            tags: None,
-            deprecated: None,
-            range: range(whole),
-            selection_range: range(t.name.text_range()),
-            children: value
-                .as_ref()
-                .and_then(|v| lambda_of(v, false))
-                .map(|l| symbols_under(doc, &l)),
+        .map(|(t, value)| {
+            let function = doc.bindings().function(t.name.text_range().start().into());
+            DocumentSymbol {
+                name: t.name.text().to_string(),
+                detail: None,
+                kind: if function.is_some() {
+                    SymbolKind::FUNCTION
+                } else {
+                    SymbolKind::VARIABLE
+                },
+                tags: None,
+                deprecated: None,
+                range: range(whole),
+                selection_range: range(t.name.text_range()),
+                children: function
+                    .and(value.and_then(|v| lambda_of(&v, unparen)))
+                    .map(|l| symbols_under(doc, &l)),
+            }
         })
         .collect()
-}
-
-/// The lambda `value` is, through parentheses and iterators (`({x}/)`),
-/// and with `chain` through assignments that give a whole new value
-/// ([`value_of`]: `g:{x}` of `f:g:{x}`, not `h+:{x}`); not one passed as
-/// an argument (`g[{x+1}]`).
-fn lambda_of(value: &SyntaxNode, chain: bool) -> Option<SyntaxNode> {
-    let mut value = value.clone();
-    loop {
-        value = if chain {
-            value_of(&value)
-        } else {
-            unparen(&value)
-        };
-        match value.kind() {
-            SyntaxKind::Lambda => return Some(value),
-            SyntaxKind::AdverbExpr => value = value.first_child()?,
-            _ => return None,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -209,6 +193,39 @@ mod tests {
                 ("h", SymbolKind::VARIABLE, 2)
             ]
         );
+    }
+
+    /// Each symbol as `name:F` or `name:V`, with its children in brackets.
+    fn render(syms: &[DocumentSymbol]) -> String {
+        let one = |s: &DocumentSymbol| {
+            let kind = if s.kind == SymbolKind::FUNCTION {
+                'F'
+            } else {
+                'V'
+            };
+            let kids = s.children.as_deref().map(|c| format!("[{}]", render(c)));
+            format!("{}:{kind}{}", s.name, kids.unwrap_or_default())
+        };
+        syms.iter().map(one).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn functions_through_iterators_but_not_signatures() {
+        // A function made through an iterator is one, its lambda's locals its
+        // children; a signature's name gets `{x}[argument]`, not a function
+        // (`{[.a.b:{x}] .a.b} 5` is 5).
+        let cases = [
+            ("f:{x}/", "f:F[]"),
+            ("f:({a:1;x})'", "f:F[a:V]"),
+            ("f:(g:{a:1;x})/", "f:F g:F[a:V]"),
+            ("(f;g):({x}/;1)", "f:F[] g:V"),
+            ("f:{x}/[1]", "f:V"),
+            ("f:{[.a.b:{y:1;y}] 1}", "f:F[.a.b:V]"),
+        ];
+        for (src, want) in cases {
+            let doc = Document::new(src.to_string(), 0);
+            assert_eq!(render(&document_symbols(&doc)), want, "{src}");
+        }
     }
 
     #[test]

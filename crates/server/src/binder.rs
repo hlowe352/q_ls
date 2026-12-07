@@ -130,14 +130,19 @@ struct Value {
     signals_on_dot: bool,
     /// It is a lambda, starting here.
     lambda: Option<u32>,
+    /// It is a function made from a lambda, through iterators (`{x}/`):
+    /// that lambda's start.
+    function: Option<u32>,
 }
 
 impl Value {
     fn of(value: &SyntaxNode) -> Self {
         let value = ast::value_of(value);
+        let function = ast::lambda_of(&value, ast::value_of).map(|l| l.text_range().start().into());
         Self {
             signals_on_dot: signals_on_dot(value.clone()),
-            lambda: (value.kind() == SyntaxKind::Lambda).then(|| value.text_range().start().into()),
+            lambda: function.filter(|_| value.kind() == SyntaxKind::Lambda),
+            function,
         }
     }
 }
@@ -195,6 +200,12 @@ impl Bindings {
     /// (`f:{x+y}`, `` `f set {x} ``), if it assigns one.
     pub fn def_rank(&self, offset: u32) -> Option<usize> {
         self.rank(self.values.get(&offset)?.lambda?)
+    }
+
+    /// The start of the lambda the definition at `offset` makes a function
+    /// from (`f:{x}`, `f:{x}/`, `` `f set {x} ``), if it makes one.
+    pub fn function(&self, offset: u32) -> Option<u32> {
+        self.values.get(&offset)?.function
     }
 
     /// Globals defined in this document, with their definition offsets.
@@ -646,5 +657,14 @@ mod tests {
             globals.contains(&".proc.cp") && !globals.contains(&"cp"),
             "{globals:?}"
         );
+    }
+
+    #[test]
+    fn rank_only_of_a_lambda_itself() {
+        // `f:{x+y}/` makes a function from `{x+y}`, but not of its rank.
+        let d = doc("f:{x+y}/; g:{x+y}");
+        let b = d.bindings();
+        let defs = [0, 10].map(|off| (b.function(off).is_some(), b.def_rank(off)));
+        assert_eq!(defs, [(true, None), (true, Some(2))]);
     }
 }

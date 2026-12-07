@@ -67,6 +67,22 @@ pub fn value_of(node: &SyntaxNode) -> SyntaxNode {
     node
 }
 
+/// The lambda `node` is, through parentheses and iterators (`({x}/)` is a
+/// function made from `{x}`), reading each part with `read`: [`unparen`]
+/// for the node itself, [`value_of`] through assignments too. A lambda
+/// passed as an argument (`g[{x}]`) isn't.
+#[must_use]
+pub fn lambda_of(node: &SyntaxNode, read: fn(&SyntaxNode) -> SyntaxNode) -> Option<SyntaxNode> {
+    let mut node = read(node);
+    loop {
+        match node.kind() {
+            K::Lambda => return Some(node),
+            K::AdverbExpr => node = read(&node.first_child()?),
+            _ => return None,
+        }
+    }
+}
+
 /// The node around `node` outside any `ExprStmt` and parenthesis wrappers,
 /// the inverse of [`unparen`]: the argument list for `b` of `f[a;(b)]`.
 #[must_use]
