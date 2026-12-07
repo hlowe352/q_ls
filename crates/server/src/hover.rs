@@ -63,8 +63,11 @@ fn signature(doc: &Document, offset: u32) -> Option<String> {
         .syntax()
         .covering_element(doc.bindings().function(offset)?);
     let params: Vec<String> = match lambda.into_node().and_then(Lambda::cast)?.signature() {
-        Some(slots) => (slots.iter().flatten())
-            .map(|p| p.to_string().trim().to_owned())
+        Some(slots) => (slots.iter())
+            .map(|p| {
+                p.as_ref()
+                    .map_or_default(|p| p.to_string().trim().to_owned())
+            })
             .collect(),
         None => ["x", "y", "z"][..rank]
             .iter()
@@ -79,15 +82,15 @@ fn signature(doc: &Document, offset: u32) -> Option<String> {
 /// line, a block comment or a line of code ends them.
 fn leading_comment(doc: &Document, offset: u32) -> String {
     let first = doc.token_at(offset as usize);
-    let mut lines: Vec<String> =
+    let lines: Vec<String> =
         std::iter::successors(first.as_ref().and_then(comment_above), comment_above)
-            .map(|c| c.text().trim_start_matches('/').trim().to_string())
+            .map(|c| c.text().trim_start_matches('/').trim().to_owned())
             .collect();
-    lines.reverse();
-    if lines.is_empty() {
-        String::new()
+    let text = lines.into_iter().rev().collect::<Vec<_>>().join("\n");
+    if text.is_empty() {
+        text
     } else {
-        format!("\n\n{}", lines.join("\n"))
+        format!("\n\n{text}")
     }
 }
 
@@ -162,6 +165,7 @@ mod tests {
         ("/ c\n  \nf:1\n«f", Some("**`f`**")),                     // a blank line of spaces
         ("g:{\n  / in\n  h:{x}; «h}", Some("**`h[x]`**\n\nin")),
         ("f:{[]1}; «f", Some("**`f[]`**")),
+        ("f:{[;]1}; «f", Some("**`f[;]`**")),                          // empty slots count
         ("f:{ [a;\n b] a}; «f", Some("**`f[a;b]`**")),                // the signature's names only
         ("\\d .ns\n/ doc\nf:{x}\n\\d .\n«.ns.f", Some("**`.ns.f[x]`**\n\ndoc")),
     ];
