@@ -69,11 +69,9 @@ pub fn semantic_tokens(doc: &Document) -> Vec<SemanticToken> {
         // line ends belong between lines, not to the token.
         for line in text.split_inclusive(['\n', '\r']) {
             let visible = line.trim_end_matches(['\r', '\n']);
-
-            #[allow(clippy::cast_possible_truncation)]
-            let length: u32 = visible.chars().map(|c| c.len_utf16() as u32).sum();
-            if length > 0 {
+            if !visible.is_empty() {
                 let pos = doc.position_of(line_off);
+                let length = doc.position_of(line_off + visible.len()).character - pos.character;
                 let delta_line = pos.line - prev_line;
                 let delta_start = if delta_line == 0 {
                     pos.character - prev_start
@@ -101,7 +99,8 @@ pub fn semantic_tokens(doc: &Document) -> Vec<SemanticToken> {
 /// `None` if the token shouldn't be highlighted (whitespace, structural
 /// punctuation we leave to the editor's grammar).
 fn classify_token(tok: &SyntaxToken, bindings: &Bindings) -> Option<(u32, u32)> {
-    #[allow(clippy::wildcard_imports, clippy::enum_glob_use)]
+    // The match below names dozens of kinds; `SyntaxKind::` on each buries it.
+    #[allow(clippy::enum_glob_use)]
     use SyntaxKind::*;
     let kind = tok.kind();
     match kind {
@@ -209,8 +208,7 @@ mod tests {
         let lines: Vec<&str> = src.split('\n').collect();
         for &(ln, start, length) in &comment_spans {
             let line_text = lines[ln as usize];
-            #[allow(clippy::cast_possible_truncation)]
-            let line_utf16: u32 = line_text.chars().map(|c| c.len_utf16() as u32).sum();
+            let line_utf16 = u32::try_from(line_text.encode_utf16().count()).unwrap();
             assert!(
                 start + length <= line_utf16,
                 "token at line {ln} col {start} len {length} runs past line end ({line_utf16})"

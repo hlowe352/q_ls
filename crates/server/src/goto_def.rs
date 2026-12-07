@@ -1,8 +1,7 @@
 use crate::binder::Symbol;
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
-#[allow(clippy::wildcard_imports)]
-use tower_lsp_server::ls_types::*;
+use tower_lsp_server::ls_types::{GotoDefinitionResponse, Location, Position, Range, Uri};
 
 /// The nearest definition in this file of what the name reads
 /// ([`WorkspaceIndex::target`]), else its definitions elsewhere in the

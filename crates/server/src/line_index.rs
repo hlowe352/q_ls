@@ -17,6 +17,7 @@ pub struct LineIndex {
 }
 
 impl LineIndex {
+    // Offsets fit in `u32`, as in the syntax tree (`TextSize`).
     #[allow(clippy::cast_possible_truncation)]
     pub fn new(text: &str) -> Self {
         let mut starts = Vec::with_capacity(text.len() / 40 + 1);
@@ -63,6 +64,7 @@ impl LineIndex {
     }
 
     /// Convert a UTF-8 byte offset to an LSP Position (UTF-16).
+    // Offsets, and so line and column numbers, fit in `u32` (`new`).
     #[allow(clippy::cast_possible_truncation)]
     pub fn position(&self, text: &str, offset: usize) -> Position {
         let offset = offset.min(self.len as usize);

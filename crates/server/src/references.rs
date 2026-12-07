@@ -4,8 +4,7 @@
 //! "Same symbol" is the binder's: rebindings in one scope (`a:1; a:2; a`)
 //! are one symbol; the same spelling in another scope is another symbol.
 
-#[allow(clippy::wildcard_imports)]
-use tower_lsp_server::ls_types::*;
+use tower_lsp_server::ls_types::{Location, Position, Uri};
 
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
@@ -35,6 +34,7 @@ pub fn find_references(
 mod tests {
     use super::*;
     use crate::workspace_index::tests::{doc, index, markers, uri};
+    use tower_lsp_server::ls_types::Range;
 
     /// Start offsets of single-file references from byte `cursor`.
     fn refs(src: &str, cursor: usize, include_decl: bool) -> Vec<usize> {

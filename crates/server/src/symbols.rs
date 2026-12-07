@@ -1,8 +1,7 @@
 use crate::document::Document;
 use q_parser::ast::{Assign, lambda_of, unparen};
 use q_parser::{SyntaxKind, SyntaxNode};
-#[allow(clippy::wildcard_imports)]
-use tower_lsp_server::ls_types::*;
+use tower_lsp_server::ls_types::{DocumentSymbol, SymbolKind};
 
 pub fn document_symbols(doc: &Document) -> Vec<DocumentSymbol> {
     symbols_under(doc, &doc.parse().syntax())
@@ -57,6 +56,8 @@ fn symbols(doc: &Document, assign: &Assign) -> Vec<DocumentSymbol> {
         return Vec::new();
     }
     let bindings = doc.bindings();
+    // `DocumentSymbol` has no constructor, so its deprecated `deprecated`
+    // field must still be set.
     #[allow(deprecated)]
     assign
         .bound()

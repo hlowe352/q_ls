@@ -3,8 +3,7 @@ use crate::builtins::{OPERATORS, lookup_doc};
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::SyntaxKind;
-#[allow(clippy::wildcard_imports)]
-use tower_lsp_server::ls_types::*;
+use tower_lsp_server::ls_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 
 pub fn hover(doc: &Document, pos: Position, workspace: &WorkspaceIndex) -> Option<Hover> {
     let offset = doc.offset_of(pos);

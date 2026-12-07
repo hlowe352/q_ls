@@ -1,6 +1,5 @@
 use q_parser::{Parse, SyntaxToken, TextRange, TextSize};
-#[allow(clippy::wildcard_imports)]
-use tower_lsp_server::ls_types::*;
+use tower_lsp_server::ls_types::{Position, Range, TextDocumentContentChangeEvent};
 
 use crate::binder::Bindings;
 use crate::line_index::LineIndex;
@@ -82,12 +81,11 @@ impl Document {
 
     /// The non-trivia token at byte `offset`, or ending there (a cursor
     /// just after a name).
-    #[allow(clippy::cast_possible_truncation)]
     pub fn token_at(&self, offset: usize) -> Option<SyntaxToken> {
         let at = self
             .parse
             .syntax()
-            .token_at_offset(TextSize::from(offset as u32));
+            .token_at_offset(TextSize::try_from(offset).ok()?);
         at.clone()
             .right_biased()
             .filter(|t| !t.kind().is_trivia())
