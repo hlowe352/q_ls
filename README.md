@@ -45,6 +45,16 @@ vim.lsp.config('q_ls', { cmd = { 'q-ls' }, filetypes = { 'q' }, root_markers = {
 vim.lsp.enable('q_ls')
 ```
 
+Claude Code's `LSP` tool starts q-ls once this repository's plugin is
+installed, with `q-ls` on the `PATH` of the shell that runs `claude`:
+
+```sh
+claude plugin install q-ls --marketplace hlowe352/q_ls
+```
+
+or, in a session, `/plugin marketplace add hlowe352/q_ls` then
+`/plugin install q-ls@q-ls`.
+
 Each workspace folder is indexed from the git root containing it, as is an
 opened file outside them all; names resolve across every root, so code split
 over several repos works together. `.gitignore` / `.ignore` apply, and hidden

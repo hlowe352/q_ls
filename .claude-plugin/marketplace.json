@@ -1,0 +1,15 @@
+{
+  "name": "q-ls",
+  "owner": {
+    "name": "hlowe352"
+  },
+  "description": "The q-ls language server for q/kdb+, as a Claude Code plugin",
+  "plugins": [
+    {
+      "name": "q-ls",
+      "description": "q/kdb+ language server: diagnostics, definitions, references, hover and call hierarchy for .q files",
+      "source": "./plugins/q-ls",
+      "category": "development"
+    }
+  ]
+}
