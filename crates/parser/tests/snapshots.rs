@@ -237,6 +237,7 @@ const JOINED_LINES: &[(&str, SyntaxKind, &str)] = &[
     ("\\\\ \n 1", SystemCmd, "\\\\ \n 1"),                   // a trailing blank is none
     ("\\\\ x\n 1", Exit, "\\\\ x\n 1"),                    // `\\ x` exits, joined or not
     ("\\\\\t1\n 1", Exit, "\\\\\t1\n 1"),
+    ("\\\\\recho\nx", Exit, "\\\\\recho"),                  // a bare `\r` is a blank
     ("x:1\nk)1\n -x\nz", DslLine, "k)1\n -x"),
     ("p)1\n\n/ c\n x\nz", DslLine, "p)1\n\n/ c\n x"),
 ];

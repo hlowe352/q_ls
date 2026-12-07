@@ -177,6 +177,10 @@ fn after_symbol(tokens: &[LexedToken]) -> bool {
         .is_some_and(|t| matches!(t.kind, SyntaxKind::Symbol | SyntaxKind::FileSymbol))
 }
 
+/// What q reads as a blank on a system command line: a space, a tab, or a
+/// `\r` not before a newline (`\d\r.ns` is `\d .ns`).
+pub const COMMAND_BLANKS: [char; 3] = [' ', '\t', '\r'];
+
 /// Lex `source`, re-inserting the whitespace logos skips. Comments, DSL
 /// lines and system commands depend on line context the lexer can't see, so
 /// they are recognised here, before the text they cover is lexed:
@@ -220,12 +224,17 @@ fn lex(source: &str) -> Vec<LexedToken> {
         } else if col0 && line().trim_end() == "\\" {
             Some((SyntaxKind::CommentBlock, rest.len()))
         } else if col0 && rest.starts_with('\\') {
-            // q exits at `\\` alone, or before a blank and more text.
+            // q exits at `\\` alone with no line joined, or before a blank
+            // and more text; a bare `\r` is a blank there.
             let len = joined_len(rest);
-            let cmd = line().trim_end();
-            let exit = (cmd == "\\\\" && len == line().len())
-                || cmd.starts_with("\\\\ ")
-                || cmd.starts_with("\\\\\t");
+            let first = rest[..rest.find('\n').unwrap_or(rest.len())].trim_end_matches('\r');
+            let exit = first.strip_prefix("\\\\").is_some_and(|arg| {
+                if arg.trim_matches(COMMAND_BLANKS).is_empty() {
+                    len == first.len()
+                } else {
+                    arg.starts_with(COMMAND_BLANKS)
+                }
+            });
             let kind = if exit {
                 SyntaxKind::Exit
             } else {

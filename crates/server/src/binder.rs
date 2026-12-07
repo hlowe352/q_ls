@@ -30,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 use q_parser::ast::{
     self, Amend, Apply, Assign, Binary, Call, Dict, Lambda, Literal, Select, Table, Target, unparen,
 };
-use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
+use q_parser::{COMMAND_BLANKS, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 use smol_str::SmolStr;
 
 use crate::builtins::is_builtin;
@@ -613,8 +613,8 @@ fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
     };
     let directive = cmd
         .strip_prefix('d')
-        .filter(|d| d.starts_with([' ', '\t']))?;
-    match directive.split([' ', '\t']).find(|w| !w.is_empty())? {
+        .filter(|d| d.starts_with(COMMAND_BLANKS))?;
+    match directive.split(COMMAND_BLANKS).find(|w| !w.is_empty())? {
         "." => Some(SmolStr::default()),
         ns if ns.starts_with('.') => Some(SmolStr::new(ns)),
         _ => None,
