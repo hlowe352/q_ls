@@ -26,7 +26,7 @@ mod syntax_kind;
 
 pub use grammar::joins_to_vector;
 pub use grammar::keywords::RESERVED;
-pub use parser::{MAX_NESTING, ParseError};
+pub use parser::{COMMAND_BLANKS, MAX_NESTING, ParseError};
 pub use rowan::{TextRange, TextSize};
 pub use syntax_kind::{QLang, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -47,9 +47,18 @@ pub fn parse(source: &str) -> Parse {
 
     let (events, mut errors) = p.finish();
     let green = sink::build(events);
-    grammar::validate(&SyntaxNode::new_root(green.clone()), &mut errors);
+    let mut warnings = Vec::new();
+    grammar::validate(
+        &SyntaxNode::new_root(green.clone()),
+        &mut errors,
+        &mut warnings,
+    );
     errors.sort_by_key(|e| e.offset);
-    Parse { green, errors }
+    Parse {
+        green,
+        errors,
+        warnings,
+    }
 }
 
 /// First non-trivia token under `node`. rowan attaches whitespace and
@@ -70,6 +79,10 @@ pub struct Parse {
     /// Syntax errors encountered during parsing. Non-empty does not prevent
     /// tree construction — the CST is always returned.
     pub errors: Vec<ParseError>,
+    /// What q signals on only if it takes a path it may skip: a return
+    /// outside a lambda in a branch or a view's body
+    /// ([`ast::Return::outside_lambda`]).
+    pub warnings: Vec<ParseError>,
 }
 
 impl Parse {

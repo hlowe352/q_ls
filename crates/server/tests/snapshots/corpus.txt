@@ -589,7 +589,6 @@ x Variable 1:8-1:11 1:8-1:9
 == system_cmd__loading_path_is_not_a_comment_but_second_one_is__10.q
 --
 == system_cmd__multiline_shell_command__12.q
-2:3 u echo
 --
 == system_cmd__multiline_syscommands__5.q
 --

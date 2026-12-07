@@ -2,3 +2,7 @@
 # Remove an entry once it matches; the test fails on stale entries.
 
 
+# q's `parse` accepts a return outside a lambda, but running it signals
+# 'nyi, which q-ls reports (#244).
+(:y)
+x+(:y)
