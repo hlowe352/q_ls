@@ -6,25 +6,30 @@ use q_parser::SyntaxKind;
 use q_parser::ast::Call;
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, Range};
 
+/// Every diagnostic on `doc`, reading the other files of `workspace`.
 pub fn compute_diagnostics(
     doc: &Document,
     workspace: &WorkspaceIndex,
     config: &Config,
 ) -> Vec<Diagnostic> {
+    syntax_diagnostics(doc)
+        .chain(unresolved_reference_warnings(doc, workspace, config))
+        .chain(dictionary_dot_warnings(doc, workspace))
+        .chain(rank_warnings(doc, workspace))
+        .collect()
+}
+
+/// The parser's errors and warnings on `doc`, which read no other file.
+pub fn syntax_diagnostics(doc: &Document) -> impl Iterator<Item = Diagnostic> + '_ {
     let parse = doc.parse();
     let errors = parse.errors.iter().map(|e| (e, DiagnosticSeverity::ERROR));
     let warnings = parse
         .warnings
         .iter()
         .map(|e| (e, DiagnosticSeverity::WARNING));
-    let errors = errors
-        .chain(warnings)
-        .map(|(e, severity)| diagnostic(doc, e.offset, e.len, severity, e.message.clone()));
     errors
-        .chain(unresolved_reference_warnings(doc, workspace, config))
-        .chain(dictionary_dot_warnings(doc, workspace))
-        .chain(rank_warnings(doc, workspace))
-        .collect()
+        .chain(warnings)
+        .map(|(e, severity)| diagnostic(doc, e.offset, e.len, severity, e.message.clone()))
 }
 
 fn diagnostic(
