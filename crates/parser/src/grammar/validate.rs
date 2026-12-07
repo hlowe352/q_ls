@@ -6,8 +6,8 @@ use std::collections::HashSet;
 
 use super::keywords;
 use crate::ast::{
-    Apply, Assign, Binary, Call, Dict, Lambda, Projection, Select, Table, entry_value, parts,
-    slots, unparen,
+    Apply, Assign, Binary, Call, Dict, Lambda, Projection, Return, Runs, Select, Table,
+    entry_value, parts, slots, unparen,
 };
 use crate::first_token;
 use crate::parser::ParseError;
@@ -44,6 +44,7 @@ pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
             K::DeleteExpr => deleted_columns(&node, errors),
             K::BinExpr => reserved_assignment(&node, errors),
             K::Lambda => param_slots(&node, errors),
+            K::ReturnExpr => return_outside_lambda(&node, errors),
             K::DictExpr | K::TableExpr => entry_names(&node, errors),
             _ => {}
         }
@@ -159,6 +160,16 @@ fn reserved_assignment(bin: &SyntaxNode, errors: &mut Vec<ParseError>) {
     if let Some(name) = name {
         let message = format!("`{}` is reserved in q: it cannot be assigned", name.text());
         errors.push(ParseError::covering(&target, message));
+    }
+}
+
+/// A return outside a lambda that q always runs (`x:1;:1`, `f[:1]`)
+/// signals; one q may skip gets a warning in the server instead
+/// ([`Return::outside_lambda`]).
+fn return_outside_lambda(ret: &SyntaxNode, errors: &mut Vec<ParseError>) {
+    let runs = Return::cast(ret.clone()).and_then(|r| r.outside_lambda());
+    if runs == Some(Runs::Always) {
+        errors.push(ParseError::covering(ret, "q can't return outside a lambda"));
     }
 }
 

@@ -121,6 +121,19 @@ fn script_oracle() {
 
 #[rustfmt::skip]
 const CLEAN: &[&str] = &[
+    // A return outside a lambda on a path q may skip: a branch of `if`,
+    // `do`, `while` or `$[...]`, or a view's body (see `RETURNS`).
+    "if[0b;:2]",
+    "$[0b;:2;3]",
+    "do[0;:1]",
+    "while[0b;:1]",
+    "if[1b;if[0b;:1]]",
+    "{[]if[0b;:1]}[]",
+    "{:1}[]",
+    "x:1\nif[0b;\n :1]",
+    "a::(:1)",
+    "a::1+(:1)",
+    "\\d .ns\na::(:1)\n\\d .",
     // A qSQL column named by a name, through parentheses, or a compound
     // assignment; a pattern inside a column's value is ordinary code.
     "select (a):b from t",
@@ -581,7 +594,6 @@ const CLEAN: &[&str] = &[
     "p)1+2",
     "#!/usr/bin/env q\nx:42",
     "::",
-    ":x",
     "f x\n  +y",
     "a:1\nb:2",
     r"checkTab:{[db;tname]
@@ -744,7 +756,6 @@ show q1b[];
     "(+) . (1 2;3 4)",
     "a binr b",
     "a _ b",
-    ":a",
     "a pj b",
     "x*:1",
     "x%:1",

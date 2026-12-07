@@ -3,7 +3,7 @@ use crate::config::Config;
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::SyntaxKind;
-use q_parser::ast::Call;
+use q_parser::ast::{Call, Return, Runs};
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
 
@@ -25,6 +25,7 @@ pub fn compute_diagnostics(
         .chain(unresolved_reference_warnings(doc, workspace, config))
         .chain(dictionary_dot_warnings(doc, workspace))
         .chain(rank_warnings(doc, workspace))
+        .chain(return_warnings(doc))
         .collect()
 }
 
@@ -173,6 +174,30 @@ fn rank_warnings<'a>(
                     format!("takes {rank} argument{s}, given {args}: q signals 'rank"),
                 )
             })
+        })
+}
+
+/// Warn on a return outside a lambda on a path q may skip: a branch
+/// (`if[0b;:1]`) or a view's body (`a::(:1)`). q signals `'nyi` if it runs
+/// it; where q always does, the parser reports it
+/// ([`Return::outside_lambda`]).
+fn return_warnings(doc: &Document) -> impl Iterator<Item = Diagnostic> + '_ {
+    let root = doc.parse().syntax();
+    root.descendants()
+        .filter_map(Return::cast)
+        .filter(|r| r.outside_lambda() == Some(Runs::Maybe))
+        .map(|r| {
+            let range = r.syntax().text_range();
+            let start = q_parser::first_token(r.syntax())
+                .map_or(range, |t| t.text_range())
+                .start();
+            diagnostic(
+                doc,
+                start.into(),
+                (range.end() - start).into(),
+                DiagnosticSeverity::WARNING,
+                "a return outside a lambda: q signals 'nyi if it runs it".to_string(),
+            )
         })
 }
 
@@ -352,6 +377,39 @@ mod tests {
         ("(f:`j;g):(1;{x}); g[1;2]", &["[1;2]"]),
         ("(f;g):({x};{y};{z}); f[1;2]", &[]),                // another length: q signals 'length
     ];
+
+    /// `(source, the text of each return warning)`: a return outside a
+    /// lambda on a path q may skip. One q always runs is a parse error
+    /// (`RETURNS` in q-parser's `snapshots.rs`).
+    #[rustfmt::skip]
+    const RETURN_WARNINGS: &[(&str, &[&str])] = &[
+        ("if[0b;:2]", &[":2"]), ("$[0b;:2;3]", &[":2"]), ("$[1b;3;:2]", &[":2"]),
+        ("do[0;:1]", &[":1"]), ("while[0b;:1]", &[":1"]),
+        ("if[1b;if[0b;:1]]", &[":1"]),
+        ("a::(:1)", &[":1"]), ("a::1+(:1)", &[":1"]),                 // a view's body
+        ("\\d .ns\na::(:1)\n\\d .", &[":1"]),
+        ("{[]if[0b;:1]}[]", &[]), ("{:1}[]", &[]), ("{d::(:1)}", &[]),  // in a lambda
+        (":1", &[]), ("$[0b;:1]", &[]), (".ns.f::(:1)", &[]),          // always run: an error
+        ("e[0]::(:1)", &[]),
+        ("if[0b;x+ :y]", &[]),                                         // the parser's
+    ];
+
+    #[test]
+    fn return_warnings() {
+        for (src, want) in RETURN_WARNINGS {
+            let doc = Document::new((*src).to_string(), 0);
+            let got: Vec<_> =
+                compute_diagnostics(&doc, &WorkspaceIndex::default(), &Config::default())
+                    .iter()
+                    .filter(|d| d.message.starts_with("a return outside a lambda"))
+                    .map(|d| {
+                        doc.text()[doc.offset_of(d.range.start)..doc.offset_of(d.range.end)]
+                            .to_string()
+                    })
+                    .collect();
+            assert_eq!(got, *want, "source {src:?}");
+        }
+    }
 
     /// The text of each rank warning on `doc`.
     fn rank_flagged<'a>(doc: &'a Document, workspace: &WorkspaceIndex) -> Vec<&'a str> {

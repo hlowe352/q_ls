@@ -213,6 +213,8 @@ views! {
     Select: SelectExpr;
     /// `f x`: a function applied to one argument, or indexing (`` d`k ``).
     Apply: ApplyExpr;
+    /// `:x`, a return.
+    Return: ReturnExpr;
 }
 
 /// `node`'s children, nodes and tokens, without trivia: an operator node's
@@ -373,6 +375,68 @@ impl Call {
     pub fn args(&self) -> Vec<Option<SyntaxNode>> {
         arg_list(&self.0)
     }
+
+    /// The control word it calls, which runs its arguments past the first
+    /// only as the first says: `if`, `do` or `while`, or `$` with three or
+    /// more arguments (cond; with two it casts, `$[1b;2]`).
+    #[must_use]
+    pub fn control_word(&self) -> Option<SyntaxToken> {
+        let word = crate::first_token(&self.callee()?)?;
+        match word.text() {
+            "if" | "do" | "while" => Some(word),
+            "$" if self.args().len() > 2 => Some(word),
+            _ => None,
+        }
+    }
+}
+
+/// When q runs a return outside a lambda, where it signals: always, or
+/// only on a path q may not take.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Runs {
+    Always,
+    Maybe,
+}
+
+impl Return {
+    /// Whether q runs this return outside a lambda, where it signals
+    /// (`'nyi`, or `'type` in a qSQL clause): always (`x:1;:1`, `f[:1]`), or
+    /// maybe, on a path q may skip: past the first argument of a
+    /// [control word](Call::control_word) (`if[0b;:1]` runs), or in a
+    /// view's body (`a::(:1)` runs until `a` is read). `None` in a lambda,
+    /// where it returns; inside another return, which goes first; or as a
+    /// verb's right operand (`x+ :y`), which the parser reports.
+    #[must_use]
+    pub fn outside_lambda(&self) -> Option<Runs> {
+        let ret = &self.0;
+        let operand = ret.parent().and_then(Binary::cast).and_then(|b| b.right());
+        if operand.as_ref() == Some(ret) {
+            return None;
+        }
+        let mut runs = Runs::Always;
+        for node in ret.ancestors() {
+            if node.kind() == K::Lambda || (node != *ret && node.kind() == K::ReturnExpr) {
+                return None;
+            }
+            let branch =
+                Call::of_arg(&node).is_some_and(|(call, i)| i > 0 && call.control_word().is_some());
+            if branch || is_view_body(&node) {
+                runs = Runs::Maybe;
+            }
+        }
+        Some(runs)
+    }
+}
+
+/// Is `node` the body of a view, `a::body`: `::` to a name without a dot
+/// (outside a lambda, where `::` assigns a global)?
+fn is_view_body(node: &SyntaxNode) -> bool {
+    node.parent().and_then(Assign::cast).is_some_and(|a| {
+        a.op() == K::ColonColon
+            && a.value().as_ref() == Some(node)
+            && a.target()
+                .is_some_and(|t| t.kind() == K::IdentExpr && !t.text().contains_char('.'))
+    })
 }
 
 /// Functional amend: `@[d;i;f]`, `@[d;i;f;y]`, `.[d;i;f]` or

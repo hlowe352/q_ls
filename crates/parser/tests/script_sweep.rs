@@ -56,28 +56,18 @@ const INSERTS: &[&str] = &[
 
 /// Disagreements with q awaiting a fix or kept on purpose, by what they
 /// match. Each must match one, so the list only shrinks.
-const KNOWN: &[common::Known] = &[
-    (
-        "kept: q-ls checks no system command's arguments (`\\l file.q` with a line joined is 'nyi)",
-        // q names where it signalled on its second line: `  [2]  t.q:5: \l file.q`.
-        |_, disagreement| match disagreement {
-            Disagreement::Signals(output) => output
-                .lines()
-                .nth(1)
-                .and_then(|l| l.split_once(".q:")?.1.split_once(": "))
-                .is_some_and(|(_, code)| code.starts_with('\\')),
-            _ => false,
-        },
-    ),
-    (
-        "#244: a return outside a lambda signals 'nyi",
-        |src, disagreement| {
-            matches!(disagreement, Disagreement::Signals(_))
-                && disagreement.q_error() == Some("nyi")
-                && src.lines().any(|l| l.starts_with(':'))
-        },
-    ),
-];
+const KNOWN: &[common::Known] = &[(
+    "kept: q-ls checks no system command's arguments (`\\l file.q` with a line joined is 'nyi)",
+    // q names where it signalled on its second line: `  [2]  t.q:5: \l file.q`.
+    |_, disagreement| match disagreement {
+        Disagreement::Signals(output) => output
+            .lines()
+            .nth(1)
+            .and_then(|l| l.split_once(".q:")?.1.split_once(": "))
+            .is_some_and(|(_, code)| code.starts_with('\\')),
+        _ => false,
+    },
+)];
 
 /// The byte offsets of `src` an insert goes at: each token boundary but
 /// the start (where an indented line would continue the prelude), and

@@ -178,6 +178,7 @@ fn error_spans() {
         .chain(CUT_SHORT)
         .chain(DELETE_COLUMNS)
         .chain(PARAM_SLOTS)
+        .chain(RETURNS)
         .chain(ENTRY_NAMES)
         .chain(TOO_MANY_PARAMS)
         .chain(SIGNED_WORDS)
@@ -496,7 +497,7 @@ fn expression_depth() {
     let shapes = [
         ("", "a+", "a"),
         ("", "a:", "1"),
-        ("", ": ", "1"),
+        ("{", ": ", "1}"), // in a lambda, where q returns
         ("", "f ", "1"),
         ("f", "[1]", ""),
         ("f", "'", ""),
@@ -674,6 +675,19 @@ const ENTRY_NAMES: &[(&str, &str)] = &[
     ("([k[0]:1]v:2)", "k[0]"), ("([k:1](a;b):2)", "(a;b)"), ("([(`a):1])", "`a"),
     ("([\"a\":1])", "\"a\""), ("([{x}:1])", "{x}"), ("([(a:`j):1])", "a:`j"),
     ("{[([(a;b):`j])] a}", "(a;b)"), ("([a:([b[0]:1])])", "b[0]"), // one error, nested
+];
+
+/// A return outside a lambda, where q is sure to run it (`'nyi`), with the
+/// part the error spans. One q may skip (a branch, a view's body) is in
+/// `corpus.rs`'s `CLEAN`, and gets a warning in the server.
+#[rustfmt::skip]
+const RETURNS: &[(&str, &str)] = &[
+    (":1", ":1"), ("x:1;:1", ":1"), ("f[:1]", ":1"), ("{x}[:1]", ":1"), ("(:1;2)", ":1"),
+    ("`a`b!(:1;2)", ":1"), ("@[{x};:1;{x}]", ":1"), (": : 1", ": : 1"),            // one error for both
+    ("$[0b;:1]", ":1"),                                              // `$` with two casts
+    ("if[:1b;2]", ":1b"), ("$[:1b;2;3]", ":1b"), ("while[:0b;2]", ":0b"), // a condition runs
+    ("select a from t where :b", ":b"),                               // q signals `'type`
+    ("x:1\n:1 2 3", ":1 2 3"), ("f[1;\n :2]", ":2"),
 ];
 
 /// Lambda parameter slots q can't bind (`'nyi`), with the part the error
@@ -1273,6 +1287,7 @@ fn script_oracle() {
         ENTRY_NAMES,
         DUPLICATE_NAMES,
         PARAM_SLOTS,
+        RETURNS,
         COLUMN_TARGETS,
         COLON_OPERANDS,
         BUILTIN_ASSIGNS,
