@@ -9,7 +9,8 @@
 ```sh
 cargo fmt --check && cargo fmt --check --manifest-path fuzz/Cargo.toml &&
 cargo clippy --workspace --all-targets -- -D warnings -W clippy::pedantic &&
-cargo test --workspace --all-targets --no-fail-fast
+cargo test --workspace --all-targets --no-fail-fast &&
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 ```
 
 - A pre-commit hook runs the fmt and clippy checks above. Install it once per clone with `.githooks/install` (Claude sessions do this on start), and never skip it (`--no-verify`/`-n`, or by overriding `core.hooksPath`). Cherry-picks, rebase picks and merges don't run it; CI checks every PR.
