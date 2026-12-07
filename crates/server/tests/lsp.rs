@@ -423,6 +423,14 @@ fn every_request_is_routed() {
     assert_eq!(found[0]["name"], "helper", "{found}");
     assert_eq!(found[0]["location"]["uri"], lib, "{found}");
 
+    let items = s.at("prepareCallHierarchy", &use_, 0, 2, json!({}));
+    assert_eq!(items[0]["name"], "helper", "{items}");
+    let item = json!({ "item": items[0] });
+    let calls = s.request("callHierarchy/incomingCalls", item.clone());
+    assert_eq!(calls[0]["from"]["uri"], use_, "{calls}");
+    let calls = s.request("callHierarchy/outgoingCalls", item);
+    assert_eq!(calls, json!([]));
+
     // Unknown documents get empty answers, not errors.
     let missing = ws.uri("missing.q");
     assert!(s.at("hover", &missing, 0, 0, json!({})).is_null());

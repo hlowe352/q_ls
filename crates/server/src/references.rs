@@ -7,14 +7,12 @@
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
 
-use crate::binder::Symbol;
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 
 /// Every name reading what the name under the cursor reads
 /// ([`WorkspaceIndex::target`]), as the part that spells it (the `t` of
-/// `t.c`): in this document, and for a global in every other workspace
-/// file.
+/// `t.c`): [`WorkspaceIndex::reads`].
 pub fn find_references(
     doc: &Document,
     pos: Position,
@@ -26,20 +24,10 @@ pub fn find_references(
         return Vec::new();
     };
     let (symbol, _) = workspace.target(doc, name);
-    let others = workspace
-        .files()
-        .filter(|(u, _)| *u != uri && matches!(symbol, Symbol::Global(_)));
-    std::iter::once((uri, doc))
-        .chain(others)
-        .flat_map(|(u, d)| {
-            let symbol = &symbol;
-            d.bindings()
-                .names()
-                .iter()
-                .filter(|n| include_declaration || !n.is_def())
-                .filter_map(move |n| n.reads(symbol, |q| workspace.is_defined(d, q)))
-                .map(move |range| Location::new(u.clone(), d.range_of(range)))
-        })
+    workspace
+        .reads(uri, doc, &symbol)
+        .filter(|(_, _, n, _)| include_declaration || !n.is_def())
+        .map(|(u, d, _, range)| Location::new(u.clone(), d.range_of(range)))
         .collect()
 }
 

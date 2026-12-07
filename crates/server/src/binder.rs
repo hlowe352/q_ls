@@ -121,6 +121,19 @@ pub struct Bindings {
     values: HashMap<u32, Value>,
     /// The rank of each lambda, by its start offset.
     ranks: HashMap<u32, usize>,
+    /// Each lambda a global definition makes a function from, sorted by
+    /// position.
+    functions: Vec<Function>,
+}
+
+/// A lambda a global definition makes a function from.
+#[derive(Debug)]
+struct Function {
+    lambda: TextRange,
+    /// The first definition making it.
+    def: u32,
+    /// The index of the function whose lambda encloses this one.
+    parent: Option<usize>,
 }
 
 /// What the tree says about a value a definition assigns.
@@ -131,8 +144,8 @@ struct Value {
     /// It is a lambda, starting here.
     lambda: Option<u32>,
     /// It is a function made from a lambda, through iterators (`{x}/`):
-    /// that lambda's start.
-    function: Option<u32>,
+    /// that lambda.
+    function: Option<TextRange>,
 }
 
 impl Value {
@@ -142,10 +155,12 @@ impl Value {
         let Some(value) = value.map(ast::value_of) else {
             return Self::default();
         };
-        let function = ast::lambda_of(&value, ast::value_of).map(|l| l.text_range().start().into());
+        let function = ast::lambda_of(&value, ast::value_of).map(|l| l.text_range());
         Self {
             signals_on_dot: signals_on_dot(value.clone()),
-            lambda: function.filter(|_| value.kind() == SyntaxKind::Lambda),
+            lambda: function
+                .filter(|_| value.kind() == SyntaxKind::Lambda)
+                .map(|l| l.start().into()),
             function,
         }
     }
@@ -206,10 +221,30 @@ impl Bindings {
         self.rank(self.values.get(&offset)?.lambda?)
     }
 
-    /// The start of the lambda the definition at `offset` makes a function
-    /// from (`f:{x}`, `f:{x}/`, `` `f set {x} ``), if it makes one.
-    pub fn function(&self, offset: u32) -> Option<u32> {
+    /// The lambda the definition at `offset` makes a function from
+    /// (`f:{x}`, `f:{x}/`, `` `f set {x} ``), if it makes one.
+    pub fn function(&self, offset: u32) -> Option<TextRange> {
         self.values.get(&offset)?.function
+    }
+
+    /// The definition of the global function whose lambda most closely
+    /// encloses byte `offset`, the first of several (`f` of `f:g:{x}`);
+    /// `None` at the top level. A lambda no global is defined as
+    /// (`{x} each y`, a local `g:{x}`) is part of the function around it.
+    pub fn caller(&self, offset: u32) -> Option<u32> {
+        // Lambdas nest, so the one enclosing `offset` is the last to start
+        // before it or one of that one's parents.
+        let i = self
+            .functions
+            .partition_point(|f| f.lambda.start() <= offset.into());
+        let mut at = i.checked_sub(1);
+        while let Some(f) = at.map(|j| &self.functions[j]) {
+            if f.lambda.contains(offset.into()) {
+                return Some(f.def);
+            }
+            at = f.parent;
+        }
+        None
     }
 
     /// Does the definition at `offset` give its name a whole value (`a:`,
@@ -464,8 +499,43 @@ impl Builder {
             defs.dedup();
         }
         out.names.sort_by_key(|n| n.range.start());
+        out.functions = functions(&out);
         out
     }
+}
+
+/// Each lambda a global definition in `bindings` makes a function from,
+/// sorted by position, with the function enclosing it.
+fn functions(bindings: &Bindings) -> Vec<Function> {
+    let mut lambdas: Vec<(TextRange, u32)> = bindings
+        .names
+        .iter()
+        .filter(|n| n.is_def() && matches!(n.symbol, Symbol::Global(_)))
+        .filter_map(|n| {
+            let def = n.range.start().into();
+            Some((bindings.function(def)?, def))
+        })
+        .collect();
+    lambdas.sort_by_key(|&(lambda, def)| (lambda.start(), def));
+    lambdas.dedup_by_key(|&mut (lambda, _)| lambda);
+    let mut out: Vec<Function> = Vec::with_capacity(lambdas.len());
+    // The functions enclosing the current one, innermost last.
+    let mut open: Vec<usize> = Vec::new();
+    for (lambda, def) in lambdas {
+        while open
+            .last()
+            .is_some_and(|&j| !out[j].lambda.contains_range(lambda))
+        {
+            open.pop();
+        }
+        open.push(out.len());
+        out.push(Function {
+            lambda,
+            def,
+            parent: open.iter().rev().nth(1).copied(),
+        });
+    }
+    out
 }
 
 /// Is `token`, the first token of `node`, a name (not a builtin, qSQL
@@ -703,6 +773,38 @@ mod tests {
                 .map(usize::from)
                 .collect();
             assert_eq!(got, want, "{case}");
+        }
+    }
+
+    #[test]
+    fn caller_is_the_innermost_global_function() {
+        // `«` marks the offset asked about, `»` its caller (none: top level).
+        #[rustfmt::skip]
+        let cases = [
+            "»f:{«a}",
+            "»f:{g:{«a}; g}",                   // a local is part of `f`
+            "»f:{{«a} each x}",                 // and so is an anonymous lambda
+            "f:{»g::{«a}; g}",                  // a global defined inside `f`
+            "»f:g:{«a}",                        // the first of several names
+            "f:{a}; »f:{«b}",                   // each definition its own
+            "f:{a}; «a; {a} each x",            // the top level
+            "f:{a}; {«a} each x",
+            "\\d .ns\n»f:{«a}",
+            "`»f set {«a}",
+            "»f:{«a}/",                         // through an iterator
+            "(f;»g):({a};{«b})",                // one of a pattern
+            "(»f):{«a}",                        // through parentheses
+            "»f:({«a})",
+            "f:{x}[«a]",                        // not functions
+            "f:{x}'[{«a}]",
+            "»f:{g::{h::{a}}; «b}",             // past a nested function
+            "f:{g::{a}}; «b",
+        ];
+        for case in cases {
+            let (src, at, want) = markers(case);
+            let d = doc(&src);
+            let got = d.bindings().caller(u32::try_from(at).unwrap());
+            assert_eq!(got.map(|c| c as usize), want.first().copied(), "{case}");
         }
     }
 

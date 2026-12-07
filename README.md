@@ -3,8 +3,8 @@
 A language server for q/kdb+ 4.1: diagnostics (parse errors, code q rejects
 such as `-x` or `1j 2`, unresolved names, dot notation on dictionaries,
 unindented closing brackets), go to definition, references, rename, hover,
-completion, semantic tokens, and document and workspace symbols, across every
-`.q` file in the workspace.
+completion, semantic tokens, document and workspace symbols, and call
+hierarchy, across every `.q` file in the workspace.
 
 ## Layout
 
