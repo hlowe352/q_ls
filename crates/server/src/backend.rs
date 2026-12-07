@@ -22,9 +22,9 @@ struct Root {
     folders: HashSet<PathBuf>,
     /// Found from an opened file: kept when its folders go.
     opened: bool,
-    /// Its files are in the index. Until then its files get only the
-    /// diagnostics that read no other file, so a name defined elsewhere in
-    /// it doesn't warn while the scan runs.
+    /// Its scan has finished (or failed). Until every root's has, files
+    /// get only the diagnostics that read no other file, so a name defined
+    /// in a file not yet scanned doesn't warn.
     indexed: bool,
 }
 
@@ -98,14 +98,19 @@ impl State {
     }
 
     /// Diagnostics for `uri`, with the config of the root containing it:
-    /// only those reading no other file while that root is being indexed.
+    /// only those reading no other file while any root is being indexed,
+    /// as names resolve across every root.
     fn diagnostics(&self, uri: &Uri) -> Option<(Uri, Vec<Diagnostic>, i32)> {
         let doc = self.index.get(uri)?;
-        let root = uri.to_file_path().and_then(|p| self.root_of(&p));
-        let diags = match root {
-            Some(root) if !root.indexed => crate::diagnostics::syntax_diagnostics(doc).collect(),
-            Some(root) => crate::diagnostics::compute_diagnostics(doc, &self.index, &root.config),
-            None => crate::diagnostics::compute_diagnostics(doc, &self.index, &Config::default()),
+        let diags = if self.roots.values().all(|r| r.indexed) {
+            let default = Config::default();
+            let config = uri
+                .to_file_path()
+                .and_then(|p| self.root_of(&p))
+                .map_or(&default, |root| &root.config);
+            crate::diagnostics::compute_diagnostics(doc, &self.index, config)
+        } else {
+            crate::diagnostics::syntax_diagnostics(doc).collect()
         };
         Some((uri.clone(), diags, doc.version()))
     }
@@ -198,10 +203,11 @@ impl QLanguageServer {
             let scan = tokio::task::spawn_blocking(move || collect_q_files(&dir));
             let files = match scan.await {
                 Ok(files) => files,
+                // Finished all the same: other files' checks run without it.
                 Err(e) => {
                     let msg = format!("q-ls: workspace indexing failed: {e}");
                     client.log_message(MessageType::ERROR, msg).await;
-                    return;
+                    Vec::new()
                 }
             };
             let n = files.len();
@@ -622,8 +628,8 @@ mod tests {
         assert!(st.root_of(&path("/s-other/y.q")).is_none());
     }
 
-    /// A root's files get the diagnostics that read other files only once
-    /// it is indexed: before, `helper` from lib.q isn't known yet.
+    /// Files get the diagnostics that read other files only once every
+    /// root is indexed: before, `helper` from lib.q isn't known yet.
     #[test]
     fn workspace_diagnostics_wait_for_indexing() {
         let file = |p: &str| -> Uri { format!("file:///r/{p}").parse().unwrap() };
@@ -656,6 +662,13 @@ mod tests {
             "open text kept, workspace checks added"
         );
         assert!(!st.add_indexed(Path::new("/gone"), vec![]));
+
+        // A second root scanning holds them back again, in every root:
+        // `ghost` may be defined there.
+        st.add_root(PathBuf::from("/s"), None);
+        assert_eq!(messages(&st), want[..want.len() - 1]);
+        assert!(st.add_indexed(Path::new("/s"), vec![]));
+        assert_eq!(messages(&st), want);
     }
 
     #[test]
