@@ -49,12 +49,6 @@ fn symbols_under(doc: &Document, node: &SyntaxNode) -> Vec<DocumentSymbol> {
 ///
 /// [`Bindings::function`]: crate::binder::Bindings::function
 fn symbols(doc: &Document, assign: &Assign) -> Vec<DocumentSymbol> {
-    let range = |r: q_parser::TextRange| {
-        Range::new(
-            doc.position_of(r.start().into()),
-            doc.position_of(r.end().into()),
-        )
-    };
     // Without leading trivia, which rowan gives the node.
     let node = assign.syntax().text_range();
     let start =
@@ -84,8 +78,8 @@ fn symbols(doc: &Document, assign: &Assign) -> Vec<DocumentSymbol> {
                 },
                 tags: None,
                 deprecated: None,
-                range: range(whole),
-                selection_range: range(t.name.text_range()),
+                range: doc.range_of(whole),
+                selection_range: doc.range_of(t.name.text_range()),
                 children: function
                     .and(value.and_then(|v| lambda_of(&v, unparen)))
                     .map(|l| symbols_under(doc, &l)),
