@@ -324,12 +324,12 @@ fn fits(ty: Ty, item: Item) -> bool {
         Form::LateDay if ty == Month => false,
         _ => match ty {
             Ty::Guid | Ty::Bool | Ty::Byte => false,
-            Ty::Char | Ty::Symbol => unreachable!("every item fits, above"),
             // A long's text reads as a short, int or long, or a clock's
             // hour: `1 12:00` is a minute vector.
             Ty::Short | Ty::Int | Long | Ty::Minute | Ty::Second => item.ty == Long,
             Real | Float => matches!(item.ty, Long | Float),
-            Timestamp | Timespan => true,
+            // Every item fits these; a char or symbol vector, by the guard above.
+            Timestamp | Timespan | Ty::Char | Ty::Symbol => true,
             Month => item.ty == Date,
             Date | Datetime => matches!(item.ty, Timestamp | Date | Datetime),
             Ty::Time => matches!(item.ty, Long | Float),
