@@ -8,6 +8,7 @@
 //! error), an item of vector notation (`(1) 2` applies `1`), and a view
 //! ([`Assign::is_view`]).
 
+use crate::grammar::keywords;
 use crate::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken};
 
 /// Is `node` a literal q runs as names: one ending in a word with the type
@@ -158,10 +159,42 @@ fn targets_of(target: &SyntaxNode) -> Vec<Target> {
 /// pattern given a written-out list of as many items, none for an item or
 /// a dictionary or table pattern's names.
 fn bind(target: &SyntaxNode, value: Option<SyntaxNode>) -> Vec<(Target, Option<SyntaxNode>)> {
+    let leaves = leaves(target, value).into_iter();
+    leaves
+        .filter_map(|(leaf, value)| {
+            let target = leaf_target(&leaf)?;
+            let value = value.filter(|_| !target.item);
+            Some((target, value))
+        })
+        .collect()
+}
+
+/// The parts of an assignment's target that are no pattern, through
+/// parentheses, nesting and type checks, each with the value it gets from
+/// `value` where the tree says (see [`bind`]).
+fn leaves(target: &SyntaxNode, value: Option<SyntaxNode>) -> Vec<(SyntaxNode, Option<SyntaxNode>)> {
     let target = unparen(target);
-    let parts: Vec<(SyntaxNode, Option<SyntaxNode>)> = match target.kind() {
+    if let Some(typed) = Assign::cast(target.clone()).filter(|a| a.op() == K::Colon) {
+        return typed.target().map_or_else(Vec::new, |t| leaves(&t, value));
+    }
+    match pattern_parts(&target, value.clone()) {
+        Some(parts) => parts.into_iter().flat_map(|(p, v)| leaves(&p, v)).collect(),
+        None => vec![(target, value)],
+    }
+}
+
+/// The parts of `node` if it is a pattern, each with the value it gets
+/// from `value`: a list (`(a;b)`, item by item for a written-out list of as
+/// many items), a dictionary or table (`([k:a]v:b)`, its entries' values)
+/// or a dictionary made with `!` (`(a!b)`, its keys and values). `None`
+/// for anything else.
+fn pattern_parts(
+    node: &SyntaxNode,
+    value: Option<SyntaxNode>,
+) -> Option<Vec<(SyntaxNode, Option<SyntaxNode>)>> {
+    Some(match node.kind() {
         K::ListExpr => {
-            let patterns = slots(&target);
+            let patterns = slots(node);
             let items = value
                 .map(|v| value_of(&v))
                 .filter(|v| v.kind() == K::ListExpr)
@@ -171,28 +204,40 @@ fn bind(target: &SyntaxNode, value: Option<SyntaxNode>) -> Vec<(Target, Option<S
             let parts = patterns.into_iter().enumerate();
             parts.filter_map(|(i, p)| Some((p?, item(i)))).collect()
         }
-        K::DictExpr => unvalued(entry_values(&arg_list(&target))),
+        K::DictExpr => unvalued(entry_values(&arg_list(node))),
         K::TableExpr => {
-            let table = Table(target.clone());
+            let table = Table(node.clone());
             unvalued(entry_values(&[table.keys(), table.columns()].concat()))
         }
         _ => {
-            if let Some(typed) = Assign::cast(target.clone()).filter(|a| a.op() == K::Colon) {
-                return typed.target().map_or_else(Vec::new, |t| bind(&t, value));
-            }
-            let name = |n: &SyntaxNode| crate::first_token(n).filter(is_name);
-            let (name, item) = match indexed(&target) {
-                Some(of) => (name(&of), true),
-                None => (name(&target), false),
-            };
-            let value = value.filter(|_| !item);
-            return name
-                .map(|name| (Target { name, item }, value))
-                .into_iter()
-                .collect();
+            let dict = Binary::cast(node.clone())
+                .filter(|b| b.verb().is_some_and(|v| v.to_string() == "!"))?;
+            unvalued(dict.left().into_iter().chain(dict.right()).collect())
         }
-    };
-    parts.into_iter().flat_map(|(p, v)| bind(&p, v)).collect()
+    })
+}
+
+/// The name a [leaf](leaves) of a target assigns, and whether only an item
+/// of it: a name (`a`), or an item of one (`a[i]`, `(a)[i]`, `` (a`k) ``),
+/// not a reserved word (`(count a):1` applies `count`). `None` for anything
+/// else: a [constant](is_constant) q matches the value against, or what it
+/// can't assign ([`Assign::unassignable`]).
+fn leaf_target(leaf: &SyntaxNode) -> Option<Target> {
+    let (of, item) = indexed(leaf).map_or((leaf.clone(), false), |of| (unparen(&of), true));
+    let name =
+        crate::first_token(&of).filter(|_| matches!(of.kind(), K::IdentExpr | K::Namespace))?;
+    (!keywords::is_reserved(name.text())).then_some(Target { name, item })
+}
+
+/// Is `node` a constant: a literal, a verb (`(+)`, `(::)`) or a reserved
+/// word (`(count)`)? In an assignment's target, q matches the value against
+/// it (`1 :1` runs, `2 :1` signals `'match`).
+fn is_constant(node: &SyntaxNode) -> bool {
+    match node.kind() {
+        K::LiteralExpr | K::VectorExpr | K::VerbExpr => true,
+        K::IdentExpr => crate::first_token(node).is_some_and(|t| keywords::is_reserved(t.text())),
+        _ => false,
+    }
 }
 
 /// Patterns with no value known for them.
@@ -205,9 +250,9 @@ fn entry_values(entries: &[Option<SyntaxNode>]) -> Vec<SyntaxNode> {
     entries.iter().flatten().map(entry_value).collect()
 }
 
-/// Is `node` a pattern: a list, dictionary or table of patterns?
+/// Is `node` a [pattern](pattern_parts)?
 fn is_pattern(node: &SyntaxNode) -> bool {
-    matches!(node.kind(), K::ListExpr | K::DictExpr | K::TableExpr)
+    pattern_parts(node, None).is_some()
 }
 
 /// The [`slots`] of `node`'s `[…]`, empty without one.
@@ -359,6 +404,25 @@ impl Assign {
         self.target().map_or_else(Vec::new, |t| bind(&t, value))
     }
 
+    /// The first part of its target q can't assign, which it signals at
+    /// when it runs it (`'nyi`): one that is no name, item of one or
+    /// constant (`{x} :1`, `(a+1):2`, `(count a):1`), or,
+    /// with an operator (`a+:1`), a target that is no name or item
+    /// (`(a;b)+:1`). A constant is a match check, as in a pattern: `1 :y`
+    /// runs if `y` is `1`, and signals `'match` otherwise. A dictionary or
+    /// table entry is no assignment.
+    #[must_use]
+    pub fn unassignable(&self) -> Option<SyntaxNode> {
+        let target = self.target().filter(|_| !self.is_entry())?;
+        if self.op() == K::CompoundAssign {
+            // A reserved name written bare (`count+:1`) is q's `'assign`.
+            let bare = self.0.left().is_some_and(|t| t.kind() == K::IdentExpr);
+            return (!bare && leaf_target(&target).is_none()).then_some(target);
+        }
+        let mut leaves = leaves(&target, None).into_iter().map(|(leaf, _)| leaf);
+        leaves.find(|leaf| leaf_target(leaf).is_none() && !is_constant(leaf))
+    }
+
     /// Is the target a pattern, `(a;b):…`, assigning each name an item?
     #[must_use]
     pub fn is_pattern(&self) -> bool {
@@ -394,15 +458,16 @@ impl Assign {
             })
     }
 
-    /// Is it a table's column or a dictionary's entry, `([k:1] v:2)`,
-    /// `([a:1])`, rather than an assignment? Its name is not a variable.
+    /// Is it a table's column, a dictionary's entry or a qSQL column,
+    /// `([k:1] v:2)`, `([a:1])`, `select a:1 from t`, rather than an
+    /// assignment? Its name is not a variable.
     #[must_use]
     pub fn is_entry(&self) -> bool {
         if self.1 != K::Colon {
             return false;
         }
         outer(self.syntax()).is_some_and(|o| match o.kind() {
-            K::TableExpr => true,
+            K::TableExpr | K::ColumnList => true,
             K::ArgList => o
                 .parent()
                 .is_some_and(|p| matches!(p.kind(), K::TableKeys | K::DictExpr)),
@@ -451,8 +516,8 @@ impl Call {
     }
 }
 
-/// When q runs a return outside a lambda, where it signals: always, or
-/// only on a path q may not take.
+/// Whether q runs a node when it runs the statement holding it: always, or
+/// only on a path it may not take ([`runs`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Runs {
     Always,
@@ -472,23 +537,25 @@ impl Return {
     pub fn outside_lambda(&self) -> Option<Runs> {
         let ret = &self.0;
         let operand = ret.parent().and_then(Binary::cast).and_then(|b| b.right());
-        if operand.as_ref() == Some(ret) {
-            return None;
-        }
-        let mut runs = Runs::Always;
-        for node in ret.ancestors() {
-            if node.kind() == K::Lambda || (node != *ret && node.kind() == K::ReturnExpr) {
-                return None;
-            }
-            let branch =
-                Call::of_arg(&node).is_some_and(|(call, i)| i > 0 && call.control_word().is_some());
-            let root = node.parent().is_some_and(|p| p.kind() == K::Root);
-            if branch || (root && in_view_line(&node)) {
-                runs = Runs::Maybe;
-            }
-        }
-        Some(runs)
+        let inside =
+            |n: &SyntaxNode| n.kind() == K::Lambda || (n != ret && n.kind() == K::ReturnExpr);
+        (operand.as_ref() != Some(ret) && !ret.ancestors().any(|n| inside(&n))).then(|| runs(ret))
     }
+}
+
+/// Whether q runs `node` when it runs the statement holding it: always, or
+/// maybe, on a path q may skip: in a lambda (run when called), past the
+/// first argument of a [control word](Call::control_word) (`if[0b;x]`), or
+/// in a view's body, a q line that starts with `name::` (`a::x` runs `x`
+/// when `a` is read).
+#[must_use]
+pub fn runs(node: &SyntaxNode) -> Runs {
+    let maybe = node.ancestors().any(|n| {
+        n.kind() == K::Lambda
+            || Call::of_arg(&n).is_some_and(|(call, i)| i > 0 && call.control_word().is_some())
+            || (n.parent().is_some_and(|p| p.kind() == K::Root) && in_view_line(&n))
+    });
+    if maybe { Runs::Maybe } else { Runs::Always }
 }
 
 /// Is the top-level statement `stmt` part of a view's body: on a q line

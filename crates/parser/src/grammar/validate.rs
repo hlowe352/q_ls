@@ -42,7 +42,10 @@ pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>, warnings: &mut 
                 column_targets(&node, errors);
             }
             K::DeleteExpr => deleted_columns(&node, errors),
-            K::BinExpr => reserved_assignment(&node, errors),
+            K::BinExpr => {
+                reserved_assignment(&node, errors);
+                unassignable(&node, errors, warnings);
+            }
             K::Lambda => param_slots(&node, errors),
             K::ReturnExpr => return_outside_lambda(&node, errors, warnings),
             K::LiteralExpr | K::VectorExpr => names_not_symbols(&node, warnings),
@@ -145,8 +148,9 @@ fn misnamed_entry(entry: &SyntaxNode, kind: &str) -> Option<ParseError> {
 }
 
 /// q refuses to assign a reserved name (`count:1`, `{sum:x}`, `count,:1`
-/// signal `'assign`), though it can be indexed into (`count[1]:2`) or be a
-/// parameter: such an assignment gets an error covering its target.
+/// signal `'assign`), though it can be a parameter: such an assignment
+/// gets an error covering its target. An item of one (`count[1]:2`) is a
+/// call q can't assign ([`unassignable`]).
 fn reserved_assignment(bin: &SyntaxNode, errors: &mut Vec<ParseError>) {
     // The written target, not through parentheses: `(count):1` assigns the
     // value `count` names, which q parses.
@@ -161,6 +165,23 @@ fn reserved_assignment(bin: &SyntaxNode, errors: &mut Vec<ParseError>) {
     if let Some(name) = name {
         let message = format!("`{}` is reserved in q: it cannot be assigned", name.text());
         errors.push(ParseError::covering(&target, message));
+    }
+}
+
+/// q can't assign a lambda or an expression ([`Assign::unassignable`]),
+/// and signals `'nyi` when it runs one: an error where it always does
+/// (`{x} :1`), a warning where it may not ([`runs`](crate::ast::runs): in
+/// a lambda, `{(a;{x}):y}`).
+fn unassignable(bin: &SyntaxNode, errors: &mut Vec<ParseError>, warnings: &mut Vec<ParseError>) {
+    let Some(target) = Assign::cast(bin.clone()).and_then(|a| a.unassignable()) else {
+        return;
+    };
+    match crate::ast::runs(bin) {
+        Runs::Always => errors.push(ParseError::covering(&target, "q can't assign this: 'nyi")),
+        Runs::Maybe => warnings.push(ParseError::covering(
+            &target,
+            "q can't assign this: it signals 'nyi if it runs it",
+        )),
     }
 }
 

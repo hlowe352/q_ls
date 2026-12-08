@@ -6,3 +6,7 @@
 # 'nyi, which q-ls reports (#244).
 (:y)
 x+(:y)
+
+# q's `parse` accepts an assignment to a call of a reserved word, but
+# running it signals 'nyi, which q-ls reports (#252).
+count[1]:2
