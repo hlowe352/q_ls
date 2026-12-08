@@ -633,6 +633,7 @@ const CLEAN: &[&str] = &[
     "{x+y}peach 1 2 3",
     "f each/: t",
     "k)1+2",
+    "x:1\r\r\ny:1\r2\nz:1 /c\r2\n\rw:2\nv:1\r-1",  // a bare `\r` is a blank
     "k)a:#1 2;b:-a\nc:a+b",            // k's monadic verbs: q-ls checks no k
     "p)1+2",
     "#!/usr/bin/env q\nx:42",

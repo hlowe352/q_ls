@@ -177,6 +177,20 @@ fn after_symbol(tokens: &[LexedToken]) -> bool {
         .is_some_and(|t| matches!(t.kind, SyntaxKind::Symbol | SyntaxKind::FileSymbol))
 }
 
+/// Whether the last token is a blank: a `/` after one starts a comment.
+fn after_blank(tokens: &[LexedToken]) -> bool {
+    tokens
+        .last()
+        .is_some_and(|t| t.kind == SyntaxKind::Whitespace)
+}
+
+/// Whether `token`, first on its line, indents it: a blank other than a
+/// bare `\r`, which q reads as a blank only within a line (`x:1\r2` is
+/// `x:1 2`, but `\ry:2` starts a statement).
+fn indents(token: &LexedToken) -> bool {
+    token.kind == SyntaxKind::Whitespace && !token.text.starts_with('\r')
+}
+
 /// What q reads as a blank on a system command line: a space, a tab, or a
 /// `\r` not before a newline (`\d\r.ns` is `\d .ns`).
 pub const COMMAND_BLANKS: [char; 3] = [' ', '\t', '\r'];
@@ -188,7 +202,8 @@ pub const COMMAND_BLANKS: [char; 3] = [' ', '\t', '\r'];
 ///   then `!`;
 /// - a column-0 `/` line opens a block comment closed by a column-0 `\` line;
 /// - outside one, a column-0 `\` line ends the script;
-/// - a `/` at line start or after whitespace comments to end of line;
+/// - a `\r` not before a newline is a blank (it ends no line);
+/// - a `/` at line start or after a blank comments to end of line;
 /// - a column-0 `k)` is a `KPrefix`, the k code after it lexed as q's, as
 ///   if at column 0 (`k)\d .ns` is a command, `k)/ c` a comment);
 /// - `p)` at line start, or `k)` indented, makes the rest of the line a
@@ -216,13 +231,18 @@ fn lex(source: &str) -> Vec<LexedToken> {
         }
         // The rest of the line, read only where needed: read for every token,
         // it made a long line quadratic.
-        let line = || &rest[..rest.find(['\r', '\n']).unwrap_or(rest.len())];
+        let line = || {
+            let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
+            line.strip_suffix('\r').unwrap_or(line)
+        };
         // A `k)` starts a q line for the k code after it, though not a line
         // of text: `k)/` opens no block comment, `k)\` ends no script.
         let new_line = pos == 0 || source[..pos].ends_with('\n');
         let line_start = new_line || tokens.last().is_some_and(|t| t.kind == SyntaxKind::KPrefix);
         let (text_col0, col0) = (new_line && start == pos, line_start && start == pos);
-        let special = if start == 0 && rest.starts_with("#!") {
+        let special = if rest.starts_with('\r') && !rest.starts_with("\r\n") {
+            Some((SyntaxKind::Whitespace, 1))
+        } else if start == 0 && rest.starts_with("#!") {
             Some((SyntaxKind::Shebang, line().len()))
         } else if text_col0 && line().trim_end() == "/" {
             Some((SyntaxKind::CommentBlock, block_comment_len(rest)))
@@ -232,7 +252,7 @@ fn lex(source: &str) -> Vec<LexedToken> {
             // q exits at `\\` alone with no line joined, or before a blank
             // and more text; a bare `\r` is a blank there.
             let len = joined_len(rest);
-            let first = rest[..rest.find('\n').unwrap_or(rest.len())].trim_end_matches('\r');
+            let first = line().trim_end_matches('\r');
             let exit = first.strip_prefix("\\\\").is_some_and(|arg| {
                 if arg.trim_matches(COMMAND_BLANKS).is_empty() {
                     len == first.len()
@@ -246,7 +266,7 @@ fn lex(source: &str) -> Vec<LexedToken> {
                 SyntaxKind::SystemCmd
             };
             Some((kind, len))
-        } else if rest.starts_with('/') && (line_start || start > pos) {
+        } else if rest.starts_with('/') && (line_start || after_blank(&tokens)) {
             Some((SyntaxKind::LineComment, line().len()))
         } else if col0 && rest.starts_with("k)") {
             Some((SyntaxKind::KPrefix, 2))
@@ -454,7 +474,7 @@ impl Parser {
             let line_start = tokens[run_start..nt[r]]
                 .iter()
                 .rposition(|t| t.kind == SyntaxKind::Newline)
-                .is_some_and(|n| tokens[run_start + n + 1].kind != SyntaxKind::Whitespace);
+                .is_some_and(|n| !indents(&tokens[run_start + n + 1]));
             next_line[r - 1] = if line_start { r } else { next_line[r] };
         }
         Self {

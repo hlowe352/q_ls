@@ -69,6 +69,7 @@ const STATEMENT_COUNTS: &[(&str, usize)] = &[
     ("f x\n    +y", 1), ("f x\ng y", 2), ("b:til 3\n[1]", 2), ("c:{x}\n'[f;g]", 2),
     ("d:1\n,[2;3]", 2), ("e:1\n -1", 1), ("x:1\n/\nblock\nstuff\n\\\ny:2\n", 2),
     ("x:1\nk)1\n -x\nz:1", 3),
+    ("x:1\n\ry:2", 2), ("x:1\n\r y:2", 2),     // a bare `\r` indents no line
 ];
 
 #[test]
@@ -241,6 +242,8 @@ const JOINED_LINES: &[(&str, SyntaxKind, &str)] = &[
     ("\\\\ x\n 1", Exit, "\\\\ x\n 1"),                    // `\\ x` exits, joined or not
     ("\\\\\t1\n 1", Exit, "\\\\\t1\n 1"),
     ("\\\\\recho\nx", Exit, "\\\\\recho"),                  // a bare `\r` is a blank
+    ("\\\\\r\r\n", Exit, "\\\\"),
+    ("\\a\r\r\nx", SystemCmd, "\\a"),
     ("p)1\n\n/ c\n x\nz", DslLine, "p)1\n\n/ c\n x"),
 ];
 
@@ -375,6 +378,7 @@ const RECOVERY: &[(&str, &[(&str, &str)])] = &[
 #[rustfmt::skip]
 const UNCLOSED_BY_COLUMN0: &[(&str, Option<&str>)] = &[
     ("(1;\nx)", Some("(")),
+    ("(1;\n\rx)", Some("(")),
     ("f[\n1]", Some("[")),
     ("f:{[x]\n    x+1\n}", Some("{")),           // a closer too
     ("x:(1;f[\n2])", Some("[")),                  // the innermost

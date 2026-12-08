@@ -84,9 +84,10 @@ fn unclosed_by_column0(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
         .filter(|t| {
             matches!(t.kind(), K::String | K::Char)
                 && t.text()
-                    .split('\n')
+                    .split_inclusive('\n')
                     .skip(1)
-                    .any(|l| !l.is_empty() && !l.starts_with([' ', '\t', '\r']))
+                    .map(|l| (l.strip_suffix("\r\n").or(l.strip_suffix('\n'))).unwrap_or(l))
+                    .any(|l| !l.is_empty() && !l.starts_with([' ', '\t']))
                 && !t.parent_ancestors().any(|n| n.kind() == K::KLine)
         });
     for t in strings {

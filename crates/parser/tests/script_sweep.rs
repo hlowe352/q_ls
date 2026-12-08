@@ -34,13 +34,18 @@ const BASES: &[&str] = &[
 ];
 
 /// The multi-line building blocks, each followed by the rest of the
-/// statement at column 0 or indented: a bare line break, a line comment
-/// (trailing, at column 0, indented), a block comment, a `\` terminator
-/// line, and system command lines (`\l`, `\d .`). Inside a string, a line
-/// break makes a string holding a newline.
+/// statement at column 0 or indented: a bare line break, a bare `\r`
+/// (within a line or leading one), a line comment (trailing, at column 0,
+/// indented), a block comment, a `\` terminator line, and system command
+/// lines (`\l`, `\d .`). Inside a string, a line break makes a string
+/// holding a newline.
 const INSERTS: &[&str] = &[
     "\n",
     "\n ",
+    "\r",
+    "\n\r",
+    "\n\r ",
+    "\r/c\n ",
     " /c\n",
     " /c\n ",
     "\n/c\n ",
