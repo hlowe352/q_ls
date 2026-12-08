@@ -22,6 +22,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 - Stack dependent PRs (`gh-stack` skill, installed on session start), one atomic layer per PR. PRs that edit the same fixtures (`q_oracle.q`, the `snapshots.rs` tables) must be stacked, or they conflict once one merges. A stack built with `gh stack link` needs `gh stack checkout <pr>` before the local commands. A stack is ready when every PR's `mergeStateStatus` is `CLEAN`: after pushing to a lower PR, restack the ones above (`gh stack rebase --upstack`, `gh stack push`).
 - Never merge on your own initiative: run `gh stack merge` or `gh pr merge` only when the user explicitly asks for that merge (both prompt for approval).
 - PR, commit and issue text stands alone: cite PRs, issues and commits by number, never a conversation.
+- q symbols start with a backtick. A title (PR, issue or commit subject) renders only single-backtick spans, so name a symbol there in words ("the symbol `.`", "`set` on a symbol"). In a body, wrap code that holds a backtick in double backticks with inner spaces (`` `a set 1 ``) or a code block.
 - Probes and experiments go in a scratch directory outside the repo. Never `rm -rf` inside the repo: its ignored directories (`fuzz/corpus/`) hold untracked data.
 - Inspect a parse tree with `cargo qtree file.q` (or `cargo qtree <<< 'f[1'`), an alias for the `print_tree` example; it prints each error's `line:column` and the text it covers, as a Rust string to paste into an error table.
 
