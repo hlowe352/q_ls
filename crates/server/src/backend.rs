@@ -566,7 +566,7 @@ fn file_path(uri: &Uri) -> Option<PathBuf> {
 
 /// The root indexed for workspace folder `folder`: its git root, else
 /// itself.
-fn root_for(folder: &Path) -> PathBuf {
+pub(crate) fn root_for(folder: &Path) -> PathBuf {
     find_git_root(folder).unwrap_or_else(|| folder.to_path_buf())
 }
 
@@ -582,7 +582,7 @@ fn find_git_root(path: &Path) -> Option<PathBuf> {
 /// Parse every `.q` file under `root`, keyed by canonical URI. Honours
 /// `.gitignore`/`.ignore` files and skips hidden directories, the same way
 /// ripgrep does.
-fn collect_q_files(root: &Path) -> Vec<(Uri, Document)> {
+pub(crate) fn collect_q_files(root: &Path) -> Vec<(Uri, Document)> {
     ignore::WalkBuilder::new(root)
         .build()
         .flatten()
