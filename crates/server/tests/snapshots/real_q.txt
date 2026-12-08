@@ -74,6 +74,7 @@ result Variable 11:1-11:22 11:1-11:7
 7:26 u args@57
 7:108 u k@57
 7:165 u args@57
+10:17 u .Q.ty
 10:24 u args@57
 10:29 u k@57
 10:35 u t@57
@@ -89,6 +90,7 @@ result Variable 11:1-11:22 11:1-11:7
 23:31 u x@945
 23:48 u x@945
 24:19 u x@945
+27:5 u .Q.qt
 27:11 u args@866
 29:13 u args@866
 29:29 u args@866
@@ -129,6 +131,7 @@ result Variable 11:1-11:22 11:1-11:7
 62:2 d G@1964
 62:16 u args@1964
 62:29 a args@1964
+62:45 u .Q.v
 62:51 u args@1964
 62:66 a args@1964
 63:2 d F@1964
@@ -221,10 +224,12 @@ result Variable 11:1-11:22 11:1-11:7
 100:5 u .al.checkargs
 100:15 u args@4262
 103:9 d timeseries@4262
+104:8 u .Q.qt
 104:14 u args@4262
 104:28 a args@4262
 104:43 u args@4262
 106:24 u args@4262
+107:16 u .Q.qt
 107:22 u args@4262
 108:15 a args@4262
 110:27 u args@4262
@@ -319,6 +324,8 @@ rack Function 98:1-122:88 98:1-98:5
 33:30 u .api.allns
 33:48 u .api.typemap
 35:2 u res@1373
+35:13 u .Q.res
+35:36 u .Q.res
 35:82 u .api.detail
 41:1 d .api.find
 41:8 p s@1662
@@ -369,6 +376,7 @@ rack Function 98:1-122:88 98:1-98:5
 73:1 d .api.s
 73:3 u .api.search
 76:1 d .api.torqnamespaces
+76:39 u .Q.an
 79:1 d .api.exportconfig
 81:6 u .api.f
 82:57 u x@3091
@@ -510,12 +518,14 @@ add Function 5:25-5:66 5:25-5:28
 15:2 d tosend@712
 15:11 u w@712
 15:17 p q@764
+15:26 u .z.w
 15:35 p q@782
 15:48 u q@782
 15:52 u q@764
 15:81 u x@803
 15:91 u q@712
 16:17 p q@858
+16:26 u .z.w
 16:35 p q@876
 16:44 u q@876
 16:47 u q@858
@@ -603,12 +613,15 @@ postback Function 35:1-35:144 35:1-35:9
 28:42 u params@1115
 29:9 u .lg.e
 33:5 d pass_arg@1115
+33:22 u .Q.opt
+33:29 u .z.X
 34:16 u pass_arg@1115
 34:25 d pass_arg@1115
 35:5 d deflt@1115
 35:54 u pass_arg@1115
 35:76 u .proc.localtime
 36:5 d params@1115
+36:24 u .Q.def
 36:31 u deflt@1115
 36:38 u params@1115
 39:5 d f_args@1115
@@ -1275,6 +1288,7 @@ checktimeout Function 226:1-228:11 226:1-226:13
 59:1 d .cmp.checkcsv
 59:12 p csvtab@1877
 61:5 d allowedalgos@1877
+61:26 u .z.K
 62:15 d colscheck@1877
 62:79 u csvtab@1877
 63:10 u .lg.e
@@ -1304,6 +1318,7 @@ checktimeout Function 226:1-228:11 226:1-226:13
 69:32 u .cmp.inputcsv
 69:101 u checklevel@1877
 69:147 u err@1877
+70:8 u .z.o
 70:33 d rowwin@1877
 70:48 u csvtab@1877
 70:76 u csvtab@1877
@@ -1342,6 +1357,7 @@ checktimeout Function 226:1-228:11 226:1-226:13
 79:29 d k@3735
 79:35 u x@3735
 79:38 u x@3735
+79:41 u .z.s
 79:57 u x@3735
 79:61 u k@3735
 79:77 u k@3735
@@ -1375,6 +1391,7 @@ checktimeout Function 226:1-228:11 226:1-226:13
 98:12 d t@3850
 98:32 u x@4869
 98:52 u x@4869
+98:62 u .z.D
 98:74 u x@4869
 98:99 u t@3850
 99:34 u t@3850
@@ -1517,10 +1534,14 @@ checktimeout Function 226:1-228:11 226:1-226:13
 174:32 u uncompressedfiles@8328
 174:74 u uncompressedfiles@8328
 175:5 u .lg.o
+175:61 u .Q.f
 175:68 u memorysavings@8328
+175:117 u .Q.f
 175:124 u totalcompratio@8328
 176:5 u .lg.o
+176:71 u .Q.f
 176:78 u memoryusage@8328
+176:128 u .Q.f
 176:135 u totaldecompratio@8328
 177:5 u .lg.o
 179:1 d .cmp.compress
@@ -1583,6 +1604,7 @@ checktimeout Function 226:1-228:11 226:1-226:13
 213:17 p compressedFile@11396
 213:32 p filetoCompress@11396
 213:47 p sf@11396
+216:12 u .z.K
 217:22 u sf@11396
 217:59 u compressedFile@11396
 217:101 u filetoCompress@11396
@@ -1684,6 +1706,7 @@ hashfilecheck Function 213:1-220:124 213:1-213:14
 32:57 p req@1694
 32:61 p props@1694
 32:76 u req@1694
+32:86 u .z.w
 32:92 u .gw.formatresponse
 32:127 u x@1719
 33:3 u .lg.o
@@ -1746,6 +1769,7 @@ connectcustom Variable 46:1-49:43 46:1-46:14
 30:29 p event_text@822
 30:40 p tags@822
 30:45 p alert_type@822
+31:5 u .z.o
 32:26 u event_title@822
 32:59 u event_text@822
 32:101 u tags@822
@@ -1757,6 +1781,7 @@ connectcustom Variable 46:1-49:43 46:1-46:14
 36:1 d .dg.sendmetric
 36:18 p metric_name@1287
 36:30 p metric_value@1287
+37:5 u .z.o
 38:34 u metric_name@1287
 38:58 u metric_value@1287
 38:107 u .dg.dogstatsd_port
@@ -1769,7 +1794,10 @@ connectcustom Variable 46:1-49:43 46:1-46:14
 44:3 d url@1645
 44:9 u .dg.dogstatsd_url
 44:41 u .dg.dogstatsd_apikey
+45:3 u .Q.hp
 45:9 u url@1645
+45:13 u .h.ty
+46:5 u .j.j
 46:47 u event_title@1645
 46:59 u event_text@1645
 46:89 u tags@1645
@@ -1783,10 +1811,15 @@ connectcustom Variable 46:1-49:43 46:1-46:14
 50:9 u .dg.dogstatsd_url
 50:41 u .dg.dogstatsd_apikey
 51:3 d unix_time@1918
+51:26 u .z.p
+52:3 u .Q.hp
 52:9 u url@1918
+52:13 u .h.ty
+53:5 u .j.j
 53:68 u metric_name@1918
 53:88 u unix_time@1918
 53:98 u metric_value@1918
+53:112 u .z.h
 57:1 d .dg.enablelogging
 58:3 d .lg.ext
 58:13 p olddef@2337
@@ -1875,8 +1908,10 @@ enablelogging Function 57:1-61:3 57:1-57:14
 58:2 u .lg.o
 59:2 d data@2101
 59:24 u loadparams@2101
+60:3 u .Q.en
 60:9 u loadparams@2101
 60:29 u data@2101
+61:3 u .Q.en
 61:9 u loadparams@2101
 61:28 u data@2101
 63:2 u .loader.writedatapartition
@@ -1904,6 +1939,7 @@ enablelogging Function 57:1-61:3 57:1-57:14
 71:45 u data@3555
 71:50 u partitioncol@3555
 74:2 d writepath@3555
+74:17 u .Q.par
 74:24 u dbdir@3555
 74:30 u partition@3555
 74:40 u tablename@3555
@@ -1994,6 +2030,7 @@ enablelogging Function 57:1-61:3 57:1-57:14
 139:15 p file@6826
 140:3 u .lg.o
 140:45 u file@6826
+141:3 u .Q.fsn
 141:10 u .loader.loaddata
 141:19 u loadparams@6826
 141:55 u file@6826
@@ -2295,10 +2332,12 @@ gettimers Function 94:1-97:4 94:1-94:10
 90:1 d .gc.memstats
 90:57 u x@4503
 90:73 u x@4503
+90:91 u .Q.w
 93:1 d .gc.run
 94:3 u .lg.o
 94:54 u .gc.memstats
 95:3 d r@4642
+95:5 u .Q.gc
 96:3 u .lg.o
 96:70 u r@4642
 96:88 u .gc.memstats
@@ -2328,6 +2367,7 @@ run Function 93:1-96:100 93:1-93:4
   r Variable 95:3-95:12 95:3-95:4
 == common__email.q
 11:1 d .email.enabled
+11:28 u .z.o
 12:1 d .email.url
 13:1 d .email.user
 14:1 d .email.password
@@ -2335,13 +2375,16 @@ run Function 93:1-96:100 93:1-93:4
 17:1 d .email.debug
 18:1 d .email.img
 20:1 d .email.lib
+20:34 u .z.o
 21:1 d .email.connected
 23:4 u .email.enabled
+23:16 u .z.o
 24:3 u .lg.w
 25:3 d .email.enabled
 28:4 u .email.enabled
 30:3 d .email.libfile
 30:21 u .email.lib
+30:27 u .z.o
 31:3 d .email.libexists
 31:24 u .email.libfile
 32:10 u .email.libexists
@@ -2419,6 +2462,7 @@ run Function 93:1-96:100 93:1-93:4
 61:1 d .email.defaultfooter
 61:59 u .proc.proctype
 61:97 u .proc.procname
+61:136 u .z.h
 61:180 u .proc.cp
 61:199 u .proc.localtime
 63:1 d .email.test
@@ -2485,12 +2529,14 @@ servicecallback Function 79:1-83:3 79:1-79:16
 11:1 d .eodtime.getdailyadjustment
 11:42 u .tz.t
 11:78 u .eodtime.datatimezone
+11:100 u .z.p
 13:1 d .eodtime.dailyadj
 13:10 u .eodtime.getdailyadjustment
 16:1 d .eodtime.adjtime
 16:11 p p@750
 17:28 u .tz.t
 17:64 u .eodtime.rolltimezone
+17:86 u .z.p
 21:1 d .eodtime.getroll
 21:11 p p@933
 22:6 d z@933
@@ -2513,8 +2559,10 @@ servicecallback Function 79:1-83:3 79:1-79:16
 30:12 u .eodtime.rolltimeoffset
 33:1 d .eodtime.d
 33:3 u .eodtime.getday
+33:10 u .z.p
 34:1 d .eodtime.nextroll
 34:10 u .eodtime.getroll
+34:18 u .z.p
 --
 rolltimeoffset Variable 6:1-6:55 6:1-6:15
 datatimezone Variable 7:1-7:44 7:1-7:13
@@ -2571,9 +2619,11 @@ execas Function 3:1-4:54 3:1-3:7
 28:3 d res@1362
 28:13 u apicall@1362
 29:3 d st@1362
+29:6 u .z.t
 30:3 d l@1362
 31:10 u timeout@1362
 31:18 d ti@1362
+31:21 u .z.t
 31:26 u st@1362
 31:40 u res@1362
 31:60 u status@1362
@@ -2670,6 +2720,7 @@ deletecluster Function 74:1-81:4 74:1-74:14
 10:1 d .grafana.ticks
 12:1 d .grafana.del
 15:1 d .grafana.types
+15:7 u .Q.t
 17:1 d .grafana.epoch
 20:1 u .dotz.set
 20:20 p f@625
@@ -2694,6 +2745,7 @@ deletecluster Function 74:1-81:4 74:1-74:14
 32:18 d n@1029
 32:26 u x@1029
 34:3 d rqt@1029
+34:7 u .j.k
 34:12 u r@1029
 35:13 u r@1029
 35:17 u .grafana.query
@@ -2705,6 +2757,7 @@ deletecluster Function 74:1-81:4 74:1-74:14
 38:9 p rqt@1295
 40:3 d rqtype@1295
 40:15 u rqt@1295
+41:4 u .h.hy
 41:18 u rqtype@1295
 41:37 u .grafana.tsfunc
 41:44 u rqt@1295
@@ -2713,6 +2766,7 @@ deletecluster Function 74:1-81:4 74:1-74:14
 44:1 d .grafana.finddistinctsyms
 44:21 u x@1471
 44:32 u .grafana.timecol
+44:43 u .z.p
 44:48 u .grafana.timebackdate
 44:67 u x@1519
 44:69 u x@1519
@@ -2776,12 +2830,15 @@ deletecluster Function 74:1-81:4 74:1-74:14
 65:95 u x@2369
 65:117 u c1@1634
 65:122 u timetabs@1634
+68:4 u .h.hy
+68:16 u .j.j
 68:21 u rsp@1634
 71:1 d .grafana.diskvals
 71:11 d c@2500
 71:20 u x@2500
 71:23 u .grafana.ticks
 71:34 u .grafana.ticks
+71:45 u .Q.ind
 71:52 u x@2500
 71:54 u c@2500
 72:1 d .grafana.memvals
@@ -2810,6 +2867,7 @@ deletecluster Function 74:1-81:4 74:1-74:14
 79:15 p colname@2811
 79:23 p coltype@2811
 79:31 p rqt@2811
+79:36 u .j.j
 79:83 u colname@2811
 79:91 u coltype@2811
 79:100 u .grafana.catchvals
@@ -2880,6 +2938,7 @@ deletecluster Function 74:1-81:4 74:1-74:14
 109:33 d rqt@3645
 109:39 u rqt@3645
 109:43 u .grafana.timecol
+109:53 u .z.D
 111:3 d range@3645
 111:17 u x@3645
 113:3 d rqt@3645
@@ -2937,6 +2996,7 @@ deletecluster Function 74:1-81:4 74:1-74:14
 130:1 d .grafana.nosymresponse
 130:17 p rqt@4922
 130:21 p colname@4922
+130:30 u .j.j
 130:35 u .grafana.buildnosym
 130:46 u rqt@4922
 130:55 u colname@4922
@@ -2981,6 +3041,7 @@ deletecluster Function 74:1-81:4 74:1-74:14
 157:49 u args@5688
 157:60 u outcol@5688
 157:67 u outcol@5688
+158:4 u .j.j
 158:36 u args@5688
 158:43 u data@5688
 162:1 d .grafana.graphsym
@@ -3008,6 +3069,7 @@ deletecluster Function 74:1-81:4 74:1-74:14
 167:93 u x@6209
 167:115 u y@6209
 167:117 u data@6209
+168:4 u .j.j
 168:9 u build@5997
 168:15 u outcol@5997
 168:22 u rqt@5997
@@ -3114,7 +3176,9 @@ tablesym Function 172:1-177:3 172:1-172:9
 21:1 d .hb.subscribedhandles
 25:1 d .hb.heartbeat
 28:1 d .hb.pid
+28:5 u .z.i
 29:1 d .hb.host
+29:6 u .z.h
 30:1 d .hb.port
 33:1 d .hb.hb
 33:56 u .hb.heartbeat
@@ -3249,6 +3313,7 @@ tablesym Function 172:1-177:3 172:1-172:9
 124:94 u .dotz.getcommand
 124:122 p x@6095
 126:3 u .timer.rep
+126:14 u .z.p
 128:3 d .servers.connectcustom
 128:28 p func@6224
 128:33 p connectiontab@6224
@@ -3358,6 +3423,7 @@ fetch Function 5:1-5:120 5:1-5:6
   x Variable 5:30-5:40 5:30-5:31
   i Variable 5:52-5:78 5:52-5:53
 == common__html.q
+4:26 d .h.HOME
 9:1 d .html.t
 10:1 d .html.w
 11:1 d .html.modifier
@@ -3390,6 +3456,7 @@ fetch Function 5:1-5:120 5:1-5:6
 23:2 a .html.modifier
 23:13 u new@609
 23:24 u new@609
+23:33 u .j.j
 23:38 u .html.updformat
 23:76 u x@698
 23:80 u x@698
@@ -3407,6 +3474,7 @@ fetch Function 5:1-5:120 5:1-5:6
 28:39 u y@858
 28:49 u x@857
 28:54 p x@902
+29:4 u .z.K
 29:16 u .dotz.set
 29:33 u .html.close
 29:39 u .dotz.getcommand
@@ -3442,12 +3510,14 @@ fetch Function 5:1-5:120 5:1-5:6
 38:20 d i@1308
 38:22 u .html.w
 38:24 u x@1308
+38:30 u .z.w
 38:38 a .u.w
 38:44 u x@1308
 38:46 u i@1308
 38:57 u y@1308
 38:60 a .html.w
 38:62 u x@1308
+38:73 u .z.w
 38:78 u y@1308
 38:83 u x@1308
 38:95 d v@1308
@@ -3466,6 +3536,7 @@ fetch Function 5:1-5:120 5:1-5:6
 40:44 u x@1440
 40:47 u .html.del
 40:51 u x@1440
+40:53 u .z.w
 40:58 u .html.add
 40:62 u x@1440
 40:64 u y@1440
@@ -3523,6 +3594,7 @@ fetch Function 5:1-5:120 5:1-5:6
 80:1 d .html.readpage
 81:10 d r@3031
 81:26 d p@3031
+81:28 u .h.HOME
 81:40 u x@3031
 82:8 u r@3031
 83:4 u p@3031
@@ -3534,6 +3606,7 @@ fetch Function 5:1-5:120 5:1-5:6
 88:18 a .html.IPA
 88:22 u x@3205
 88:29 d r@3205
+88:31 u .Q.host
 88:39 u x@3205
 88:66 u x@3205
 88:68 u r@3205
@@ -3544,12 +3617,19 @@ fetch Function 5:1-5:120 5:1-5:6
 96:28 u .html.readpage
 96:37 u x@3791
 96:77 u .html.ipa
+96:81 u .z.a
 96:92 u .html.getport
+99:1 a .h.tx
 99:21 u x@3920
+100:1 a .h.ty
 113:1 u .dotz.set
+113:23 u .z.w
+113:32 u .j.j
 113:37 u .html.evaluate
+113:52 u .j.k
 113:60 u x@4492
 --
+.h.HOME Variable 4:26-4:48 4:26-4:33
 t Variable 9:1-9:13 9:1-9:2
 w Variable 10:1-10:8 10:1-10:2
 modifier Variable 11:1-11:15 11:1-11:9
@@ -3591,14 +3671,17 @@ getport Function 90:1-90:27 90:1-90:8
 readpagereplaceHP Function 96:1-96:104 96:1-96:18
 == common__kafka.q
 4:1 d .kafka.enabled
+4:26 u .z.o
 5:1 d .kafka.kupd
 5:22 p k@116
 5:24 p x@116
 5:36 u x@116
 7:1 d .kafka.lib
+7:34 u .z.o
 9:4 u .kafka.enabled
 10:3 d .kafka.libfile
 10:21 u .kafka.lib
+10:27 u .z.o
 11:3 d .kafka.libexists
 11:24 u .kafka.libfile
 12:10 u .kafka.libexists
@@ -3635,7 +3718,9 @@ subscribe Variable 34:2-34:34 34:2-34:11
 publish Variable 39:2-39:30 39:2-39:9
 == common__memusage.q
 6:1 d .mem.version
+6:19 u .z.K
 9:1 d .mem.ptrsize
+9:25 u .z.o
 11:1 d .mem.attrsize
 11:11 u .mem.version
 13:9 d a@210
@@ -3682,6 +3767,7 @@ publish Variable 39:2-39:30 39:2-39:9
 39:1 d .mem.objsize
 41:15 u x@992
 43:2 d x@992
+43:6 u .Q.qt
 43:12 u x@992
 43:19 u x@992
 43:27 d x@992
@@ -3712,6 +3798,7 @@ publish Variable 39:2-39:30 39:2-39:9
 56:84 p x@1583
 56:90 u f@1583
 56:97 u x@1583
+56:100 u .z.s
 56:106 u x@992
 59:5 u d@992
 59:32 d d@992
@@ -3736,6 +3823,7 @@ publish Variable 39:2-39:30 39:2-39:9
 61:54 p x@2108
 61:60 u f@2108
 61:67 u x@2108
+61:70 u .z.s
 61:76 u x@992
 --
 version Variable 6:1-6:23 6:1-6:8
@@ -4044,6 +4132,7 @@ mergehybrid Function 98:1-121:4 98:1-98:12
 23:9 a .checks.errs
 23:84 u date@879
 24:9 a .checks.errs
+24:23 u .Q.s
 24:28 u tablelist@879
 24:44 u counts@879
 26:17 u .checks.errs
@@ -4051,6 +4140,8 @@ mergehybrid Function 98:1-121:4 98:1-98:12
 28:15 p size@1334
 29:5 a .checks.errs
 31:9 u size@1334
+31:17 u .Q.w
+31:32 u .Q.w
 32:9 a .checks.errs
 32:69 u .checks.numformat
 32:79 u size@1334
@@ -4058,11 +4149,13 @@ mergehybrid Function 98:1-121:4 98:1-98:12
 33:9 a .checks.errs
 34:9 a .checks.errs
 34:23 u .checks.formatdict
+34:34 u .Q.w
 36:17 u .checks.errs
 38:1 d .checks.symwcheck
 38:13 p size@1729
 39:5 a .checks.errs
 41:10 d h@1729
+41:12 u .Q.w
 41:27 u size@1729
 42:9 a .checks.errs
 42:79 u .checks.numformat
@@ -4071,14 +4164,18 @@ mergehybrid Function 98:1-121:4 98:1-98:12
 43:9 a .checks.errs
 44:2 a .checks.errs
 44:16 u .checks.formatdict
+44:27 u .Q.w
 46:17 u .checks.errs
 48:1 d .checks.slowsubscriber
 48:18 p messagesize@2101
 49:5 a .checks.errs
 51:19 d slowsubs@2101
+51:33 u .z.W
+51:61 u .z.W
 51:67 u messagesize@2101
 52:9 d subsdict@2101
 52:18 u slowsubs@2101
+52:27 u .z.W
 52:32 u slowsubs@2101
 53:9 a .checks.errs
 54:9 a .checks.errs
@@ -4113,6 +4210,7 @@ slowsubscriber Function 48:1-59:31 48:1-48:15
   subsdict Variable 52:9-52:41 52:9-52:17
 == common__os.q
 3:1 d .os.NT
+3:4 u .z.o
 4:1 d .os.Fex
 4:36 u x@59
 4:40 u x@59
@@ -4156,6 +4254,7 @@ slowsubscriber Function 48:1-59:31 48:1-48:15
 11:18 d d@415
 11:24 u x@415
 11:31 u x@415
+11:33 u .z.s
 11:48 u x@415
 11:52 u d@415
 11:54 u d@415
@@ -4274,6 +4373,7 @@ ren Function 24:1-34:108 24:1-24:4
 33:1 d .stpps.suball
 34:3 u .stpps.delhandle
 34:13 u x@990
+34:15 u .z.w
 35:3 u .stpps.add
 35:7 u x@990
 36:5 u x@990
@@ -4284,6 +4384,7 @@ ren Function 24:1-34:108 24:1-24:4
 40:17 p y@1091
 41:3 u .stpps.delhandlef
 41:14 u x@1091
+41:16 u .z.w
 43:3 d val@1091
 43:17 u .stpps.selfiltered
 43:29 u .stpps.addfiltered
@@ -4301,8 +4402,10 @@ ren Function 24:1-34:108 24:1-24:4
 49:34 d i@1352
 49:36 u .stpps.subrequestall
 49:50 u x@1352
+49:53 u .z.w
 50:5 a .stpps.subrequestall
 50:19 u x@1352
+50:23 u .z.w
 54:1 d .stpps.errparse
 54:11 u .lg.e
 54:30 d m@1505
@@ -4331,6 +4434,7 @@ ren Function 24:1-34:108 24:1-24:4
 63:51 u .stpps.errparse
 64:4 a .stpps.subrequestfiltered
 64:38 u x@1648
+64:40 u .z.w
 64:45 u filters@1648
 64:53 u columns@1648
 68:1 d .stpps.selfiltered
@@ -4344,6 +4448,7 @@ ren Function 24:1-34:108 24:1-24:4
 70:44 u .stpps.errparse
 71:4 a .stpps.subrequestfiltered
 71:38 u x@2237
+71:40 u .z.w
 71:45 u filts@2237
 75:1 d .stpps.pub
 75:7 p t@2443
@@ -4399,6 +4504,7 @@ ren Function 24:1-34:108 24:1-24:4
 110:1 d .stpps.extractschema
 110:16 d t@3413
 110:24 u x@3413
+110:29 u .Q.qp
 110:35 u t@3413
 110:38 u t@3413
 110:43 u t@3413
@@ -4444,6 +4550,7 @@ ren Function 24:1-34:108 24:1-24:4
 134:10 p x@4318
 134:12 p y@4318
 135:6 u x@4318
+135:11 u .z.s
 135:17 u y@4318
 135:25 u .stpps.t
 136:10 u x@4318
@@ -4596,14 +4703,17 @@ init Function 119:1-124:3 119:1-119:5
 15:28 u .subcut.state
 15:43 a .subcut.state
 15:58 d current@756
+15:76 u .z.W
 15:82 u .subcut.maxsize
 18:4 p handle@922
 18:11 u .lg.o
 18:79 u handle@922
+18:131 u .z.W
 18:136 u handle@922
 19:19 u handle@922
 19:27 u .lg.e
 19:84 u .subcut.handle
+19:95 u .z.pc
 19:101 u handle@922
 19:120 u .subcut.state
 19:137 u .subcut.breachlimit
@@ -4721,6 +4831,7 @@ checksubs Function 13:1-20:3 13:1-13:10
 71:48 u realsubs@2560
 72:5 p d@3349
 72:11 u .lg.o
+72:50 u .Q.s1
 72:56 u x@3359
 72:64 u x@3359
 72:68 u d@3349
@@ -5154,6 +5265,7 @@ gd Variable 25:1-25:15 25:1-25:3
 14:2 d loginfo@380
 14:19 u logfile@380
 15:2 u .lg.o
+15:73 u .Q.s1
 15:79 u loginfo@380
 16:16 u loginfo@380
 18:4 u .lg.o
@@ -5296,12 +5408,14 @@ repairover Function 41:1-62:3 41:1-41:11
 17:20 d i@441
 17:22 u .u.w
 17:24 u x@441
+17:30 u .z.w
 17:38 a .u.w
 17:44 u x@441
 17:46 u i@441
 17:57 u y@441
 17:60 a .u.w
 17:62 u x@441
+17:73 u .z.w
 17:78 u y@441
 17:83 u x@441
 17:95 d v@441
@@ -5320,6 +5434,7 @@ repairover Function 41:1-62:3 41:1-41:11
 19:44 u x@573
 19:47 u .u.del
 19:51 u x@573
+19:53 u .z.w
 19:58 u .u.add
 19:62 u x@573
 19:64 u y@573
@@ -5327,6 +5442,7 @@ repairover Function 41:1-62:3 41:1-41:11
 21:18 u .u.w
 21:38 u x@641
 24:4 u .u.broadcast
+24:18 u .z.K
 26:9 d .u.pub_broadcast
 26:25 p t@832
 26:27 p x@832
@@ -5572,6 +5688,7 @@ exitonfinish Variable 13:1-13:16 13:1-13:13
 61:1 d .servers.CONNECTIONS
 62:1 d .servers.DISCOVERYCONNECT
 62:43 u x@3187
+62:67 u .Q.lim
 63:1 d .servers.DISCOVERYREGISTER
 63:19 u .servers.DISCOVERYCONNECT
 64:1 d .servers.CONNECTIONSFROMDISCOVERY
@@ -5789,6 +5906,8 @@ DEBUG Variable 14:1-14:9 14:1-14:6
 10:1 d .dqe.writedownperiod
 11:1 d .dqe.getpartition
 11:53 u .dqe.partitiontype
+11:69 u .z.D
+11:74 u .z.d
 11:79 u .dqe.utctime
 14:1 d .proc.loadprocesscode
 --
@@ -5807,6 +5926,8 @@ loadprocesscode Variable 14:1-14:19 14:1-14:16
 5:1 d .dqe.partitiontype
 6:1 d .dqe.getpartition
 6:53 u .dqe.partitiontype
+6:69 u .z.D
+6:74 u .z.d
 6:79 u .dqe.utctime
 7:1 d .dqe.writedownperiodengine
 8:1 d .dqe.hdbtypes
@@ -5940,6 +6061,7 @@ CONNECTIONS Variable 19:1-19:17 19:1-19:12
 23:1 d .rdb.reloadenabled
 25:1 d .rdb.parvaluesrc
 28:1 d .rdb.pardefault
+28:12 u .z.D
 29:1 d .rdb.tpcheckcycles
 30:1 d .rdb.subfiltered
 31:1 d .rdb.connectonstart
@@ -6008,6 +6130,7 @@ CONNECTIONS Variable 10:1-10:29 10:1-10:12
 39:1 a .servers.CONNECTIONS
 40:1 d .servers.CONNECTIONSFROMDISCOVERY
 40:51 u x@1682
+40:69 u .Q.lim
 --
 createlogs Variable 3:1-3:14 3:1-3:11
 chainedtp Variable 7:1-7:13 7:1-7:10
@@ -6646,6 +6769,7 @@ loadprocesscode Variable 71:1-71:19 71:1-71:16
 137:64 u loc@6995
 138:9 d isletter@6995
 138:18 u rcond@6995
+138:27 u .Q.an
 139:9 d scond@6995
 139:43 u isletter@6995
 139:57 u rcond@6995
@@ -6771,6 +6895,7 @@ checkfreeformcolumns Function 125:1-141:3 125:1-125:21
 42:8 u pfield@2050
 42:28 u time@2050
 43:8 u pfield@2050
+43:23 u .Q.addmonths
 43:36 u time@2050
 44:13 u time@2050
 --
@@ -6845,6 +6970,7 @@ offsetbyone Function 41:1-45:6 41:1-41:12
 28:34 u x@1575
 34:1 d .checkinputs.getmetainfo
 35:3 d partfield@1698
+35:30 u .Q.pf
 36:3 d metainfo@1698
 37:58 u partfield@1698
 37:68 u metainfo@1698
@@ -6861,6 +6987,7 @@ offsetbyone Function 41:1-45:6 41:1-41:12
 47:30 u params@2221
 47:50 u params@2221
 48:3 d params@2221
+48:15 u .Q.s
 48:25 u params@2221
 49:8 u str@2221
 49:28 u params@2221
@@ -6880,6 +7007,7 @@ offsetbyone Function 41:1-45:6 41:1-41:12
 57:33 u tableproperties@2561
 57:68 u metainfo@2561
 58:6 u inputparams@2561
+58:68 u .Q.dd
 62:1 d .checkinputs.extractfromsubdict
 62:22 p inputparams@2989
 62:34 p subdict@2989
@@ -7504,6 +7632,10 @@ buildquery Function 58:1-63:39 58:1-58:11
 11:17 u .dataaccess.stats
 12:4 a .dataaccess.stats
 12:30 u reqno@231
+12:36 u .z.u
+12:41 u .z.p
+12:46 u .z.p
+12:51 u .z.w
 12:56 u inputparams@231
 13:4 u reqno@231
 16:1 d .requests.updatelogger
@@ -7578,6 +7710,7 @@ examples Variable 21:1-21:90 21:1-21:9
 28:16 u t@679
 29:5 u check1ColFiles
 29:38 u t@679
+29:48 u .Q.dd
 29:54 u db@679
 29:57 u tname@679
 30:9 u buildTablePaths
@@ -7591,6 +7724,7 @@ examples Variable 21:1-21:90 21:1-21:9
 38:42 u db@1068
 38:45 u tname@1068
 39:5 d d@1068
+39:23 u .Q.dd
 39:40 d p@1068
 39:42 u buildTablePaths
 39:58 u db@1068
@@ -7612,6 +7746,7 @@ examples Variable 21:1-21:90 21:1-21:9
 57:19 a opt@1843
 57:24 u p@1843
 59:8 u tabletype@1843
+60:10 u .Q.dd
 60:16 u db@1843
 60:19 u tname@1843
 60:40 u opt@1843
@@ -7623,6 +7758,7 @@ examples Variable 21:1-21:90 21:1-21:9
 63:29 u data@1843
 63:38 u opt@1843
 63:60 u tabletype@1843
+64:16 u .Q.dd
 64:22 u db@1843
 64:25 u tname@1843
 65:9 u checkTablePathsNotExist
@@ -7638,10 +7774,12 @@ examples Variable 21:1-21:90 21:1-21:9
 72:20 u db@2515
 72:23 u tname@2515
 73:8 u t@2515
+73:24 u .Q.dd
 73:30 u db@2515
 73:33 u tname@2515
 74:5 u del1Tab
 74:32 u t@2515
+75:16 u .Q.dd
 75:22 u db@2515
 75:25 u tname@2515
 76:9 u checkTablePathsExist
@@ -7663,8 +7801,10 @@ examples Variable 21:1-21:90 21:1-21:9
 87:37 u new@2918
 87:68 u db@2918
 88:9 u rename
+88:16 u .Q.dd
 88:22 u db@2918
 88:25 u old@2918
+88:31 u .Q.dd
 88:37 u db@2918
 88:40 u new@2918
 90:6 u rename
@@ -7691,8 +7831,10 @@ examples Variable 21:1-21:90 21:1-21:9
 103:37 u dst@3522
 103:68 u db@3522
 104:9 u copy
+104:14 u .Q.dd
 104:20 u db@3522
 104:23 u src@3522
+104:29 u .Q.dd
 104:35 u db@3522
 104:38 u dst@3522
 106:6 u copy
@@ -7719,9 +7861,11 @@ examples Variable 21:1-21:90 21:1-21:9
 119:27 u order@4196
 119:42 u db@4196
 119:46 u tname@4196
+120:10 u .Q.dd
 120:16 u db@4196
 120:19 u tname@4196
 120:27 u getCompParam
+120:40 u .Q.dd
 120:46 u db@4196
 120:49 u tname@4196
 120:62 u order@4196
@@ -7729,6 +7873,7 @@ examples Variable 21:1-21:90 21:1-21:9
 120:82 u tname@4196
 122:5 d paths@4196
 122:25 u t@4196
+122:35 u .Q.dd
 122:41 u db@4196
 122:44 u tname@4196
 122:52 u checkTablePathsExist
@@ -7767,6 +7912,7 @@ examples Variable 21:1-21:90 21:1-21:9
 145:26 u tab@5149
 146:33 u cname@5149
 146:71 u tname@5149
+147:10 u .Q.dd
 147:16 u db@5149
 147:19 u tname@5149
 147:27 u opt@5149
@@ -7776,6 +7922,7 @@ examples Variable 21:1-21:90 21:1-21:9
 147:82 u default@5149
 149:21 u default@5149
 150:9 d default@5149
+150:17 u .Q.dd
 150:23 u db@5149
 150:26 u opt@5149
 150:39 u default@5149
@@ -7786,6 +7933,7 @@ examples Variable 21:1-21:90 21:1-21:9
 151:53 u checkColPathNotExist
 151:74 u cname@5149
 151:94 u t@5149
+152:16 u .Q.dd
 152:22 u db@5149
 152:25 u tname@5149
 152:33 u checkTablePathsExist
@@ -7807,6 +7955,7 @@ examples Variable 21:1-21:90 21:1-21:9
 162:38 u tname@6111
 163:33 u cname@6111
 163:70 u tname@6111
+164:9 u .Q.dd
 164:15 u db@6111
 164:18 u tname@6111
 164:37 u cname@6111
@@ -7817,6 +7966,7 @@ examples Variable 21:1-21:90 21:1-21:9
 166:27 u checkColPathExist
 166:45 u cname@6111
 166:65 u t@6111
+166:75 u .Q.dd
 166:81 u db@6111
 166:84 u tname@6111
 167:7 u checkTablePathsExist
@@ -7847,9 +7997,11 @@ examples Variable 21:1-21:90 21:1-21:9
 181:32 u tname@6785
 182:33 u new@6785
 182:60 u tname@6785
+183:10 u .Q.dd
 183:16 u db@6785
 183:19 u tname@6785
 183:27 u getCompParam
+183:40 u .Q.dd
 183:46 u db@6785
 183:49 u tname@6785
 183:70 u old@6785
@@ -7862,6 +8014,7 @@ examples Variable 21:1-21:90 21:1-21:9
 185:31 u checkColPathExist
 185:49 u old@6785
 185:67 u t@6785
+186:16 u .Q.dd
 186:22 u db@6785
 186:25 u tname@6785
 186:33 u checkTablePathsExist
@@ -7892,9 +8045,11 @@ examples Variable 21:1-21:90 21:1-21:9
 200:35 u tname@7740
 201:33 u dstCol@7740
 201:63 u tname@7740
+202:10 u .Q.dd
 202:16 u db@7740
 202:19 u tname@7740
 202:27 u getCompParam
+202:40 u .Q.dd
 202:46 u db@7740
 202:49 u tname@7740
 202:79 u dstCol@7740
@@ -7907,6 +8062,7 @@ examples Variable 21:1-21:90 21:1-21:9
 204:35 u checkColPathExist
 204:53 u srcCol@7740
 205:22 u t@7740
+205:32 u .Q.dd
 205:38 u db@7740
 205:41 u tname@7740
 206:9 u checkTablePathsExist
@@ -7932,9 +8088,11 @@ examples Variable 21:1-21:90 21:1-21:9
 220:38 u tname@8805
 221:33 u cname@8805
 221:70 u tname@8805
+222:10 u .Q.dd
 222:16 u db@8805
 222:19 u tname@8805
 222:27 u getCompParam
+222:40 u .Q.dd
 222:46 u db@8805
 222:49 u tname@8805
 222:79 u cname@8805
@@ -7948,6 +8106,7 @@ examples Variable 21:1-21:90 21:1-21:9
 224:29 u checkColPathExist
 224:47 u cname@8805
 224:56 u t@8805
+224:77 u .Q.dd
 224:83 u db@8805
 224:86 u tname@8805
 225:9 u checkTablePathsExist
@@ -8011,9 +8170,11 @@ examples Variable 21:1-21:90 21:1-21:9
 278:32 u tname@11590
 279:5 u getColNames
 279:19 u t@11590
+279:33 u .Q.dd
 279:39 u db@11590
 279:42 u tname@11590
 280:9 u checkTablePathsExist
+280:30 u .Q.dd
 280:36 u db@11590
 280:46 u c@11590
 280:55 d c@11590
@@ -8046,6 +8207,7 @@ examples Variable 21:1-21:90 21:1-21:9
 292:19 u db@12071
 293:8 u p@12071
 293:14 d p@12071
+293:16 u .Q.dd
 293:22 u db@12071
 293:25 u tname@12071
 298:1 d getFSym
@@ -8082,8 +8244,10 @@ examples Variable 21:1-21:90 21:1-21:9
 323:1 d isValidName
 323:15 p name@13203
 323:25 u name@13203
+323:30 u .Q.id
 323:36 u name@13203
 323:50 u name@13203
+323:58 u .Q.res
 327:1 d getName
 327:11 p name@13414
 327:27 u isValidName
@@ -8127,7 +8291,9 @@ examples Variable 21:1-21:90 21:1-21:9
 347:16 d files@14272
 347:26 u db@14272
 348:12 u files@14272
+348:41 u .z.s
 348:47 u tname@14272
+348:74 u .Q.dd
 348:80 u db@14272
 349:5 a files@14272
 349:18 u files@14272
@@ -8137,6 +8303,7 @@ examples Variable 21:1-21:90 21:1-21:9
 351:19 d files@14272
 351:26 u files@14272
 351:47 u p@14272
+352:6 u .Q.dd
 352:12 u db@14272
 352:20 u tname@14272
 352:34 u files@14272
@@ -8147,6 +8314,7 @@ examples Variable 21:1-21:90 21:1-21:9
 360:8 u isWindows
 360:19 a path@14907
 360:33 u path@14907
+361:5 u .Q.s1
 361:22 u path@14907
 361:29 u path@14907
 367:1 d copy
@@ -8158,9 +8326,11 @@ examples Variable 21:1-21:90 21:1-21:9
 367:103 u dst@15165
 373:1 d getColNames
 373:15 p tdir@15443
+373:36 u .Q.dd
 373:42 u tdir@15443
 373:57 u tdir@15443
 375:1 d isWindows
+375:11 u .z.o
 380:1 d rename
 380:10 p src@15678
 380:17 p dst@15678
@@ -8180,9 +8350,11 @@ examples Variable 21:1-21:90 21:1-21:9
 393:25 p domain@16187
 393:35 p data@16187
 393:40 p compparam@16187
+394:6 u .Q.dd
 394:12 u tdir@16187
 394:34 u compparam@16187
 394:53 u compparam@16187
+394:68 u .Q.ens
 394:75 u db@16187
 394:78 u data@16187
 394:83 u domain@16187
@@ -8190,6 +8362,7 @@ examples Variable 21:1-21:90 21:1-21:9
 400:11 p tdir@16440
 400:30 d files@16440
 400:40 u tdir@16440
+400:52 u .Q.dd
 400:58 u tdir@16440
 400:72 u files@16440
 406:1 d rename1Tab
@@ -8220,6 +8393,7 @@ examples Variable 21:1-21:90 21:1-21:9
 425:5 d len@17349
 425:19 u tdir@17349
 425:34 u tdir@17349
+426:6 u .Q.dd
 426:12 u tdir@17349
 426:17 u cname@17349
 426:25 u compparam@17349
@@ -8230,16 +8404,19 @@ examples Variable 21:1-21:90 21:1-21:9
 433:1 d del1Col
 433:11 p tdir@17674
 433:19 p cname@17674
+434:10 u .Q.dd
 434:16 u tdir@17674
 434:21 u cname@17674
 435:9 d hname@17674
 435:24 u cname@17674
 435:43 u tdir@17674
+435:54 u .Q.dd
 435:60 u tdir@17674
 435:65 u hname@17674
 436:9 d hname@17674
 436:24 u cname@17674
 436:44 u tdir@17674
+436:55 u .Q.dd
 436:61 u tdir@17674
 436:66 u hname@17674
 437:7 u tdir@17674
@@ -8254,6 +8431,7 @@ examples Variable 21:1-21:90 21:1-21:9
 446:29 u new@18107
 446:59 u tdir@18107
 447:5 u rename
+447:14 u .Q.dd
 447:20 u tdir@18107
 447:32 u old@18107
 447:36 u new@18107
@@ -8261,6 +8439,7 @@ examples Variable 21:1-21:90 21:1-21:9
 448:24 u old@18107
 448:41 u tdir@18107
 449:9 u rename
+449:18 u .Q.dd
 449:24 u tdir@18107
 449:36 u hname@18107
 449:51 u new@18107
@@ -8268,6 +8447,7 @@ examples Variable 21:1-21:90 21:1-21:9
 451:24 u old@18107
 451:42 u tdir@18107
 452:9 u rename
+452:18 u .Q.dd
 452:24 u tdir@18107
 452:36 u hname@18107
 452:51 u new@18107
@@ -8287,6 +8467,7 @@ examples Variable 21:1-21:90 21:1-21:9
 464:29 u dstCol@18830
 464:62 u tdir@18830
 465:5 u copy
+465:12 u .Q.dd
 465:18 u tdir@18830
 465:30 u srcCol@18830
 465:37 u dstCol@18830
@@ -8294,6 +8475,7 @@ examples Variable 21:1-21:90 21:1-21:9
 466:24 u srcCol@18830
 466:44 u tdir@18830
 467:9 u copy
+467:16 u .Q.dd
 467:22 u tdir@18830
 467:34 u hname@18830
 467:49 u dstCol@18830
@@ -8301,6 +8483,7 @@ examples Variable 21:1-21:90 21:1-21:9
 469:24 u srcCol@18830
 469:45 u tdir@18830
 470:9 u copy
+470:16 u .Q.dd
 470:22 u tdir@18830
 470:34 u hname@18830
 470:49 u dstCol@18830
@@ -8322,9 +8505,11 @@ examples Variable 21:1-21:90 21:1-21:9
 483:18 u newAttr@19467
 483:30 u oldVal@19467
 483:37 u newVal@19467
+484:10 u .Q.dd
 484:16 u tdir@19467
 484:21 u cname@19467
 484:29 u getCompParam
+484:42 u .Q.dd
 484:48 u tdir@19467
 484:53 u cname@19467
 484:66 u newVal@19467
@@ -8357,6 +8542,7 @@ examples Variable 21:1-21:90 21:1-21:9
 507:33 u g@20461
 507:35 u c@20461
 507:37 u getCompParam
+507:50 u .Q.dd
 507:56 u g@20461
 507:58 u c@20461
 508:11 u tdir@20349
@@ -8466,10 +8652,12 @@ add1MissingCols Function 503:1-511:3 503:1-503:16
 8:30 u tab@311
 8:52 u func@311
 8:80 u vars@311
+8:89 u .Q.pf
 8:95 u dt@311
 8:108 u tab@170
 8:112 u func@170
 8:117 u vars@170
+8:135 u .Q.PV
 10:3 d keyst@170
 10:20 u x@538
 10:38 u listt@170
@@ -8487,6 +8675,8 @@ add1MissingCols Function 503:1-511:3 503:1-503:16
 14:27 u keyst@170
 14:38 d b@170
 14:40 u keyst@170
+15:43 u .Q.PV
+15:88 u .Q.PV
 16:27 d mfy@170
 16:31 u a@170
 16:43 u a@170
@@ -8514,10 +8704,12 @@ add1MissingCols Function 503:1-511:3 503:1-503:16
 25:30 u tab@1418
 25:52 u func@1418
 25:80 u vars@1418
+25:89 u .Q.pf
 25:95 u dt@1418
 25:108 u tab@1271
 25:112 u func@1271
 25:117 u vars@1271
+25:135 u .Q.PV
 27:3 d advancedreslist@1271
 27:26 u x@1651
 27:44 u listt@1271
@@ -8546,6 +8738,7 @@ add1MissingCols Function 503:1-511:3 503:1-503:16
 38:52 u percentage@1271
 38:75 u x@2492
 38:84 u y@2492
+38:98 u .Q.PV
 39:43 u vars@1271
 39:93 u percentage@1271
 39:111 u errorsym@1271
@@ -8563,16 +8756,19 @@ add1MissingCols Function 503:1-511:3 503:1-503:16
 69:30 u tab@3436
 69:52 u func@3436
 69:80 u vars@3436
+69:89 u .Q.pf
 69:95 u dt@3436
 69:108 u tab@3366
 69:112 u func@3366
 69:117 u vars@3366
 69:136 u n@3366
+69:139 u .Q.PV
 71:3 d advancedreslist@3366
 71:26 u x@3656
 71:44 u listt@3366
 73:3 d advancedreslist@3366
 73:30 u x@3770
+73:36 u .Q.dd
 73:42 u x@3770
 73:56 u x@3770
 73:67 u x@3770
@@ -8654,7 +8850,9 @@ attrcheck Function 4:1-11:4 4:1-4:10
 4:14 p threshold@62
 5:3 u .lg.o
 6:3 d overlimit@62
+6:18 u .z.W
 6:30 u threshold@62
+6:55 u .z.W
 7:13 u overlimit@62
 8:53 u .proc.procname
 9:37 u overlimit@62
@@ -8700,10 +8898,14 @@ constructcheck Function 4:1-10:4 4:1-4:15
 4:1 d .dqc.datechk
 5:3 u .lg.o
 7:5 u .lg.o
+9:19 u .Q.pf
 10:5 u .lg.o
 12:3 d c@86
+12:11 u .Q.pv
+12:18 u .z.d
 12:25 u k@86
 12:28 d k@86
+12:30 u .z.d
 13:4 u c@86
 13:34 u c@86
 --
@@ -8723,13 +8925,17 @@ datechk Function 4:1-14:4 4:1-4:8
 5:32 u .dqc.vara
 5:41 u .dqc.colb
 5:53 u .dqc.varb
+5:62 u .Q.pf
 5:68 u x@165
+5:87 u .Q.PV
 6:4 u c@130
 6:30 u vara@130
 6:52 u varb@130
 6:60 d c@130
 6:69 u listt@130
 6:94 u listt@130
+6:173 u .Q.PV
+6:204 u .Q.PV
 --
 daytoday Function 4:1-7:4 4:1-4:9
   listt Variable 5:3-5:92 5:3-5:8
@@ -8739,8 +8945,11 @@ daytoday Function 4:1-7:4 4:1-4:9
 4:12 p tname@82
 5:3 u .lg.o
 7:5 u .lg.o
+9:14 u .Q.PV
 10:5 u .lg.o
 12:3 d u@82
+12:10 u .Q.par
+12:25 u .Q.PV
 12:31 u tname@82
 14:9 u .os.Fex
 14:22 u u@82
@@ -8796,7 +9005,9 @@ infinitychk Function 4:1-11:4 4:1-4:12
 5:3 u .lg.o
 5:85 u perc@81
 6:3 d used@81
+6:8 u .Q.w
 7:3 d maxm@81
+7:8 u .Q.w
 8:6 u perc@81
 9:4 u c@81
 9:39 d c@81
@@ -8843,6 +9054,7 @@ nullchk Function 6:1-13:4 6:1-6:8
 10:44 p thres@441
 11:3 u .lg.o
 12:6 u ndays@441
+12:21 u .Q.pv
 13:3 d previous@441
 13:37 u rt@441
 14:3 d current@441
@@ -8964,8 +9176,10 @@ refdatacheck Function 6:1-13:4 6:1-6:13
 10:67 u tab@76
 10:118 u origschema@76
 10:143 u c@76
+10:187 u .Q.s1
 10:208 u checkschema@76
 10:230 u c@76
+10:262 u .Q.s1
 10:283 u origschema@76
 10:304 u c@76
 --
@@ -8985,6 +9199,7 @@ schemacheck Function 4:1-11:4 4:1-4:12
 7:32 u filename@85
 7:48 d c@85
 7:50 u .os.Fex
+7:58 u .Q.dd
 7:64 u directory@85
 7:74 u filename@85
 --
@@ -9000,10 +9215,12 @@ symfilecheck Function 5:1-8:4 5:1-5:13
 7:76 u pct@250
 9:3 d lastndays@250
 9:15 u weekends@250
+9:24 u .z.D
 9:38 u ndays@250
 9:45 u x@435
 9:47 u a@435
 9:56 d a@435
+9:58 u .z.D
 9:73 u x@435
 9:100 u ndays@250
 11:3 d h@250
@@ -9193,6 +9410,7 @@ readdqeconfig Function 2:1-7:3 2:1-2:14
 3:53 u .os.pth
 3:61 u dir@17
 4:3 d pth@17
+4:12 u .Q.par
 4:19 u dir@17
 4:23 u pt@17
 4:26 u tabname@17
@@ -9202,9 +9420,11 @@ readdqeconfig Function 2:1-7:3 2:1-2:14
 5:64 u e@156
 5:68 u e@156
 6:3 d tab@17
+6:7 u .Q.dd
 6:13 u ns@17
 6:16 u tabname@17
 7:13 u pth@17
+7:17 u .Q.en
 7:23 u dir@17
 7:27 d r@17
 7:31 u .save.manipulate
@@ -9283,6 +9503,7 @@ notifyhdb Function 27:1-31:4 27:1-27:10
 8:17 u dir@78
 8:21 u dateof@78
 8:28 u .dqe.tosavedown
+8:44 u .Q.dd
 8:56 u dqetab@78
 8:71 u dqetab@78
 9:3 u .dqe.cleartables
@@ -9294,12 +9515,15 @@ backfill Function 3:1-10:4 3:1-3:9
 4:15 p agg@213
 4:19 p tn@213
 5:3 u .lg.o
+5:9 u .Q.dd
 5:24 u agg@213
 5:61 u agg@213
 5:101 u tn@213
 6:11 u tn@213
 6:25 u agg@213
 6:83 u tn@213
+6:95 u .Q.pf
+6:106 u .Q.PV
 11:1 d .dqe.avgbucketcount
 11:16 u .dqe.bucketcount
 14:1 d .dqe.maxbucketcount
@@ -9319,6 +9543,8 @@ minbucketcount Variable 18:1-18:33 18:1-18:15
 5:22 u bycols@17
 5:35 u bycols@17
 5:51 u tab@17
+5:64 u .Q.pf
+5:75 u .Q.PV
 5:83 u x@214
 5:85 u x@214
 5:90 u bycols@17
@@ -9328,6 +9554,7 @@ bycount Function 3:1-6:4 3:1-3:8
 3:1 d .dqe.datecheck
 3:13 p tab@19
 4:11 u tab@19
+4:32 u .Q.PV
 --
 datecheck Function 3:1-5:4 3:1-3:10
 == dqe__groupcount.q
@@ -9338,6 +9565,8 @@ datecheck Function 3:1-5:4 3:1-3:10
 4:3 u .lg.o
 5:11 u vara@20
 5:26 u tab@20
+5:34 u .Q.pf
+5:45 u .Q.PV
 5:55 u cola@20
 5:67 u vara@20
 --
@@ -9353,6 +9582,8 @@ groupcount Function 3:1-6:4 3:1-3:11
 7:11 u tab@186
 7:41 u x@346
 7:72 u tab@186
+7:85 u .Q.pf
+7:96 u .Q.PV
 7:108 u col@186
 7:118 u x@427
 7:120 u x@427
@@ -9372,6 +9603,8 @@ infinitycount Function 5:1-8:4 5:1-5:14
 8:65 u x@398
 8:72 u x@398
 8:86 u tab@247
+8:99 u .Q.pf
+8:110 u .Q.PV
 8:122 u col@247
 8:132 u x@493
 8:134 u x@493
@@ -9387,6 +9620,8 @@ nullcount Function 6:1-9:4 6:1-6:10
 5:100 u tab@118
 6:11 u tab@118
 6:31 u tab@118
+6:45 u .Q.pf
+6:56 u .Q.PV
 6:69 u x@300
 6:71 u x@300
 6:80 u col@118
@@ -9403,11 +9638,14 @@ symfilecheck Function 4:1-7:4 4:1-4:13
 2:1 d .dqe.tablecount
 2:14 p par@19
 3:3 u .lg.o
+5:3 u .Q.pt
 5:11 p par@150
 5:15 p x@150
 5:25 u x@150
+5:36 u .Q.pf
 5:42 u par@150
 5:55 u par@19
+5:61 u .Q.pt
 --
 tablecount Function 2:1-6:4 2:1-2:11
 == filealerter__pcapdecoder.q
@@ -9627,6 +9865,7 @@ getips Function 95:1-99:3 95:1-95:7
 10:25 u x@200
 12:1 d .dataaccess.jsontodict
 14:5 d dict@464
+14:10 u .j.k
 14:15 u x@464
 15:5 d k@464
 15:11 u dict@464
@@ -9849,6 +10088,7 @@ filterskey Function 31:1-42:6 31:1-31:11
 76:45 u gr@2471
 78:8 u options@2471
 79:11 u .gw.call
+79:20 u .z.w
 80:14 u .gw.syncexec
 80:52 u o@2471
 80:55 u options@2471
@@ -9856,6 +10096,7 @@ filterskey Function 31:1-42:6 31:1-31:11
 81:53 u o@2471
 81:56 u options@2471
 82:8 u .gw.call
+82:17 u .z.w
 84:9 u .gw.syncexecjt
 84:34 u o@2471
 84:37 u options@2471
@@ -10583,8 +10824,12 @@ add Function 5:25-5:66 5:25-5:28
 86:22 p cmd@3788
 86:34 u ok@3788
 86:37 u .access.H
+86:81 u .z.i
 86:86 u .proc.cp
 86:97 u zcmd@3788
+86:102 u .z.a
+86:107 u .z.w
+86:112 u .z.u
 86:117 u .dotz.txtC
 86:128 u zcmd@3788
 86:133 u cmd@3788
@@ -10618,6 +10863,7 @@ add Function 5:25-5:66 5:25-5:28
 90:15 p y@4292
 90:17 p z@4292
 90:22 u .access.superuser
+90:32 u .z.u
 90:37 u x@4292
 90:39 u .access.MAXSIZE
 90:47 d s@4292
@@ -10627,6 +10873,7 @@ add Function 5:25-5:66 5:25-5:28
 90:123 u .access.MAXSIZE
 92:1 d .access.cmdpt
 92:19 u x@4421
+92:21 u .q.parse
 92:30 u x@4421
 92:32 u x@4421
 93:1 d .access.cmdtokens
@@ -10641,6 +10888,7 @@ add Function 5:25-5:66 5:25-5:28
 102:34 u x@4772
 102:36 u x@4772
 102:40 u fx@4518
+104:7 u .z.s
 104:17 u x@4518
 104:36 u x@4518
 106:4 u x@4460
@@ -10674,26 +10922,36 @@ add Function 5:25-5:66 5:25-5:28
 113:74 u .access.cmdpt
 113:80 u x@5291
 113:89 u .access.usertokens
+113:100 u .z.u
 115:1 d .access.vpw
 115:7 p x@5391
 115:9 p y@5391
 115:14 u .access.defaultuser
 115:26 u x@5391
 115:28 u .access.validhost
+115:38 u .z.a
 116:1 d .access.vpg
 116:6 u .access.validcmd
+116:15 u .z.u
 116:20 u x@5438
 118:1 d .access.vps
+118:10 u .z.w
 118:18 u .access.validcmd
+118:27 u .z.u
 118:32 u x@5517
 119:1 d .access.vpi
+119:10 u .z.w
 119:18 u .access.superuser
+119:28 u .z.u
 120:1 d .access.vph
 120:6 u .access.superuser
+120:16 u .z.u
 121:1 d .access.vpp
 121:6 u .access.superuser
+121:16 u .z.u
 122:1 d .access.vws
 122:6 u .access.defaultuser
+122:18 u .z.u
 126:1 u .lg.o
 126:60 u .access.enabled
 127:4 u .access.enabled
@@ -10747,12 +11005,14 @@ add Function 5:25-5:66 5:25-5:28
 138:35 u y@6524
 138:38 u x@6524
 138:40 u y@6524
+138:42 u .h.hn
 138:89 u .dotz.getcommand
 139:3 u .dotz.set
 139:23 u .access.vpp
 139:35 u y@6639
 139:38 u x@6639
 139:40 u y@6639
+139:42 u .h.hn
 139:89 u .dotz.getcommand
 --
 MAXSIZE Variable 20:1-20:36 20:1-20:8
@@ -10811,6 +11071,7 @@ vws Function 122:1-122:23 122:1-122:4
 8:1 d .servers.getfinspaceconn
 8:28 p pname@335
 9:5 d id@335
+9:8 u .Q.s1
 9:14 u pname@335
 10:5 d cluster@335
 10:44 u .servers.listfinspaceclusters
@@ -10871,6 +11132,7 @@ vws Function 122:1-122:23 122:1-122:4
 46:7 p x@2105
 49:1 d .usage.format
 49:27 u .proc.params
+50:4 u .j.j
 50:102 u x@2198
 51:29 u x@2310
 55:1 d .usage.flushusage
@@ -10940,6 +11202,9 @@ vws Function 122:1-122:23 122:1-122:4
 89:55 u zcmd@3767
 89:60 u .proc.proctype
 89:75 u .proc.procname
+89:94 u .z.a
+89:99 u .z.u
+89:104 u .z.w
 89:109 u .dotz.txtC
 89:120 u zcmd@3767
 89:125 u arg@3767
@@ -10957,6 +11222,9 @@ vws Function 122:1-122:23 122:1-122:4
 92:36 u zcmd@3990
 92:41 u .proc.proctype
 92:56 u .proc.procname
+92:75 u .z.a
+92:80 u .z.u
+92:85 u .z.w
 92:90 u .dotz.txtC
 92:101 u zcmd@3990
 92:106 u arg@3990
@@ -10977,6 +11245,9 @@ vws Function 122:1-122:23 122:1-122:4
 95:53 u zcmd@4190
 95:58 u .proc.proctype
 95:73 u .proc.procname
+95:92 u .z.a
+95:97 u .z.u
+95:102 u .z.w
 95:107 u .dotz.txtC
 95:118 u zcmd@4190
 95:123 u arg@4190
@@ -10999,6 +11270,9 @@ vws Function 122:1-122:23 122:1-122:4
 98:53 u zcmd@4432
 98:58 u .proc.proctype
 98:73 u .proc.procname
+98:92 u .z.a
+98:97 u .z.u
+98:102 u .z.w
 98:107 u .dotz.txtC
 98:118 u zcmd@4432
 98:123 u arg@4432
@@ -11456,6 +11730,7 @@ p3 Function 104:1-104:78 104:1-104:3
 105:37 u x@4971
 106:1 d .pm.xdq
 106:12 u x@5023
+106:18 u .q
 108:1 d .pm.isq
 108:13 u x@5053
 108:37 u x@5053
@@ -11485,6 +11760,7 @@ p3 Function 104:1-104:78 104:1-104:3
 117:17 u b@5099
 117:21 u .pm.qexe
 117:28 u q@5099
+117:32 u .z.s
 117:37 u u@5099
 117:40 u b@5099
 117:42 u pr@5099
@@ -11573,6 +11849,7 @@ p3 Function 104:1-104:78 104:1-104:3
 139:13 p b@6227
 139:15 p pr@6227
 140:3 d qf@6227
+140:6 u .q
 140:10 u q@6227
 141:3 d p@6227
 141:12 d p@6227
@@ -11590,6 +11867,7 @@ p3 Function 104:1-104:78 104:1-104:3
 145:42 u x@6375
 145:52 u x@6375
 145:54 u x@6375
+145:56 u .z.s
 145:62 u x@6375
 148:1 d .pm.str
 148:17 u x@6477
@@ -11744,6 +12022,7 @@ p3 Function 104:1-104:78 104:1-104:3
 200:1 d .pm.destringf
 200:15 d s@8607
 200:19 u x@8607
+200:31 u .q
 200:34 u s@8607
 200:36 u s@8607
 200:81 d f@8607
@@ -11773,8 +12052,10 @@ p3 Function 104:1-104:78 104:1-104:3
 202:51 u .pm.valp
 202:56 u q@8765
 203:1 d .pm.req
+203:8 u .z.w
 203:25 u x@8824
 203:28 u .pm.requ
+203:33 u .z.u
 203:38 u x@8824
 208:1 d .pm.auth.local
 208:14 p u@8996
@@ -11801,6 +12082,8 @@ p3 Function 104:1-104:78 104:1-104:3
 224:20 u .pm.user
 224:41 u .pm.usergroup
 224:52 u u@9295
+225:13 u .Q.opt
+225:20 u .z.x
 226:13 u p@9295
 227:9 u .pm.adduser
 227:17 u u@9295
@@ -11811,6 +12094,7 @@ p3 Function 104:1-104:78 104:1-104:3
 229:20 u u@9295
 230:9 u .pm.addpublic
 230:19 u u@9295
+230:21 u .z.w
 234:3 d ud@9295
 234:6 u .pm.user
 234:11 u u@9295
@@ -11822,6 +12106,8 @@ p3 Function 104:1-104:78 104:1-104:3
 236:23 u p@9295
 239:1 d .pm.droppublic
 239:14 p w@9742
+240:15 u .Q.opt
+240:22 u .z.x
 241:16 u .pm.publictrack
 241:28 u w@9742
 242:7 d u@9742
@@ -11846,10 +12132,16 @@ p3 Function 104:1-104:78 104:1-104:3
 252:45 u .dotz.getcommand
 254:3 u .dotz.set
 254:23 u x@10206
+254:40 u .Q.s
 254:51 u x@10206
+254:53 u .Q.s
+254:60 u .z.w
 254:73 u .pm.req
 254:78 u x@10206
 255:3 u .dotz.set
+257:6 u .z.K
+257:17 u .z.k
+257:34 d .h.val
 257:41 u .pm.req
 257:45 u .dotz.set
 258:3 u .dotz.set
@@ -11993,11 +12285,13 @@ login Function 223:1-236:26 223:1-223:6
 droppublic Function 239:1-248:4 239:1-239:11
   u Variable 242:7-242:33 242:7-242:8
 init Function 250:1-261:4 250:1-250:5
+  .h.val Variable 257:34-257:44 257:34-257:40
 == handlers__trackclients.q
 13:1 d .clients.enabled
 14:1 d .clients.opencloseonly
 17:1 d .clients.clients
 19:1 d .clients.unregistered
+19:26 u .z.W
 19:43 u .clients.CLIENTS
 20:1 d .clients.cleanup
 21:14 d w0@1155
@@ -12019,6 +12313,9 @@ init Function 250:1-261:4 250:1-250:5
 30:6 a .clients.clients
 30:30 u W@1749
 30:32 u .dotz.ipa
+30:42 u .z.a
+30:47 u .z.u
+30:52 u .z.a
 30:88 u zp@1749
 30:95 d zp@1749
 30:98 u .proc.cp
@@ -12048,6 +12345,9 @@ init Function 250:1-261:4 250:1-250:5
 41:6 a .clients.clients
 41:30 u W@2373
 41:32 u .dotz.ipa
+41:42 u .z.a
+41:47 u .z.u
+41:52 u .z.a
 41:88 u zp@2373
 41:95 d zp@2373
 41:98 u .proc.cp
@@ -12262,6 +12562,7 @@ wo Function 39:1-42:12 39:1-39:3
 113:1 d .servers.types
 113:41 u .servers.SERVERS
 114:1 d .servers.unregistered
+114:26 u .z.W
 114:43 u .servers.SERVERS
 116:1 d .servers.cleanup
 116:19 d w0@8224
@@ -12309,12 +12610,16 @@ wo Function 39:1-42:12 39:1-39:3
 134:11 u hpuP@9056
 134:16 u W@9056
 137:1 d .servers.getdetails
+137:14 u .z.f
+137:19 u .z.h
 139:1 d .servers.addhw
 139:9 p hpuP@9375
 139:14 p W@9375
 141:5 d info@9375
 141:52 u W@9375
 141:86 u .servers.getdetails
+141:109 u .z.f
+141:114 u .z.h
 141:163 u .proc.getattributes
 142:12 u info@9375
 142:62 u W@9375
@@ -12405,6 +12710,7 @@ wo Function 39:1-42:12 39:1-39:3
 201:14 p rows@12839
 202:24 u .servers.SERVERS
 202:41 u rows@12839
+203:7 u .z.pc
 203:23 u .servers.SERVERS
 203:40 u rows@12839
 204:18 u .servers.SERVERS
@@ -12490,7 +12796,9 @@ wo Function 39:1-42:12 39:1-39:3
 257:22 u .servers.getservers
 261:1 d .servers.domainsocketsenabled
 263:9 d notwin@16119
+263:20 u .z.o
 265:9 d iskdbv@16119
+265:21 u .z.K
 266:10 u notwin@16119
 266:21 u iskdbv@16119
 271:1 d .servers.formathp
@@ -12505,8 +12813,10 @@ wo Function 39:1-42:12 39:1-39:3
 273:18 u ipctype@16460
 274:5 d notsamebox@16460
 274:24 u HOST@16460
+274:43 u .z.h
 276:5 d host@16460
 276:19 u HOST@16460
+276:35 u .z.h
 276:40 u HOST@16460
 277:5 d port@16460
 277:17 u PORT@16460
@@ -12786,7 +13096,9 @@ pc Function 383:1-383:94 383:1-383:3
 14:1 u .lg.o
 14:60 u .readonly.enabled
 15:4 u .readonly.enabled
+17:9 u .z.K
 18:3 u .lg.e
+18:51 u .z.K
 22:2 u .dotz.set
 22:21 p x@805
 22:23 p y@805
@@ -12816,8 +13128,10 @@ pc Function 383:1-383:94 383:1-383:3
 26:62 u .dotz.getcommand
 29:2 u .dotz.set
 29:21 p x@1194
+29:24 u .h.hn
 31:2 u .dotz.set
 31:21 p x@1303
+31:24 u .h.hn
 --
 enabled Variable 10:1-10:29 10:1-10:8
 == handlers__zpsignore.q
@@ -12838,6 +13152,8 @@ ignorelist Variable 8:1-8:62 8:1-8:11
 2:1 d reload
 3:2 u .lg.o
 7:1 d .proc.getattributes
+7:49 u .Q.pf
+7:55 u .Q.PV
 --
 reload Function 2:1-4:14 2:1-2:7
 .proc.getattributes Function 7:1-7:72 7:1-7:20
@@ -12891,6 +13207,7 @@ reload Function 2:1-4:14 2:1-2:7
 59:167 u c@2624
 61:28 u p@2624
 62:5 u .lg.e
+62:86 u .Q.s1
 62:116 u p@2624
 66:3 d c@2624
 66:5 u duplicateconfig
@@ -12928,6 +13245,7 @@ reload Function 2:1-4:14 2:1-2:7
 96:19 u checkdict@4336
 97:15 d req@4336
 97:91 u checkdict@4336
+98:60 u .Q.s1
 98:66 u req@4336
 98:81 u checkdict@4336
 99:19 u checkdict@4336
@@ -12985,7 +13303,9 @@ reload Function 2:1-4:14 2:1-2:7
 156:3 u .async.postback
 156:19 u h@6675
 156:23 d start@7047
+156:29 u .z.p
 156:58 u y@7047
+156:60 u .z.p
 156:65 u start@7047
 156:101 u x@7115
 156:105 u x@7047
@@ -12995,6 +13315,7 @@ reload Function 2:1-4:14 2:1-2:7
 156:137 u runid
 159:4 a checktracker
 159:25 u runid
+159:31 u .z.p
 159:44 u x@6675
 161:4 a checkstatus
 161:48 u x@6675
@@ -13008,6 +13329,7 @@ reload Function 2:1-4:14 2:1-2:7
 172:28 u x@7678
 172:32 u checktracker
 172:45 u x@7678
+172:83 u .z.p
 172:118 u x@7678
 175:4 a checktracker
 175:24 u toinsert@7678
@@ -13037,6 +13359,7 @@ reload Function 2:1-4:14 2:1-2:7
 200:4 u checkstatus
 200:16 u toinsert@7678
 201:79 u toinsert@7678
+201:97 u .z.p
 201:102 u conf@7678
 201:114 u toinsert@7678
 201:130 u toinsert@7678
@@ -13242,6 +13565,8 @@ err Variable 8:57-8:102 8:57-8:60
 10:31 u .servers.CONNECTIONS
 11:1 d .dqe.getpartition
 13:12 u .dqe.partitiontype
+13:28 u .z.D
+13:33 u .z.d
 13:38 u .dqe.utctime
 14:1 d .dqe.detailcsv
 14:41 u .proc.getconfigfile
@@ -13258,6 +13583,8 @@ err Variable 8:57-8:102 8:57-8:60
 29:22 d .eodtime.nextroll
 29:40 u .eodtime.getroll
 29:68 u .dqe.currentpartition
+29:92 u .z.T
+29:97 u .z.t
 30:3 u .timer.once
 30:15 u .eodtime.nextroll
 30:42 u .dqe.getpartition
@@ -13277,9 +13604,13 @@ err Variable 8:57-8:102 8:57-8:60
 43:19 u .dqe.configtable
 46:3 d .dqe.tosavedown
 47:3 u .lg.o
+49:8 u .z.P
+49:13 u .z.p
 49:18 u .dqe.utctime
 49:32 d .eodtime.nextroll
 49:50 u .eodtime.getroll
+49:69 u .z.P
+49:74 u .z.p
 49:79 u .dqe.utctime
 49:106 u .lg.e
 50:3 d st@1805
@@ -13575,6 +13906,7 @@ err Variable 8:57-8:102 8:57-8:60
 181:3 d fncheck@9520
 181:16 u fn@9520
 183:10 u fncheck@9520
+183:34 u .Q.dd
 183:42 u fncheck@9520
 184:5 u .lg.e
 184:41 u fn@9520
@@ -13669,6 +14001,7 @@ err Variable 8:57-8:102 8:57-8:60
 240:22 u DICT@12362
 242:3 d functiontorun@12362
 242:44 u DICT@12362
+242:57 u .Q.dd
 242:69 u DICT@12362
 242:82 u DICT@12362
 242:94 u DICT@12362
@@ -13697,6 +14030,7 @@ err Variable 8:57-8:102 8:57-8:60
 255:23 u d@13053
 257:3 u .dqe.runcheck
 257:25 u chkid@13053
+257:31 u .Q.dd
 257:43 u d@13053
 257:53 u d@13053
 257:62 u d@13053
@@ -13730,14 +14064,20 @@ err Variable 8:57-8:102 8:57-8:60
 285:28 u .dqe
 287:3 d .dqe.currentpartition
 287:32 u .dqe.partitiontype
+287:53 u .z.D
+287:58 u .z.d
 287:63 u .dqe.utctime
 289:3 d .eodtime.nextroll
 289:21 u .eodtime.getroll
+289:50 u .z.D
+289:55 u .z.d
 289:60 u .dqe.utctime
 290:6 u .dqe.utctime
 290:22 d .eodtime.nextroll
 290:40 u .eodtime.getroll
 290:68 u .dqe.currentpartition
+290:92 u .z.T
+290:97 u .z.t
 291:3 u .lg.o
 292:3 u .lg.o
 292:49 u .eodtime.nextroll
@@ -13823,6 +14163,8 @@ reruncheck Function 250:1-258:4 250:1-250:11
 7:1 d .dqe.hdbtypes
 8:1 d .dqe.getpartition
 10:12 u .dqe.partitiontype
+10:28 u .z.D
+10:33 u .z.d
 10:38 u .dqe.utctime
 11:1 d .dqe.writedownperiodengine
 13:1 d .dqe.configcsv
@@ -13836,6 +14178,8 @@ reruncheck Function 250:1-258:4 250:1-250:11
 24:22 d .eodtime.nextroll
 24:40 u .eodtime.getroll
 24:68 u .dqe.currentpartition
+24:92 u .z.T
+24:97 u .z.t
 26:3 u .timer.once
 26:15 u .eodtime.nextroll
 26:42 u .dqe.getpartition
@@ -13847,9 +14191,13 @@ reruncheck Function 250:1-258:4 250:1-250:11
 31:3 d et@1326
 31:6 u .eodtime.nextroll
 31:24 u .dqe.writedownperiodengine
+32:8 u .z.Z
+32:13 u .z.z
 32:18 u .dqe.utctime
 32:32 u st@1326
 32:35 d st@1326
+32:40 u .z.Z
+32:45 u .z.z
 32:50 u .dqe.utctime
 32:64 u .dqe.writedownperiodengine
 33:3 u .lg.o
@@ -13956,6 +14304,7 @@ reruncheck Function 250:1-258:4 250:1-250:11
 75:3 a d@4003
 75:23 u d@4003
 76:3 d functiontorun@4003
+76:33 u .Q.dd
 76:45 u d@4003
 76:54 u d@4003
 76:63 u d@4003
@@ -14102,6 +14451,8 @@ reruncheck Function 250:1-258:4 250:1-250:11
 164:22 d .eodtime.nextroll
 164:40 u .eodtime.getroll
 164:68 u .dqe.currentpartition
+164:92 u .z.T
+164:97 u .z.t
 165:3 u .lg.o
 165:49 u .eodtime.nextroll
 166:3 u .dqe.init
@@ -14182,6 +14533,7 @@ writedownadvanced Function 104:1-119:4 104:1-104:18
 7:1 d moveonfail
 8:1 d tickerplanttype
 9:1 d os
+9:18 u .z.o
 10:1 d usemd5
 12:1 d inputcsv
 12:17 u inputcsv
@@ -14456,6 +14808,7 @@ writedownadvanced Function 104:1-119:4 104:1-104:18
 159:23 u BIN@7911
 163:19 u FILE_PATH@7911
 163:29 u .lg.o
+164:2 u .Q.dd
 164:8 u FILE_PATH@7911
 168:20 u FILE_PATH@7911
 169:4 d FILE_PATH_BK@7911
@@ -14471,7 +14824,9 @@ writedownadvanced Function 104:1-119:4 104:1-104:18
 173:57 u FILE_PATH@7911
 174:8 u FILE_PATH@7911
 175:3 u .lg.o
+175:57 u .Q.dd
 175:63 u FILE_PATH@7911
+178:10 u .Q.dd
 178:16 u FILE_PATH@7911
 178:64 u FILE_PATH_BK@7911
 178:110 u FILE_PATH_BK@7911
@@ -14671,6 +15026,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 158:4 a .gw.queryqueue
 158:27 u .gw.nextqueryid
 158:41 u .proc.cp
+158:52 u .z.w
 158:57 u query@10131
 158:63 u servertype@10131
 158:74 u queryattributes@10131
@@ -14690,6 +15046,9 @@ splaytables Function 158:1-183:3 158:1-158:12
 163:20 a .gw.clients
 163:40 u .proc.cp
 163:51 u x@10596
+163:53 u .z.u
+163:58 u .z.a
+163:63 u .z.h
 164:1 d .gw.removequeries
 164:17 p age@10662
 165:2 d .gw.queryqueue
@@ -14760,10 +15119,12 @@ splaytables Function 158:1-183:3 158:1-158:12
 208:41 u queryid@12364
 208:55 u serverid@12364
 210:2 u .gw.setserverstate
+210:17 u .z.w
 211:2 u .gw.runnextquery
 212:2 u .gw.checkresults
 212:15 u queryid@12364
 213:2 u .gw.setderegserverids
+213:20 u .z.w
 215:1 d .gw.addservererror
 215:18 p queryid@12898
 215:26 p error@12898
@@ -14772,10 +15133,12 @@ splaytables Function 158:1-183:3 158:1-158:12
 217:26 u .gw.errorprefix
 217:42 u error@12898
 218:2 u .gw.setserverstate
+218:17 u .z.w
 219:2 u .gw.runnextquery
 221:2 u .gw.finishquery
 221:14 u queryid@12898
 222:2 u .gw.setderegserverids
+222:20 u .z.w
 225:1 d .gw.checkresults
 225:16 p queryid@13212
 226:17 d r@13212
@@ -14834,13 +15197,17 @@ splaytables Function 158:1-183:3 158:1-158:12
 253:2 d res@14484
 253:19 u x@14508
 253:23 u query@14484
+253:75 u .z.h
 253:109 u x@14529
+255:8 u .z.w
 255:16 u res@14484
 255:44 u queryid@14484
 255:52 u res@14484
 255:82 u queryid@14484
 255:90 u res@14484
+257:10 u .z.w
 257:36 u x@14755
+257:84 u .z.h
 257:118 u y@14755
 257:126 u queryid@14484
 259:1 d .gw.sendquerytoserver
@@ -14995,12 +15362,16 @@ splaytables Function 158:1-183:3 158:1-158:12
 373:64 p sync@19819
 375:5 u sync@19819
 375:11 u .gw.call
+375:20 u .z.w
+378:9 u .z.w
 378:14 u .gw.formatresponse
 378:40 u sync@19819
 378:75 u sync@19819
 381:5 u .gw.permissioned
 382:10 u .pm.allowed
+382:22 u .z.u
 382:27 u query@19819
+383:10 u .z.w
 383:15 u .gw.formatresponse
 383:37 u sync@19819
 387:2 d query@19819
@@ -15012,8 +15383,10 @@ splaytables Function 158:1-183:3 158:1-158:12
 387:100 u .pm.valp
 387:109 u q@20382
 387:118 u q@20382
+387:123 u .z.u
 387:129 u query@19819
 389:4 u .gw.synccallsallowed
+389:29 u .z.K
 390:4 d errstr@19819
 390:11 u .gw.errorprefix
 391:5 d errstr@19819
@@ -15047,6 +15420,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 405:6 d servertype@19819
 405:17 u res@19819
 410:11 u errstr@19819
+411:9 u .z.w
 411:14 u .gw.formatresponse
 411:36 u sync@19819
 411:46 u postback@19819
@@ -15073,13 +15447,18 @@ splaytables Function 158:1-183:3 158:1-158:12
 422:18 p query@21760
 422:24 p servertype@21760
 422:35 p joinfunction@21760
+424:6 u .z.w
+424:16 u .z.w
 424:28 u .gw.call
 424:42 u .gw.call
+424:51 u .z.w
+425:10 u .z.w
 425:15 u .gw.formatresponse
 428:9 u .gw.synccallsallowed
 428:31 u .gw.formatresponse
 430:5 u .gw.permissioned
 431:11 u .pm.allowed
+431:24 u .z.u
 431:29 u query@21760
 432:6 u .gw.formatresponse
 436:2 d serverids@21760
@@ -15100,6 +15479,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 442:2 u .gw.setserverstate
 442:17 u handles@21760
 443:2 d start@21760
+443:8 u .z.p
 444:2 d query@21760
 444:11 p u@22772
 444:13 p q@22772
@@ -15109,11 +15489,17 @@ splaytables Function 158:1-183:3 158:1-158:12
 444:100 u .pm.valp
 444:109 u q@22772
 444:118 u q@22772
+444:123 u .z.u
 444:129 u query@21760
 446:7 u handles@21760
+446:26 u .z.w
+446:38 u .z.p
 446:49 u x@23037
 446:53 u x@23023
+446:60 u .z.p
 446:65 u x@23059
+446:77 u .z.w
+446:86 u .z.p
 446:91 u x@23074
 446:101 u query@21760
 448:7 u handles@21760
@@ -15156,6 +15542,8 @@ splaytables Function 158:1-183:3 158:1-158:12
 473:52 u timeout@23814
 473:70 u x@24296
 473:75 u y@24296
+473:79 u .z.w
+476:3 u .z.K
 477:4 d .gw.syncexecj
 477:14 u .gw.syncexecjpre36
 478:4 d .gw.syncexec
@@ -15227,12 +15615,14 @@ splaytables Function 158:1-183:3 158:1-158:12
 524:69 p x@25888
 525:1 u .dotz.set
 525:19 u .gw.pgs
+525:27 u .z.w
 525:36 u x@25915
 525:38 u y@25915
 525:48 u .dotz.getcommand
 525:76 p x@25971
 526:1 u .dotz.set
 526:19 u .gw.pgs
+526:27 u .z.w
 526:36 u x@25998
 526:38 u y@25998
 526:48 u .dotz.getcommand
@@ -15240,6 +15630,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 528:13 u x@26113
 528:32 u .dotz.set
 528:50 u .gw.pgs
+528:58 u .z.w
 528:67 u x@26156
 528:69 u y@26156
 528:77 u .dotz.getcommand
@@ -15709,6 +16100,7 @@ setattributes Function 579:1-587:3 579:1-579:14
 141:10 p DIR@6584
 142:2 u .lg.e
 142:63 u DIR@6584
+146:3 u .z.o
 146:19 d find
 146:24 u .win.find
 146:35 d rm
@@ -15831,6 +16223,7 @@ hkrun Function 149:1-150:21 149:1-149:6
 36:5 a .idb.currentpartition
 36:23 u pt@1125
 37:5 a .idb.idbdir
+37:13 u .Q.dd
 37:19 u .idb.savedir
 37:30 u .idb.writedownmode
 37:55 u .idb.currentpartition
@@ -15864,6 +16257,9 @@ hkrun Function 149:1-150:21 149:1-149:6
 61:42 a .idb.partitionsize
 61:57 u c@2198
 66:1 d .idb.clearrowcountcache
+66:21 d .Q.pn
+66:27 u .Q.pt
+66:40 u .Q.pt
 68:1 d .idb.setparametersfromwdb
 68:24 p wdbHandle@2574
 69:5 u .lg.o
@@ -15876,10 +16272,12 @@ hkrun Function 149:1-150:21 149:1-149:6
 72:5 a .idb.currentpartition
 72:23 u params@2574
 73:5 a .idb.symfilepath
+73:18 u .Q.dd
 73:29 u params@2574
 74:5 a .idb.writedownmode
 74:20 u params@2574
 75:5 a .idb.idbdir
+75:13 u .Q.dd
 75:19 u .idb.savedir
 75:30 u .idb.writedownmode
 75:55 u .idb.currentpartition
@@ -15921,6 +16319,7 @@ hkrun Function 149:1-150:21 149:1-149:6
 114:29 u val@4379
 118:1 d mapfctoint
 118:14 p val@4745
+119:6 u .Q.an
 119:21 u val@4745
 119:50 u val@4745
 --
@@ -15952,6 +16351,7 @@ partitioncounthaschanged Function 59:1-62:3 59:1-59:25
   c Variable 61:22-61:40 61:22-61:23
   partitionsize Variable 61:42-61:58 61:42-61:55
 clearrowcountcache Function 66:1-66:50 66:1-66:19
+  .Q.pn Variable 66:21-66:49 66:21-66:26
 setparametersfromwdb Function 68:1-77:3 68:1-68:21
   params Variable 70:5-70:170 70:5-70:11
   savedir Variable 71:5-71:28 71:5-71:12
@@ -16400,6 +16800,7 @@ initcheck Function 73:1-75:45 73:1-73:10
 163:65 u procn@7691
 163:92 u typetoquery@7691
 163:125 u procn@7691
+163:147 u .Q.s
 163:152 u hd@7691
 164:4 d wrappedquery@7691
 164:18 u wrapper
@@ -16637,6 +17038,7 @@ initcheck Function 73:1-75:45 73:1-73:10
 279:1 d stringnestedlists
 279:21 p res@15254
 281:3 d nestedtypes@15254
+281:21 u .Q.t
 283:28 u res@15254
 284:7 p t@15465
 284:9 p c@15465
@@ -16655,6 +17057,7 @@ initcheck Function 73:1-75:45 73:1-73:10
 288:43 p suffix@15745
 289:11 d ty@15745
 289:16 u filetype@15745
+289:33 u .h.tx
 289:39 u write
 289:45 u data@15745
 290:3 d res@15745
@@ -16668,6 +17071,7 @@ initcheck Function 73:1-75:45 73:1-73:10
 291:75 u suffix@15745
 291:91 u filetype@15745
 292:11 u x@16042
+292:16 u .h.tx
 292:22 u y@16042
 292:24 u z@16042
 292:29 u filepath@15745
@@ -16703,8 +17107,10 @@ initcheck Function 73:1-75:45 73:1-73:10
 299:10 p d@16400
 299:13 d h@16400
 299:22 u h@16400
+299:31 u .Q.par
 299:38 u h@16400
 299:44 u t@16400
+299:57 u .Q.en
 299:63 u h@16400
 299:67 u d@16400
 300:4 u path@16341
@@ -17040,6 +17446,7 @@ init Function 78:1-87:3 78:1-78:5
 113:15 p h@10431
 113:17 p p@10431
 113:19 p t@10431
+113:32 u .Q.par
 113:39 u h@10431
 113:41 u .replay.partitiontype
 113:55 u p@10431
@@ -17106,6 +17513,7 @@ init Function 78:1-87:3 78:1-78:5
 128:41 u h@10882
 128:46 u UPSERT@10882
 128:68 u path@10882
+128:73 u .Q.en
 128:79 u h@10882
 128:83 u .save.manipulate
 128:100 u t@10882
@@ -17260,8 +17668,10 @@ init Function 78:1-87:3 78:1-78:5
 211:4 u .dotz.set
 211:21 u .replay.compression
 212:4 u .lg.o
+212:64 u .z.zd
 214:4 u .replay.basicmode
 215:4 u .lg.o
+216:4 u .Q.hdpf
 216:16 u .replay.hdbdir
 216:23 u .replay.partitiontype
 216:37 u .replay.replaydate
@@ -17280,6 +17690,7 @@ init Function 78:1-87:3 78:1-78:5
 224:73 u sd@15834
 225:3 d delpaths@15834
 225:12 u .os.pth
+225:25 u .Q.par
 225:32 u .replay.hdbdir
 225:47 u dt@15834
 225:70 u .replay.tablelist
@@ -17295,9 +17706,11 @@ init Function 78:1-87:3 78:1-78:5
 231:10 u .replay.zipped
 231:30 u msgnum@16257
 231:37 u logfile@16257
+232:10 u .z.o
 232:25 u .lg.e
 232:42 d m@16257
 232:112 u m@16257
+233:6 u .z.K
 233:15 u .lg.e
 233:32 d m@16257
 233:107 u m@16257
@@ -17313,6 +17726,7 @@ init Function 78:1-87:3 78:1-78:5
 242:1 d .replay.readintofifo
 242:16 p filename@16801
 243:3 d fifo@16801
+243:30 u .z.i
 244:3 d fifostr@16801
 244:21 u fifo@16801
 244:41 u filename@16801
@@ -17383,6 +17797,7 @@ init Function 78:1-87:3 78:1-78:5
 275:24 p h@17984
 276:2 u .os.md
 276:9 u .os.pth
+276:24 u .Q.par
 276:31 u td@17984
 276:34 u p@17984
 277:2 d mergelimits@17984
@@ -17407,6 +17822,7 @@ init Function 78:1-87:3 78:1-78:5
 279:51 u .replay.tablestoreplay
 280:2 u .os.deldir
 280:13 u .os.pth
+280:28 u .Q.par
 280:35 u td@17984
 280:38 u p@17984
 284:1 d .replay.upserttopartition
@@ -17418,6 +17834,7 @@ init Function 78:1-87:3 78:1-78:5
 284:48 p expttype@18617
 284:57 p expt@18617
 285:2 d dirpar@18617
+285:9 u .Q.par
 285:16 u dir@18617
 285:20 u pt@18617
 285:38 u expt@18617
@@ -17437,6 +17854,7 @@ init Function 78:1-87:3 78:1-78:5
 291:11 p t@18977
 291:19 u d@18977
 291:21 u t@18977
+291:30 u .Q.en
 291:36 u h@18977
 291:46 u t@18977
 291:57 u dirpar@18617
@@ -17478,6 +17896,7 @@ init Function 78:1-87:3 78:1-78:5
 308:28 u tablename@19488
 308:38 u extrapartitiontype@19488
 310:2 d enumdata@19488
+310:37 u .Q.en
 310:43 u h@19488
 310:51 u tablename@19488
 312:2 d extrapartitions@19488
@@ -17510,6 +17929,7 @@ init Function 78:1-87:3 78:1-78:5
 327:36 u pt@20544
 328:2 d k@20544
 328:13 d intdir@20544
+328:20 u .Q.par
 328:32 u dir@20544
 328:36 u pt@20544
 328:45 u intpars@20544
@@ -17522,6 +17942,7 @@ init Function 78:1-87:3 78:1-78:5
 331:54 u k@20544
 331:64 u tablename@20544
 333:2 d dest@20544
+333:7 u .Q.par
 333:14 u h@20544
 333:16 u pt@20544
 333:19 u tablename@20544
@@ -17531,12 +17952,14 @@ init Function 78:1-87:3 78:1-78:5
 338:5 u .lg.w
 338:44 u tablename@20544
 339:11 u dest@20544
+339:25 u .Q.en
 339:31 u h@20544
 339:39 u tablename@20544
 339:50 u .merge.getextrapartitiontype
 339:79 u tablename@20544
 341:7 u .replay.mergemethod
 342:8 d dest@20544
+342:18 u .Q.par
 342:25 u h@20544
 342:27 u pt@20544
 342:30 u tablename@20544
@@ -17603,12 +18026,14 @@ init Function 78:1-87:3 78:1-78:5
 378:5 u .replay.segmentedmode
 378:27 u .replay.getstplogs
 378:46 u d@22861
+378:49 u .Q.dd
 378:55 u logdir@22861
 378:73 d logdir@22861
 378:85 u d@22861
 382:1 d .replay.getstplogs
 382:14 p logdir@23220
 384:3 d winzip@23220
+384:11 u .z.o
 384:31 d z@23220
 384:52 d d@23220
 384:59 u logdir@23220
@@ -17617,18 +18042,23 @@ init Function 78:1-87:3 78:1-78:5
 385:30 d m@23220
 385:92 u m@23220
 388:6 u z@23220
+388:34 u .Q.dd
 388:40 u d@23220
 389:3 d metatable@23220
+389:19 u .Q.dd
 389:25 u d@23220
 389:38 u .lg.e
 389:56 d m@23647
 389:110 u m@23647
 390:6 u z@23220
+390:32 u .Q.dd
 390:38 u d@23220
 391:3 d names@23220
 391:36 u metatable@23220
+392:3 u .Q.dd
 392:9 u d@23220
 392:20 u z@23220
+392:22 u .Q.dd
 392:59 u names@23220
 396:1 d .replay.initandrun
 397:19 u .replay
@@ -17861,8 +18291,10 @@ initandrun Function 396:1-421:3 396:1-396:11
 42:15 u .u.d
 42:17 a .u.d
 42:22 a .u.icounts
+42:54 u .z.p
 42:59 d .eodtime.nextroll
 42:77 u .eodtime.getroll
+42:94 u .z.p
 42:141 d .eodtime.dailyadj
 42:159 u .eodtime.getdailyadjustment
 42:192 u .u.l
@@ -17885,12 +18317,16 @@ initandrun Function 396:1-421:3 396:1-396:11
 47:69 a .u.icounts
 47:78 u .u.jcounts
 47:86 u .u.ts
+47:89 u .z.p
 49:2 d .u.upd
 49:8 p t@2131
 49:10 p x@2131
 50:30 u x@2131
+51:9 u .z.p
 51:14 u .eodtime.nextroll
+51:32 u .z.ts
 54:6 d a@2131
+54:8 u .z.p
 54:13 u .eodtime.dailyadj
 55:6 d x@2131
 55:23 u x@2131
@@ -17911,11 +18347,14 @@ initandrun Function 396:1-421:3 396:1-396:11
 64:27 a .u.j
 69:2 u .dotz.set
 69:20 u .u.ts
+69:23 u .z.p
 70:2 d .u.upd
 70:8 p t@2518
 70:10 p x@2518
 70:12 u .u.ts
+70:15 u .z.p
 71:2 d a@2518
+71:4 u .z.p
 71:9 u .eodtime.dailyadj
 72:30 u x@2518
 74:6 d x@2518
@@ -18017,6 +18456,7 @@ src Variable 82:1-82:51 82:1-82:4
 79:47 p d@8758
 79:49 p p@8758
 84:1 u .dotz.set
+84:21 u .z.K
 86:20 u .servers.getservers
 86:50 u .wdb.sortworkertypes
 89:1 d .wdb.savedir
@@ -18064,6 +18504,7 @@ src Variable 82:1-82:51 82:1-82:4
 127:65 u val@10521
 130:1 d .wdb.mapfctoint
 130:14 p val@10845
+131:6 u .Q.an
 131:21 u val@10845
 131:50 u val@10845
 135:1 d .wdb.upserttopartition
@@ -18084,13 +18525,17 @@ src Variable 82:1-82:51 82:1-82:4
 138:58 u expt@10973
 142:5 d directory@10973
 142:17 u writedownmode@10973
+143:22 u .Q.par
 143:29 u dir@10973
 143:33 u pt@10973
 143:45 u i@10973
 143:48 u tablename@10973
+144:24 u .Q.par
 144:31 u dir@10973
 144:35 u pt@10973
 144:38 u tablename@10973
+144:56 u .Q.an
+144:62 u .Q.an
 144:99 u .wdb.ensuresymlist
 144:113 u expt@10973
 145:5 u .lg.o
@@ -18154,6 +18599,7 @@ src Variable 82:1-82:51 82:1-82:4
 171:114 u tablename@12331
 171:124 u extrapartitiontype@12331
 173:9 d enumdata@12331
+173:18 u .Q.en
 173:24 u .wdb.hdbsettings
 173:47 u .save.manipulate
 173:64 u tablename@12331
@@ -18280,10 +18726,13 @@ src Variable 82:1-82:51 82:1-82:4
 238:5 u .lg.o
 242:1 d .wdb.handler
 244:9 a .wdb.reloadsummary
+244:23 u .z.w
 244:29 u x@17431
 246:9 u .lg.o
 246:42 u .wdb.reloadsummary
+246:56 u .z.w
 246:91 u .wdb.reloadsummary
+246:105 u .z.w
 247:13 u .proc.cp
 247:24 u .wdb.timeouttime
 247:47 u .wdb.reloadsummary
@@ -18402,12 +18851,16 @@ src Variable 82:1-82:51 82:1-82:4
 315:3 u .lg.o
 317:3 d tempfix1@20871
 317:14 u .finspace.enabled
+317:41 u .z.pd
 318:5 u tempfix1@20871
 319:6 u .lg.o
+319:51 u .z.p
 320:12 u x@21340
 320:35 u y@21340
 320:43 u x@21340
+320:52 u .Q.dd
 320:58 u hdbsettings@20871
+320:90 u .z.pd
 321:8 p x@21438
 321:10 p compression@21438
 321:23 u .wdb.setcompression
@@ -18418,11 +18871,13 @@ src Variable 82:1-82:51 82:1-82:4
 321:72 u .gc.run
 321:85 u hdbsettings@20871
 321:116 u tablist@20871
+321:125 u .Q.par
 321:132 u dir@20871
 321:136 u pt@20871
 321:146 u tablist@20871
 322:6 u .lg.o
 323:6 u .wdb.reloadsymfile
+323:20 u .Q.dd
 323:26 u hdbsettings@20871
 324:7 p x@21688
 324:10 u .sort.sorttab
@@ -18430,6 +18885,7 @@ src Variable 82:1-82:51 82:1-82:4
 324:30 u .wdb.gc
 324:33 u .gc.run
 324:50 u tablist@20871
+324:59 u .Q.par
 324:66 u dir@20871
 324:70 u pt@20871
 324:80 u tablist@20871
@@ -18437,10 +18893,12 @@ src Variable 82:1-82:51 82:1-82:4
 328:3 u .lg.o
 328:57 d dw@20871
 328:60 u .os.pth
+328:80 u .Q.par
 328:87 u dir@20871
 328:91 u pt@20871
 328:133 d hw@20871
 328:136 u .os.pth
+328:156 u .Q.par
 328:163 u hdbsettings@20871
 328:184 u pt@20871
 329:3 u .lg.o
@@ -18477,11 +18935,13 @@ src Variable 82:1-82:51 82:1-82:4
 345:44 d p@22346
 345:62 u p@22346
 345:71 d p@22346
+345:73 u .Q.par
 345:85 u dir@22346
 345:89 u pt@22346
 345:99 u tabname@22346
 346:20 u tabledir@22346
 346:35 d tabledir@22346
+346:44 u .Q.par
 346:56 u dir@22346
 346:60 u pt@22346
 346:63 u tabname@22346
@@ -18489,6 +18949,7 @@ src Variable 82:1-82:51 82:1-82:4
 348:12 u partdirs@22346
 348:43 u .merge.partsizes
 350:3 d dest@22346
+350:8 u .Q.par
 350:15 u hdbsettings@22346
 350:36 u pt@22346
 350:39 u tabname@22346
@@ -18499,6 +18960,7 @@ src Variable 82:1-82:51 82:1-82:4
 354:6 u .lg.w
 354:51 u tabname@22346
 355:12 u dest@22346
+355:26 u .Q.en
 355:32 u hdbsettings@22346
 355:53 u tableinfo@22346
 355:67 u .merge.getextrapartitiontype
@@ -18565,18 +19027,22 @@ src Variable 82:1-82:51 82:1-82:4
 393:68 p writedownmode@25028
 396:3 d tempfix2@25028
 396:14 u .finspace.enabled
+396:46 u .z.pd
 397:5 u tempfix2@25028
 398:6 u .lg.o
 399:12 u x@25433
 399:35 u y@25433
 399:43 u x@25433
+399:52 u .Q.dd
 399:58 u hdbsettings@25028
+399:90 u .z.pd
 401:10 u .wdb.mergemode
 401:31 u .wdb.mergemode
 402:14 u x@25670
 402:42 u y@25670
 402:50 u x@25670
 402:59 u .merge.partsizes
+402:82 u .z.pd
 404:6 u .wdb.merge
 404:12 u dir@25028
 404:16 u pt@25028
@@ -18594,8 +19060,10 @@ src Variable 82:1-82:51 82:1-82:4
 411:19 u .wdb.gc
 411:22 u .gc.run
 411:42 u x@26056
+411:55 u .z.pd
 413:6 u .lg.o
 414:6 u .wdb.reloadsymfile
+414:20 u .Q.dd
 414:26 u hdbsettings@25028
 415:6 u .wdb.merge
 415:12 u dir@25028
@@ -18640,11 +19108,14 @@ src Variable 82:1-82:51 82:1-82:4
 438:4 u .lg.o
 440:4 d tempfix1@27156
 440:15 u .finspace.enabled
+440:42 u .z.pd
 441:4 d tnds@27156
 441:14 u y@27598
+441:18 u .Q.dd
 441:24 u x@27598
 441:36 u x@27598
 441:41 u y@27598
+441:44 u .Q.dd
 441:50 u dir@27156
 441:54 u pt@27156
 441:67 u tablist@27156
@@ -18654,10 +19125,13 @@ src Variable 82:1-82:51 82:1-82:4
 442:48 u .merge.partsizes
 443:6 u tempfix1@27156
 444:6 u .lg.o
+444:59 u .z.p
 445:12 u x@27818
 445:35 u y@27818
 445:43 u x@27818
+445:52 u .Q.dd
 445:58 u hdbsettings@27156
+445:90 u .z.pd
 446:8 p x@27916
 446:10 p compression@27916
 446:23 u .wdb.setcompression
@@ -18670,6 +19144,7 @@ src Variable 82:1-82:51 82:1-82:4
 446:116 u tnds@27156
 447:6 u .lg.o
 448:6 u .wdb.reloadsymfile
+448:20 u .Q.dd
 448:26 u hdbsettings@27156
 449:7 p x@28133
 449:10 u .sort.sorttab
@@ -18753,10 +19228,12 @@ src Variable 82:1-82:51 82:1-82:4
 479:58 u .lg.e
 479:139 u x@29950
 479:146 u x@29950
+480:22 u .z.w
 480:43 u ptype@29913
 480:55 u r@29913
 480:65 u r@29913
 480:128 u r@29913
+480:138 u .z.w
 482:9 d syncreloadfunc@29210
 482:26 p h@30352
 482:28 p d@30352
@@ -18818,6 +19295,7 @@ src Variable 82:1-82:51 82:1-82:4
 506:87 u message@31368
 506:114 u gateways@31368
 507:12 u .lg.o
+507:51 u .Q.s
 507:56 u message@31368
 509:8 u .lg.e
 513:1 d .wdb.informsortandreload
@@ -18900,10 +19378,12 @@ src Variable 82:1-82:51 82:1-82:4
 555:27 u tplogdate@34145
 557:9 d pth1@34145
 557:14 u .os.pth
+557:34 u .Q.par
 557:41 u .wdb.savedir
 557:49 u orig@34145
 558:9 d pth2@34145
 558:14 u .os.pth
+558:34 u .Q.par
 558:41 u .wdb.savedir
 558:49 u tplogdate@34145
 559:30 u .os.pthq
@@ -18934,6 +19414,8 @@ src Variable 82:1-82:51 82:1-82:4
 573:12 u pt@35364
 576:1 d .wdb.filldb
 576:10 p pt@35515
+578:5 u .Q.chk
+578:12 u .Q.par
 578:24 u .wdb.savedir
 578:33 u pt@35515
 582:1 d .wdb.inittable
@@ -18941,14 +19423,18 @@ src Variable 82:1-82:51 82:1-82:4
 582:15 p pt@35715
 583:5 d tabledir@35715
 583:21 u .wdb.writedownmode
+583:67 u .Q.par
+583:74 u .Q.dd
 583:85 u .wdb.savedir
 583:93 u pt@35715
 583:99 u t@35715
+583:103 u .Q.par
 583:115 u .wdb.savedir
 583:123 u pt@35715
 583:126 u t@35715
 584:17 u tabledir@35715
 584:26 u tabledir@35715
+584:39 u .Q.en
 584:50 u .wdb.hdbdir
 584:65 u t@35715
 588:1 d .wdb.replayupd
@@ -18980,6 +19466,7 @@ src Variable 82:1-82:51 82:1-82:4
 603:1 d .wdb.clearwdbdata
 604:7 u .wdb.saveenabled
 604:36 d wdbpart@36673
+604:44 u .Q.par
 604:51 u .wdb.savedir
 604:59 u .wdb.getpartition
 605:10 u .lg.o
@@ -19206,6 +19693,16 @@ endofday Variable 664:1-664:24 664:1-664:9
 .u.end Function 666:1-668:6 666:1-666:7
 upd Variable 672:1-672:19 672:1-672:4
 == profiler__top.q
+3:10 u .z.o
+4:6 u .z.K
+4:74 u .Q.f
+4:81 u .z.K
+5:12 u .z.x
+5:25 u .z.x
+5:32 u .z.i
+5:48 u .z.x
+6:13 u .z.x
+6:39 u .z.f
 7:1 d qcmd
 9:1 d i
 9:6 d T *
@@ -19229,21 +19726,27 @@ upd Variable 672:1-672:19 672:1-672:4
 11:122 u T
 13:1 u .dotz.set
 13:22 d t@695
+13:44 u .Q.prf0
 13:52 u p
 14:2 a T
 14:52 u t@695
 15:11 u T
 15:13 a T
 15:20 u t@695
+16:14 u .z.p
 16:19 u i
 16:21 a i
+16:24 u .z.p
 16:43 u top
 16:71 u x@924
 18:8 d p
+18:14 u .z.x
 18:35 u .dotz.set
 18:53 a p
 18:56 u x@996
 18:92 u qcmd
+18:111 u .z.f
+18:132 u .z.x
 --
 qcmd Variable 7:1-7:48 7:1-7:5
 i Variable 9:1-9:5 9:1-9:2
@@ -19279,6 +19782,7 @@ add Function 5:25-5:66 5:25-5:28
 2:33 u .lg.o
 2:124 u currp@64
 2:145 u nextp@64
+2:158 u .Q.s1
 2:164 u data@64
 --
 endofperiod Function 2:1-2:170 2:1-2:12
@@ -19320,6 +19824,7 @@ upd Variable 20:1-20:13 20:1-20:4
 15:14 p p@313
 15:16 p sz@313
 16:4 a trade
+16:18 u .z.T
 16:23 u s@313
 16:25 u p@313
 16:27 u sz@313
@@ -19359,6 +19864,7 @@ stats Function 43:1-50:4 43:1-43:6
 7:20 p x@192
 8:6 u .stplg.nextendUTC
 8:24 d now@192
+8:28 u .z.p
 8:33 u .stplg.checkends
 8:50 u now@192
 10:13 u t@192
@@ -19377,6 +19883,7 @@ stats Function 43:1-50:4 43:1-43:6
 15:22 p t@528
 15:24 p x@528
 16:3 d now@528
+16:7 u .z.p
 17:13 u t@528
 17:15 u .stplg.updmsg
 17:30 u t@528
@@ -19392,11 +19899,13 @@ stats Function 43:1-50:4 43:1-43:6
 22:1 d .stpps.zts.def
 23:3 u .stplg.ts
 23:13 d now@745
+23:17 u .z.p
 24:3 u .stplg.checkends
 24:20 u now@745
 28:1 d .stpps.zts.chained
 29:3 u .stplg.ts
 29:13 d now@876
+29:17 u .z.p
 --
 .stpps.upd.def Function 7:1-12:3 7:1-7:15
   now Variable 8:24-8:32 8:24-8:27
@@ -19724,6 +20233,7 @@ upd Function 52:1-55:3 52:1-52:4
 149:11 u .stplg.logname.error
 149:33 u dir@5493
 149:37 u .stplg.errorlogname
+149:57 u .z.p
 149:62 u .eodtime.dailyadj
 149:82 u .lg.e
 149:129 u x@5580
@@ -19804,6 +20314,7 @@ upd Function 52:1-55:3 52:1-52:4
 187:3 u .stpps.pubclear
 187:19 u .stplg.t
 188:3 u .lg.o
+188:53 u .Q.s1
 188:86 u currentpd@6982
 188:96 u nextpd@6982
 189:3 u .stpps.endp
@@ -19839,6 +20350,7 @@ upd Function 52:1-55:3 52:1-52:4
 205:15 u .stplg.periodrollover
 205:30 u data@7686
 206:3 u .lg.o
+206:92 u .Q.s1
 206:99 u currentpd@7686
 206:109 u nextpd@7686
 210:1 d .stplg.periodrollover
@@ -19856,6 +20368,7 @@ upd Function 52:1-55:3 52:1-52:4
 218:3 u .stpps.pubclear
 218:19 u .stplg.t
 219:3 u .lg.o
+219:47 u .Q.s1
 219:53 u .eodtime.d
 220:3 u .stpps.end
 220:14 u date@8745
@@ -19882,6 +20395,7 @@ upd Function 52:1-55:3 52:1-52:4
 233:3 u .stplg.init
 233:15 u .proc.procname
 234:3 u .lg.o
+234:68 u .Q.s1
 234:74 u .eodtime.d
 238:1 d .stplg.getnextendUTC
 238:16 a .stplg.nextendUTC
@@ -19930,6 +20444,7 @@ upd Function 52:1-55:3 52:1-52:4
 254:85 u .stplg.t
 255:3 a .stplg.currperiod
 255:15 u .stplg.multilogperiod
+255:35 u .z.p
 255:40 u .eodtime.dailyadj
 256:3 a .stplg.nextperiod
 256:15 u .stplg.multilogperiod
@@ -19945,6 +20460,7 @@ upd Function 52:1-55:3 52:1-52:4
 263:5 u .stplg.openlog
 263:13 u .stplg.multilog
 263:22 u .stplg.dldir
+263:29 u .z.p
 263:34 u .eodtime.dailyadj
 263:57 u .stplg.logtabs
 265:8 u .stplg.errmode
@@ -19958,6 +20474,7 @@ upd Function 52:1-55:3 52:1-52:4
 271:5 u .stpm.updmeta
 271:19 u .stplg.multilog
 271:35 u .stplg.logtabs
+271:43 u .z.p
 271:48 u .eodtime.dailyadj
 275:6 u .sctp.chainedtp
 275:30 u .sctp.loggingmode
@@ -19978,6 +20495,7 @@ upd Function 52:1-55:3 52:1-52:4
 297:3 u .stpm.updmeta
 297:17 u .stplg.multilog
 297:41 u .stpps.t
+297:50 u .z.p
 298:3 u .stplg.closelog
 298:24 u .stpps.t
 --
@@ -20155,6 +20673,7 @@ setmeta Function 45:1-48:3 45:1-45:8
 15:51 u proc@648
 18:1 d gethandle
 18:13 p name@827
+19:2 u .z.pc
 19:26 u .servers.SERVERS
 20:20 u .servers.getservers
 20:50 u name@827
@@ -20170,6 +20689,8 @@ gethandle Function 18:1-21:3 18:1-18:10
 == tests__k4unit.q
 7:1 d .KU.VERBOSE
 8:1 d .KU.DEBUG
+8:22 u .Q.opt
+8:29 u .z.x
 9:1 d .KU.DELIM
 10:1 d .KU.SAVEFILE
 14:1 d KUT
@@ -20409,6 +20930,7 @@ gethandle Function 18:1-21:3 18:1-18:10
 137:67 u okms@6498
 137:72 u okbytes@6498
 137:80 u valid@6498
+137:86 u .z.Z
 137:91 u line@6498
 140:1 d KUrtf
 141:9 u x@7226
@@ -20529,9 +21051,11 @@ KUinvalidf Variable 159:1-159:46 159:1-159:11
 4:3 d rundirs@38
 4:11 u dirs@38
 4:43 d dirs@38
+4:48 u .Q.dd
 4:54 u run@38
 4:69 u run@38
 5:3 d runtime@38
+5:18 u .z.p
 6:3 d command@38
 6:21 u x@215
 6:38 u y@215
@@ -20541,21 +21065,27 @@ KUinvalidf Variable 159:1-159:46 159:1-159:11
 7:31 u x@275
 7:39 u command@38
 10:3 d files@38
+10:9 u .Q.dd
 10:15 u resdir@38
 10:29 u f@38
 10:38 d f@38
 10:44 d resdir@38
+10:51 u .Q.dd
 10:57 u res@38
+10:70 u .z.d
 11:3 d errors@38
 11:49 u files@38
 12:3 d results@38
 12:50 u files@38
 15:3 d reclogs@38
+15:11 u .Q.dd
 15:17 u logdir@38
 15:31 u l@38
 15:44 d l@38
 15:50 d logdir@38
+15:57 u .Q.dd
 15:63 u resdir@38
+15:98 u .z.d
 16:3 d logerr@38
 16:10 u err@38
 16:25 d err@38
@@ -20565,6 +21095,8 @@ KUinvalidf Variable 159:1-159:46 159:1-159:11
 17:39 u errors@38
 17:46 u logerr@38
 21:30 d args
+21:35 u .Q.opt
+21:42 u .z.x
 22:3 u .k4.runall
 22:39 u args
 23:30 u results
@@ -20595,6 +21127,7 @@ args Variable 21:30-21:46 21:30-21:34
 3:16 u respath@52
 3:24 d rp@52
 3:27 u respath@52
+3:42 u .z.d
 4:30 d logpath@52
 4:43 u rp@52
 4:55 u .os.md
@@ -20602,6 +21135,7 @@ args Variable 21:30-21:46 21:30-21:34
 5:3 u .proc.createlog
 5:19 u logpath@52
 5:27 u testname@52
+5:49 u .z.p
 9:1 d .k4.handlesandfiles
 9:23 p dir@339
 9:27 p filename@339
@@ -20624,9 +21158,11 @@ args Variable 21:30-21:46 21:30-21:34
 18:16 u respath@515
 18:24 d rp@515
 18:27 u respath@515
+18:42 u .z.d
 19:3 d hf@515
 19:6 u .k4.handlesandfiles
 19:26 u rp@515
+19:85 u .z.d
 20:3 d res@515
 20:76 u res@515
 21:3 d err@515
@@ -20646,6 +21182,10 @@ args Variable 21:30-21:46 21:30-21:34
 32:10 u x@1330
 32:18 u x@1334
 32:36 u x@1342
+32:55 u .Q.opt
+32:62 u .z.x
+35:34 u .Q.opt
+35:41 u .z.x
 35:48 u .k4.setup
 35:58 u clargs
 35:70 u .lg.e
@@ -20655,12 +21195,16 @@ args Variable 21:30-21:46 21:30-21:34
 39:1 u KUrt
 40:34 u KUTR
 40:60 u KUerr
+43:34 u .Q.opt
+43:41 u .z.x
 43:48 u .k4.writeres
 43:62 u KUTR
 43:67 u KUerr
 43:74 u clargs
 43:82 u .lg.e
 43:104 u x@1874
+44:22 u .Q.opt
+44:29 u .z.x
 44:45 u KUerr
 --
 .k4.setup Function 2:1-6:4 2:1-2:10
@@ -20692,7 +21236,11 @@ quote Variable 2:1-2:72 2:1-2:6
 2:1 d .servers.CONNECTIONS
 3:1 d .servers.USERPASS
 6:1 d testtrade
+6:53 u .Q.A
+6:61 u .Q.A
 7:1 d testquote
+7:65 u .Q.A
+7:73 u .Q.A
 10:1 d processcsv
 11:1 d tptestlogs
 14:1 d startproc
@@ -20740,9 +21288,11 @@ stopproc Variable 15:1-15:45 15:1-15:9
 25:38 u n@578
 26:1 d .getrange.month
 26:19 p n@620
+26:24 u .Q.addmonths
 26:52 u n@620
 27:1 d .getrange.year
 27:18 p n@675
+27:23 u .Q.addmonths
 27:54 u n@675
 29:1 d generatedata
 29:16 p x@732
@@ -21099,6 +21649,7 @@ sortcsv Variable 7:1-7:62 7:1-7:8
 1:13 p numrows@10
 2:3 d time@10
 2:8 u numrows@10
+2:16 u .z.p
 3:3 d sym@10
 3:7 u numrows@10
 4:3 d price@10
@@ -21126,6 +21677,7 @@ sortcsv Variable 7:1-7:62 7:1-7:8
 13:13 p numrows@291
 14:3 d time@291
 14:8 u numrows@291
+14:16 u .z.p
 15:3 d sym@291
 15:7 u numrows@291
 16:3 d bid@291
@@ -21213,6 +21765,7 @@ xdailyt Variable 2:1-2:143 2:1-2:8
 4:7 p t@63
 4:9 p x@63
 5:3 d now@63
+5:7 u .z.p
 6:3 d res@63
 6:16 u .consumer.getfirstrows
 6:45 u x@63
@@ -21235,6 +21788,8 @@ xdailyt Variable 2:1-2:143 2:1-2:8
 24:18 p mode@822
 24:23 p batch@822
 25:3 u .proc.loadf
+25:22 u .Q.opt
+25:29 u .z.x
 26:3 u .servers.startup
 27:3 d tptype@822
 27:12 u batch@822
@@ -21258,15 +21813,19 @@ upd Function 4:1-10:3 4:1-4:4
 4:1 d .feed.pub.single
 5:3 u .feed.asyncpubhandle
 5:41 u .feed.singleupd
+5:66 u .z.p
 6:3 u .feed.asyncpubhandle
 10:1 d .feed.pub.bulk
 11:3 u .feed.asyncpubhandle
 11:41 u .feed.bulkupd
 11:62 u .feed.bulkrows
+11:77 u .z.p
 12:3 u .feed.asyncpubhandle
 16:1 d .feed.run
 17:3 u .lg.o
 18:3 d start@422
+18:9 u .z.p
+19:9 u .z.p
 19:14 u start@422
 19:22 u .feed.looptime
 19:37 u .feed.publish
@@ -21277,6 +21836,8 @@ upd Function 4:1-10:3 4:1-4:4
 25:14 p mode@763
 25:19 p batch@763
 26:3 u .proc.loadf
+26:22 u .Q.opt
+26:29 u .z.x
 27:3 u .servers.startup
 28:3 d tptype@763
 28:12 u batch@763
@@ -21376,8 +21937,10 @@ upd Function 4:1-10:3 4:1-4:4
 54:33 u .observer.perfdir
 54:67 u .observer.perfdir
 55:11 u .observer.perfdir
+55:60 u .z.p
 55:96 u stats1@1839
 56:11 u .observer.perfdir
+56:56 u .z.p
 56:92 u stats2@1839
 57:3 u .lg.o
 61:1 d .observer.postprocessinner
@@ -21456,6 +22019,8 @@ upd Function 4:1-10:3 4:1-4:4
   .observer.kxhandle Variable 89:3-89:58 89:3-89:21
 == tests_performance_code__tick.q
 3:14 d src
+3:25 u .Q.opt
+3:32 u .z.x
 9:1 d .u.ld
 9:21 a .u.L
 9:38 u .u.L
@@ -21473,6 +22038,7 @@ upd Function 4:1-10:3 4:1-4:4
 10:58 u .u.t
 10:88 u .u.t
 10:90 a .u.d
+10:93 u .z.D
 10:101 a .u.l
 10:110 u y@420
 10:112 a .u.L
@@ -21503,12 +22069,15 @@ upd Function 4:1-10:3 4:1-4:4
 16:64 a .u.i
 16:67 u .u.j
 16:69 u .u.ts
+16:72 u .z.D
 17:2 d .u.upd
 17:8 p t@783
 17:10 p x@783
 18:30 u x@783
 18:35 u .u.d
 18:41 d a@783
+18:43 u .z.P
+18:48 u .z.ts
 18:57 d a@783
 18:63 u a@783
 18:65 d x@783
@@ -21527,11 +22096,13 @@ upd Function 4:1-10:3 4:1-4:4
 19:38 a .u.j
 22:2 u .dotz.set
 22:20 u .u.ts
+22:23 u .z.D
 23:2 d .u.upd
 23:8 p t@1024
 23:10 p x@1024
 23:12 u .u.ts
 23:18 d a@1024
+23:20 u .z.P
 24:30 u x@1024
 24:32 d a@1024
 24:38 u a@1024
@@ -21713,12 +22284,14 @@ updates Variable 2:1-2:118 2:1-2:8
 13:20 d i@249
 13:22 u .u.w
 13:24 u x@249
+13:30 u .z.w
 13:38 a .u.w
 13:44 u x@249
 13:46 u i@249
 13:57 u y@249
 13:60 a .u.w
 13:62 u x@249
+13:73 u .z.w
 13:78 u y@249
 13:83 u x@249
 13:95 d v@249
@@ -21737,6 +22310,7 @@ updates Variable 2:1-2:118 2:1-2:8
 15:44 u x@381
 15:47 u .u.del
 15:51 u x@381
+15:53 u .z.w
 15:58 u .u.add
 15:62 u x@381
 15:64 u y@381
@@ -21761,7 +22335,11 @@ end Function 17:1-17:41 17:1-17:4
 2:1 d wdbHandle
 2:11 u gethandle
 3:1 d testtrade
+3:53 u .Q.A
+3:61 u .Q.A
 4:1 d testquote
+4:65 u .Q.A
+4:73 u .Q.A
 5:1 u stpHandle
 5:36 u testtrade
 5:55 u testquote
@@ -21782,7 +22360,11 @@ hdbdir Variable 4:1-4:39 4:1-4:7
 2:1 d .servers.CONNECTIONS
 3:1 d .servers.USERPASS
 6:1 d batch1
+6:41 u .Q.A
+6:49 u .Q.A
 7:1 d batch2
+7:36 u .Q.A
+7:43 u .Q.A
 10:1 d trade
 13:1 d upd
 13:7 p t@376
@@ -21829,7 +22411,11 @@ stopproc Variable 17:1-17:45 17:1-17:9
 6:1 d processcsv
 7:1 d tplogdir
 10:1 d testtrade
+10:53 u .Q.A
+10:61 u .Q.A
 11:1 d testquote
+11:65 u .Q.A
+11:73 u .Q.A
 15:1 d counttplogs
 15:15 p procname@544
 15:24 p tplogdir@544
@@ -21858,7 +22444,11 @@ stopproc Variable 21:1-21:45 21:1-21:9
 2:1 d .servers.CONNECTIONS
 3:1 d .servers.USERPASS
 6:1 d testtrade
+6:53 u .Q.A
+6:61 u .Q.A
 7:1 d testquote
+7:65 u .Q.A
+7:73 u .Q.A
 10:1 d processcsv
 11:1 d testlogdb
 14:1 d startproc
@@ -21892,7 +22482,11 @@ endp Function 18:1-18:53 18:1-18:5
 6:1 d processcsv
 7:1 d testlogdb
 10:1 d testtrade
+10:53 u .Q.A
+10:61 u .Q.A
 11:1 d testquote
+11:65 u .Q.A
+11:73 u .Q.A
 14:1 d endp
 14:8 p x@498
 14:10 p y@498
@@ -21919,7 +22513,11 @@ endp Function 14:1-14:53 14:1-14:5
 9:1 d teststpdb
 10:1 d testsctpdb
 13:1 d testtrade
+13:53 u .Q.A
+13:61 u .Q.A
 14:1 d testquote
+14:65 u .Q.A
+14:73 u .Q.A
 17:1 d startproc
 17:11 u startorstopproc
 17:36 u processcsv
@@ -21942,7 +22540,11 @@ stopproc Variable 18:1-18:45 18:1-18:9
 2:1 d .servers.CONNECTIONS
 3:1 d .servers.USERPASS
 6:1 d testtrade
+6:53 u .Q.A
+6:61 u .Q.A
 7:1 d testquote
+7:65 u .Q.A
+7:73 u .Q.A
 10:1 d processcsv
 11:1 d stptestlogs
 12:1 d stporiglogs
@@ -22003,6 +22605,7 @@ stopproc Variable 26:1-26:45 26:1-26:9
 15:15 d .tst.err
 15:24 u x@503
 18:1 d db
+18:19 u .z.d
 19:1 d proc
 20:1 d liketabs
 21:1 d liketabs
@@ -22011,7 +22614,11 @@ stopproc Variable 26:1-26:45 26:1-26:9
 21:32 u x@705
 21:36 u proc
 24:1 d testtrade
+24:44 u .Q.A
+24:52 u .Q.A
 25:1 d testquote
+25:55 u .Q.A
+25:63 u .Q.A
 --
 .servers.CONNECTIONS Variable 2:1-2:47 2:1-2:21
 .servers.USERPASS Variable 3:1-3:31 3:1-3:18
@@ -22051,6 +22658,7 @@ stopproc Variable 10:1-10:45 10:1-10:9
 7:1 d tstlogs
 8:1 d tstlogsdir
 8:41 u tstlogs
+8:60 u .z.d
 11:1 d startproc
 11:11 u startorstopproc
 11:36 u processcsv
@@ -22090,7 +22698,11 @@ tarstr Variable 11:1-11:77 11:1-11:7
 8:1 d hdbdir
 9:1 d testlogdb
 12:1 d testtrade
+12:53 u .Q.A
+12:61 u .Q.A
 13:1 d testquote
+13:65 u .Q.A
+13:73 u .Q.A
 16:1 d startproc
 16:11 u startorstopproc
 16:36 u processcsv
@@ -22116,7 +22728,11 @@ stopproc Variable 17:1-17:45 17:1-17:9
 8:1 d hdbdir
 9:1 d testlogdb
 12:1 d testtrade
+12:53 u .Q.A
+12:61 u .Q.A
 13:1 d testquote
+13:65 u .Q.A
+13:73 u .Q.A
 16:1 d startproc
 16:11 u startorstopproc
 16:36 u processcsv
@@ -22139,7 +22755,11 @@ stopproc Variable 17:1-17:45 17:1-17:9
 3:1 d .servers.USERPASS
 6:1 d processcsv
 9:1 d testtrade
+9:53 u .Q.A
+9:61 u .Q.A
 10:1 d testquote
+10:65 u .Q.A
+10:73 u .Q.A
 13:1 d endp
 13:8 p x@442
 13:10 p y@442
@@ -22179,6 +22799,7 @@ endp Function 13:1-13:53 13:1-13:5
 14:12 d .tst.upd
 14:32 u x@466
 17:1 d testtrade
+17:12 u .z.p
 --
 .servers.CONNECTIONS Variable 2:1-2:29 2:1-2:21
 .servers.USERPASS Variable 3:1-3:31 3:1-3:18
@@ -22199,7 +22820,11 @@ testtrade Variable 17:1-17:45 17:1-17:10
 8:1 d stporiglogs
 9:1 d testlogdb
 12:1 d testtrade
+12:53 u .Q.A
+12:61 u .Q.A
 13:1 d testquote
+13:65 u .Q.A
+13:73 u .Q.A
 16:1 d startproc
 16:11 u startorstopproc
 16:36 u processcsv
@@ -22223,6 +22848,10 @@ stopproc Variable 17:1-17:45 17:1-17:9
 6:1 d syms
 6:9 u x@139
 6:16 u x@139
+6:23 u .Q.A
+6:42 u .Q.A
+6:53 u .Q.A
+6:64 u .Q.A
 7:1 d ls
 7:9 d ls2
 8:1 d src
@@ -22359,6 +22988,7 @@ starttests Function 19:1-28:4 19:1-19:11
 3:16 u respath@52
 3:24 d rp@52
 3:27 u respath@52
+3:42 u .z.d
 4:30 d logpath@52
 4:43 u rp@52
 4:55 u .os.md
@@ -22366,6 +22996,7 @@ starttests Function 19:1-28:4 19:1-19:11
 5:3 u .proc.createlog
 5:19 u logpath@52
 5:27 u testname@52
+5:49 u .z.p
 9:1 d .k4.handlesandfiles
 9:23 p dir@339
 9:27 p filename@339
@@ -22388,9 +23019,11 @@ starttests Function 19:1-28:4 19:1-19:11
 18:16 u respath@515
 18:24 d rp@515
 18:27 u respath@515
+18:42 u .z.d
 19:3 d hf@515
 19:6 u .k4.handlesandfiles
 19:26 u rp@515
+19:85 u .z.d
 20:3 d res@515
 20:76 u res@515
 21:3 d err@515
@@ -22421,6 +23054,8 @@ starttests Function 19:1-28:4 19:1-19:11
 42:29 u clargs
 42:37 u .lg.e
 42:59 u x@1732
+43:22 u .Q.opt
+43:29 u .z.x
 43:45 u KUerr
 --
 .k4.setup Function 2:1-6:4 2:1-2:10
@@ -22442,6 +23077,7 @@ clargs Variable 31:1-31:96 31:1-31:7
 7:1 d tstlogs
 8:1 d tstlogsdir
 8:41 u tstlogs
+8:60 u .z.d
 11:1 d startproc
 11:11 u startorstopproc
 11:36 u processcsv
@@ -22476,7 +23112,11 @@ startproc Variable 7:1-7:47 7:1-7:10
 2:1 d .servers.CONNECTIONS
 3:1 d .servers.USERPASS
 6:1 d testtrade
+6:53 u .Q.A
+6:61 u .Q.A
 7:1 d testquote
+7:65 u .Q.A
+7:73 u .Q.A
 10:1 d trade
 11:1 d quote
 14:1 d upd
@@ -22565,8 +23205,10 @@ testlogdb Variable 18:1-18:20 18:1-18:10
 71:12 p logpath@2126
 72:3 d metatable@2126
 72:17 d tabpath@2126
+72:25 u .Q.dd
 72:31 u logpath@2126
 73:3 d logpaths@2126
+73:12 u .Q.dd
 73:18 u logpath@2126
 73:78 u metatable@2126
 74:3 u tabpath@2126
@@ -22622,7 +23264,11 @@ localise Function 71:1-75:3 71:1-71:9
 7:1 d temphdbdir
 8:1 d testlogdb
 11:1 d testtrade
+11:53 u .Q.A
+11:61 u .Q.A
 12:1 d testquote
+12:65 u .Q.A
+12:73 u .Q.A
 15:1 d startproc
 15:11 u startorstopproc
 15:36 u processcsv
@@ -22648,12 +23294,16 @@ qincrease Variable 20:1-20:23 20:1-20:10
 3:1 d .servers.USERPASS
 6:1 d testlogdb
 9:1 d testtrade
+9:53 u .Q.A
+9:61 u .Q.A
 12:1 d eodinit
 14:3 d off@298
 17:6 u x@298
 18:5 d dt@298
 18:14 d doff@298
 19:5 d adj@298
+19:16 u .z.d
+19:24 u .z.p
 19:42 d off@298
 19:109 u x@298
 20:6 a .tz.t
@@ -22674,18 +23324,24 @@ qincrease Variable 20:1-20:23 20:1-20:10
 28:21 u .eodtime.getdailyadjustment
 29:3 d .eodtime.d
 29:14 u .eodtime.getday
+29:30 u .z.p
 30:3 d .eodtime.nextroll
 30:21 u .eodtime.getroll
+30:38 u .z.p
 33:1 d eodchange
 35:3 d .eodtime.datatimezone
 36:3 d .eodtime.rolltimezone
 38:3 d .eodtime.rolltimeoffset
+38:27 u .z.p
+38:45 u .z.d
 39:3 d .eodtime.dailyadj
 39:21 u .eodtime.getdailyadjustment
 40:3 d .eodtime.d
 40:14 u .eodtime.getday
+40:30 u .z.p
 41:3 d .eodtime.nextroll
 41:21 u .eodtime.getroll
+41:38 u .z.p
 45:1 d trade
 46:1 d upd
 46:7 p t@1389
@@ -22727,7 +23383,11 @@ upd Function 46:1-46:23 46:1-46:4
 8:1 d stporiglogs
 9:1 d testlogdb
 12:1 d testtrade
+12:53 u .Q.A
+12:61 u .Q.A
 13:1 d testquote
+13:65 u .Q.A
+13:73 u .Q.A
 16:1 d startproc
 16:11 u startorstopproc
 16:36 u processcsv
@@ -22767,7 +23427,11 @@ packets Variable 5:1-5:263 5:1-5:8
 8:1 d temphdbdir
 9:1 d testlogdb
 12:1 d testtrade
+12:53 u .Q.A
+12:61 u .Q.A
 13:1 d testquote
+13:65 u .Q.A
+13:73 u .Q.A
 16:1 d folder_patterns
 16:22 u x@588
 16:96 u testtrade
@@ -22841,7 +23505,11 @@ trade Variable 2:1-2:141 2:1-2:6
 8:1 d temphdbpartbyenumdir
 9:1 d testlogdb
 12:1 d testtrade
+12:56 u .Q.A
+12:64 u .Q.A
 13:1 d testquote
+13:69 u .Q.A
+13:77 u .Q.A
 16:1 d folder_patterns
 16:22 u x@677
 16:96 u testtrade
@@ -22899,6 +23567,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 104:8 d q@6451
 104:29 u q@6451
 104:35 d q@6451
+104:39 u .z.o
 104:85 u q@6451
 105:1 d .proc.settorqenv
 105:14 p envvar@6543
@@ -22911,6 +23580,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 107:82 u default@6543
 108:10 u envvar@6543
 108:18 u val@6543
+111:4 u .z.o
 111:32 d v@6803
 111:41 u x@6803
 111:52 u x@6803
@@ -22985,6 +23655,8 @@ stopproc Variable 21:1-21:45 21:1-21:9
 139:54 u path@7950
 141:24 u .proc.a
 141:32 a .proc.a
+141:51 u .z.K
+141:68 u .z.k
 143:9 d dict@7950
 143:39 u .proc.a
 145:9 d t@7950
@@ -23044,6 +23716,8 @@ stopproc Variable 21:1-21:45 21:1-21:9
 179:109 u a@9709
 182:2 d .finspace.enabled
 185:1 d .proc.params
+185:8 u .Q.opt
+185:15 u .z.x
 188:4 u .finspace.enabled
 189:2 a .proc.params
 190:2 a .proc.params
@@ -23057,7 +23731,9 @@ stopproc Variable 21:1-21:45 21:1-21:9
 205:23 p proc@10774
 205:28 p id@10774
 205:31 p message@10774
+205:40 u .j.j
 205:93 u .proc.cp
+205:104 u .z.h
 205:109 u proctype@10774
 205:118 u proc@10774
 205:123 u loglevel@10774
@@ -23069,6 +23745,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 206:28 p id@10922
 206:31 p message@10922
 206:54 u .proc.cp
+206:65 u .z.h
 206:70 u proctype@10922
 206:79 u proc@10922
 206:84 u loglevel@10922
@@ -23086,6 +23763,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 213:75 u .proc.cp
 213:86 u proc@11058
 213:91 u proctype@11058
+213:100 u .z.h
 213:105 u loglevel@11058
 213:114 u id@11058
 213:117 u message@11058
@@ -23142,10 +23820,16 @@ stopproc Variable 21:1-21:45 21:1-21:9
 236:16 u .proc.trap
 241:1 d .lg.o
 241:3 u .lg.l
+241:33 u .z.f
+241:38 u .z.i
 242:1 d .lg.e
 242:3 u .lg.err
+242:35 u .z.f
+242:40 u .z.i
 243:1 d .lg.w
 243:3 u .lg.l
+243:34 u .z.f
+243:39 u .z.i
 247:1 d .lg.ext
 247:7 p loglevel@12574
 247:16 p proctype@12574
@@ -23178,6 +23862,8 @@ stopproc Variable 21:1-21:45 21:1-21:9
 263:5 u format@12625
 264:5 u blank@12625
 265:5 u format@12625
+265:41 u .z.K
+265:58 u .z.k
 266:11 d customtext@12625
 266:22 u .proc.getapplication
 266:48 u format@12625
@@ -23249,11 +23935,17 @@ stopproc Variable 21:1-21:45 21:1-21:9
 325:29 u .proc.getusage
 327:21 u .proc.params
 328:3 d .proc.cp
+328:7 u .z.P
 328:13 d .proc.cd
+328:17 u .z.D
 328:23 d .proc.ct
+328:27 u .z.T
 329:3 d .proc.cp
+329:7 u .z.p
 329:13 d .proc.cd
+329:17 u .z.d
 329:23 d .proc.ct
+329:27 u .z.t
 331:1 d .proc.localtime
 331:29 u .proc.params
 334:1 d .proc.trap
@@ -23339,6 +24031,8 @@ stopproc Variable 21:1-21:45 21:1-21:9
 414:1 d .proc.readprocfile
 414:16 p file@18726
 416:2 d prefs@18726
+416:9 u .z.h
+416:41 u .z.a
 417:2 d res@18726
 417:9 d t@18836
 417:23 u .proc.readprocs
@@ -23355,6 +24049,8 @@ stopproc Variable 21:1-21:45 21:1-21:9
 423:14 u res@18726
 424:3 u .lg.o
 424:63 u file@18726
+424:116 u .z.h
+424:156 u .z.a
 425:38 u .proc.proctype
 425:47 u .proc.procname
 427:2 d output@18726
@@ -23445,6 +24141,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 468:15 p logdir@22012
 468:22 p filename@22012
 468:31 p alias@22012
+469:4 u .z.o
 470:23 d a@22012
 470:29 u logdir@22012
 470:40 u alias@22012
@@ -23510,6 +24207,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 490:2 u .lg.banner
 493:1 d .proc.logtimestamp
 493:38 p x@23396
+493:65 u .z.z
 495:1 d .proc.rolllogauto
 496:2 u .lg.o
 497:2 u .proc.createlog
@@ -23596,9 +24294,11 @@ stopproc Variable 21:1-21:45 21:1-21:9
 553:66 u ov@25430
 554:16 d t@25744
 554:29 u y@25744
+554:51 u .Q.t
 555:4 u .lg.e
 555:43 u y@25744
 558:4 d vals@25744
+558:16 u .Q.t
 558:25 u t@25744
 558:29 u x@25744
 558:31 u y@25744
@@ -23744,6 +24444,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 666:26 u .proc.params
 667:2 u .lg.o
 668:2 u .dotz.set
+668:20 u .Q.s
 668:31 u x@31036
 671:29 u .ps.initialise
 673:35 u .servers.startup
@@ -23752,6 +24453,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 676:16 p a@31264
 677:3 u .lg.o
 677:9 u id@31264
+677:34 u .Q.s1
 677:40 u a@31264
 678:3 d success@31264
 678:27 u .proc.params
@@ -23765,6 +24467,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 678:80 u .lg.e
 678:86 u id@31385
 678:89 u x@31385
+678:118 u .Q.s1
 678:124 u a@31385
 678:131 u id@31264
 678:134 u a@31264
@@ -23773,6 +24476,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 680:23 u a@31264
 681:3 u .lg.o
 681:9 u id@31264
+681:31 u .Q.s1
 681:37 u a@31264
 684:1 d .proc.initcmd
 686:26 u .proc.params
@@ -23792,6 +24496,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 699:1 u .lg.banner
 702:1 d .proc.initialised
 705:1 d .proc.starttimeUTC
+705:20 u .z.p
 708:18 u .proc.params
 711:3 u .lg.e
 --
@@ -24050,9 +24755,11 @@ startup Function 2:1-26:3 2:1-2:8
 33:9 u .lg.o
 33:39 u tabname@1446
 33:78 u pt@1446
+36:23 u .Q.par
 36:30 u dir@1446
 36:34 u pt@1446
 36:37 u tabname@1446
+36:48 u .Q.en
 36:54 u .wdb.hdbsettings
 36:75 d r@1446
 36:79 u .save.manipulate
@@ -24079,6 +24786,7 @@ startup Function 2:1-26:3 2:1-2:8
 52:33 u .lg.o
 52:124 u currp@2582
 52:145 u nextp@2582
+52:158 u .Q.s1
 52:164 u data@2582
 --
 compression Variable 4:1-4:37 4:1-4:12

@@ -1,4 +1,5 @@
 use crate::binder::Symbol;
+use crate::builtins::in_builtin_namespace;
 use crate::config::Config;
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
@@ -51,7 +52,8 @@ fn diagnostic(
 /// Warn on uses of a global whose target ([`Name::target`](crate::binder::Name::target): `t` of `t.c`)
 /// is defined neither in this file nor in the workspace nor by the config's
 /// `suppress_unresolved`, which names globals defined at run time (`.ns.a`
-/// for a bare `a` under `\d .ns`). A name is also defined when
+/// for a bare `a` under `\d .ns`). A name spelled in a built-in
+/// namespace (`.z.s`) is q's. A name is also defined when
 /// it is a prefix of one at a dot (`.u` and `ab` are namespaces once `.u.x`
 /// or `ab.b` exist).
 fn unresolved_reference_warnings<'a>(
@@ -68,6 +70,7 @@ fn unresolved_reference_warnings<'a>(
         let defined =
             |q: &str| workspace.is_defined(doc, q) || config.suppress_unresolved.contains(q);
         let resolved = name.is_def()
+            || in_builtin_namespace(text)
             || matches!(name.target(defined).0, Symbol::Global(t) if defined(&t))
             || {
                 let member = format!("{qualified}.");
@@ -216,6 +219,7 @@ mod tests {
         ("t:([]sym:`a;px:1); select sym, px from t", &[]),
         ("evict:{[r] select lastaccess,id,size from cache}", &["cache"]),
         (".q.id .Q.dd .z.s .q .z", &[]),                    // builtin namespaces
+        ("\\d .z\nfoo", &["foo"]),                            // ...only spelled out
         (".u.x:1; show .u", &[]),                           // a namespace with members
         ("ab.b:1; show ab", &[]),
         (".qux", &[".qux"]),                                // not the builtin `.q`
