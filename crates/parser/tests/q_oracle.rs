@@ -185,7 +185,16 @@ enum Check {
 /// Statements to check: top-level ones and every lambda-body statement.
 fn statements(src: &str, out: &mut Vec<(String, Check)>) {
     let parse = q_parser::parse(src);
-    for stmt in parse.syntax().descendants() {
+    // q's `parse` reads no k line, so its statements (lambdas' too) stay out.
+    let mut walk = parse.syntax().preorder();
+    while let Some(event) = walk.next() {
+        let rowan::WalkEvent::Enter(stmt) = event else {
+            continue;
+        };
+        if stmt.kind() == K::KLine {
+            walk.skip_subtree();
+            continue;
+        }
         let parent = stmt.parent().map(|p| p.kind());
         if stmt.kind() != K::ExprStmt || !matches!(parent, Some(K::Root | K::Lambda)) {
             continue;

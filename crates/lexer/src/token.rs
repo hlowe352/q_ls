@@ -162,6 +162,10 @@ pub enum Token {
     /// the parser, which knows the line context).
     DslLine,
 
+    /// `k)` opening a column-0 line, the k code after it lexed as q's
+    /// (recognised by the parser).
+    KPrefix,
+
     /// Identifier starting with a dot: `.q.func`, `.Q.en`, `.z.ts`, `.d`
     #[regex(r"\.[a-zA-Z][a-zA-Z0-9_.]*")]
     DottedIdent,

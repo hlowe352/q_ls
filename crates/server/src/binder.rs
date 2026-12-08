@@ -333,7 +333,7 @@ impl Builder {
             if let Some(new_ns) = namespace_change(&node) {
                 ns = new_ns;
             }
-            if node.parent().is_some_and(|p| p.kind() == SyntaxKind::Root) {
+            if ast::is_line_statement(&node) {
                 view = ast::in_view_line(&node);
             }
             // A view's line binds in the root whatever `\d` says: its name,

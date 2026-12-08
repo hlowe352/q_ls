@@ -30,8 +30,17 @@ pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>, warnings: &mut 
             }
         }
     }
-    for node in root.descendants().filter(|n| !broken.contains(n)) {
+    let mut walk = root.preorder();
+    while let Some(event) = walk.next() {
+        let rowan::WalkEvent::Enter(node) = event else {
+            continue;
+        };
+        if broken.contains(&node) {
+            continue;
+        }
         match node.kind() {
+            // q-ls checks no k code.
+            K::KLine => walk.skip_subtree(),
             // q rejects a bad column name before it compares names.
             K::SelectExpr => {
                 if column_targets(&node, errors) {
@@ -78,6 +87,7 @@ fn unclosed_by_column0(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
                     .split('\n')
                     .skip(1)
                     .any(|l| !l.is_empty() && !l.starts_with([' ', '\t', '\r']))
+                && !t.parent_ancestors().any(|n| n.kind() == K::KLine)
         });
     for t in strings {
         match innermost_bracket(&t) {

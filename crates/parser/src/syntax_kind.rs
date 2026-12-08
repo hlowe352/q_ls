@@ -38,6 +38,7 @@ syntax_kinds! {
         FileOp0, FileOp1, FileOp2, ColonColon, Colon, EachPrior, EachRight, EachLeft,
         Each, LParen, RParen, LBracket, RBracket, LBrace, RBrace, Semi, Newline,
         LineComment, Shebang, Exit, SystemCmd, Backslash, Slash, CommentBlock, DslLine,
+        KPrefix,
         Error
     }
     nodes {
@@ -112,8 +113,10 @@ syntax_kinds! {
         ReturnExpr,
         /// `'expr` at expression position — signal/throw.
         SignalExpr,
-        /// `k)…` or `p)…` — DSL escape statement.
+        /// `p)…`, or an indented `k)…` — an opaque DSL escape statement.
         DslStmt,
+        /// A column-0 `k)` line, its k code parsed as q statements.
+        KLine,
         /// `` `:path `` literal expression node (wraps the `FileSymbol` token).
         FileSymbolExpr,
         /// `[stmt; stmt; ...]` — progn (sequence of statements, returns last).
