@@ -374,16 +374,26 @@ fn check_takes_a_lone_files_directory_as_its_root() {
 }
 
 #[test]
-fn version_flag_prints_the_version() {
-    let out = Command::new(env!("CARGO_BIN_EXE_q-ls"))
-        .arg("--version")
-        .output()
-        .unwrap();
-    assert!(out.status.success());
-    assert_eq!(
-        String::from_utf8(out.stdout).unwrap(),
-        format!("q-ls {}\n", q_ls::VERSION)
+fn flags_print_the_version_and_usage() {
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_q-ls"))
+            .args(args)
+            .output()
+            .unwrap();
+        let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+        (out.status.code(), text(out.stdout), text(out.stderr))
+    };
+    let version = format!("q-ls {}\n", q_ls::VERSION);
+    for flag in ["--version", "-V"] {
+        assert_eq!(run(&[flag]), (Some(0), version.clone(), String::new()));
+    }
+    let (code, usage, _) = run(&["--help"]);
+    assert!(
+        code == Some(0) && usage.contains("q-ls check [path]"),
+        "{usage}"
     );
+    assert_eq!(run(&["-h"]), (Some(0), usage.clone(), String::new()));
+    assert_eq!(run(&["check", "a", "b"]), (Some(2), String::new(), usage));
 }
 
 #[test]
