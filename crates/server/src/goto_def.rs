@@ -109,6 +109,7 @@ pub mod tests {
         "»a:1\n\\d.ns\n«a",                                     // `\d.ns` is a shell command
         "\\d\t.ns\n»a:1\n\\d .\n«.ns.a",                        // a tab is a blank too
         "»a:1\nsystem \"d.ns\"\n«a",
+        "system \"d .foo\\t\"\n»a:1\n\\d .\n«.foo.a",           // a string's escapes are decoded
         "\\d .ns x\n»a:1\n\\d .\n«.ns.a",                       // `\d` takes only the first word
         "\\d .ns /c\n»a:1\n\\d .\n«.ns.a",
         "\\d .ns\n x\na:1\n\\d .\n«.ns.a",                    // q joins ` x` to `\d`: the namespace is `.ns\n`

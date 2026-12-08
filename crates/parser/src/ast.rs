@@ -769,8 +769,9 @@ impl Literal {
         Some(token.text()[1..].to_string())
     }
 
-    /// The text of a char or string literal: between its quotes, escapes
-    /// as written (`"d .ns"` gives `d .ns`, `"a"` gives `a`), or the char a
+    /// The text of a char or string literal: between its quotes, with its
+    /// escapes decoded (`"d .ns"` gives `d .ns`, `"a\t"` gives `a` and a
+    /// tab, `"\101"` gives `A`), or the char a
     /// number-like word with the type letter `c` is (`9c` gives `9`, any
     /// other word a blank). A char atom and a string are different token
     /// kinds; this reads either.
@@ -779,7 +780,7 @@ impl Literal {
         let token = self.token()?;
         let text = token.text();
         match token.kind() {
-            K::Char | K::String => Some(text[1..text.len() - 1].to_string()),
+            K::Char | K::String => Some(unescape(&text[1..text.len() - 1])),
             K::NumChar => {
                 let word = &text[..text.len() - 1];
                 let digit = word.len() == 1 && word.as_bytes()[0].is_ascii_digit();
@@ -788,6 +789,33 @@ impl Literal {
             _ => None,
         }
     }
+}
+
+/// `text` with q's escapes decoded: `\n`, `\r`, `\t`, `\\`, `\"`, `\/`,
+/// and `\ddd`, the byte with that octal code (`\101` is `A`; a q string
+/// holds bytes, so `\303\251` is `é`). The lexer rejects a string with any
+/// other escape.
+fn unescape(text: &str) -> String {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(i) = rest.find('\\') {
+        out.extend_from_slice(&rest.as_bytes()[..i]);
+        rest = &rest[i + 1..];
+        let (byte, len) = match rest.as_bytes().first() {
+            Some(b'n') => (b'\n', 1),
+            Some(b'r') => (b'\r', 1),
+            Some(b't') => (b'\t', 1),
+            Some(&b @ (b'\\' | b'"' | b'/')) => (b, 1),
+            _ => {
+                let code = rest.get(..3).and_then(|d| u8::from_str_radix(d, 8).ok());
+                (code.unwrap_or(b'\\'), 3)
+            }
+        };
+        out.push(byte);
+        rest = rest.get(len..).unwrap_or_default();
+    }
+    out.extend_from_slice(rest.as_bytes());
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 impl Dict {
@@ -894,7 +922,9 @@ mod tests {
         ("\"d .ns\"", Some("d .ns")),
         ("\"a\"", Some("a")),
         ("\"\"", Some("")),
-        (r#""\n""#, Some(r"\n")), // escapes as written
+        (r#""\n\r\t\\\"""#, Some("\n\r\t\\\"")), // escapes decoded
+        (r#""a\101\060b\/""#, Some("aA0b/")),             // octal, `\/`
+        (r#""\303\251""#, Some("é")),                        // bytes
         ("9c", Some("9")),
         ("0c", Some("0")),
         ("10c", Some(" ")),         // any other word is a blank
