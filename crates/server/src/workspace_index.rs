@@ -83,13 +83,18 @@ impl WorkspaceIndex {
         if let Some(def) = doc.bindings().definition(symbol, at) {
             return vec![(None, doc, def)];
         }
-        let Symbol::Global(q) = symbol else {
-            return Vec::new();
-        };
-        let sites = self.resolve_global(q).into_iter().flatten();
-        sites
-            .filter_map(|(u, off)| Some((Some(u), self.get(u)?, *off)))
-            .collect()
+        // A local always has a definition in its document.
+        let mut defs = Vec::new();
+        if let Symbol::Global(q) = symbol
+            && let Some(sites) = self.resolve_global(q)
+        {
+            defs.extend(
+                sites
+                    .iter()
+                    .filter_map(|(u, off)| Some((Some(u), self.get(u)?, *off))),
+            );
+        }
+        defs
     }
 
     /// Each name reading `symbol`, with the part that spells it

@@ -1,6 +1,6 @@
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
-use tower_lsp_server::ls_types::{GotoDefinitionResponse, Location, Position, Range, Uri};
+use tower_lsp_server::ls_types::{Location, Position, Range, Uri};
 
 /// The nearest definition in this file of what the name reads
 /// ([`WorkspaceIndex::target`]), else its definitions elsewhere in the
@@ -10,7 +10,7 @@ pub fn goto_definition(
     pos: Position,
     uri: &Uri,
     workspace: &WorkspaceIndex,
-) -> Option<GotoDefinitionResponse> {
+) -> Option<Vec<Location>> {
     let name = doc.bindings().name_at(doc.offset_of(pos))?;
     let (symbol, _) = workspace.target(doc, name);
     let defs = workspace.definitions(doc, &symbol, name.range.start());
@@ -20,22 +20,13 @@ pub fn goto_definition(
             Location::new(u.unwrap_or(uri).clone(), Range::new(p, p))
         })
         .collect();
-    (!locations.is_empty()).then_some(GotoDefinitionResponse::Array(locations))
+    (!locations.is_empty()).then_some(locations)
 }
 
 #[cfg(test)]
 pub mod tests {
     use super::*;
     use crate::workspace_index::tests::{doc, markers, uri};
-
-    /// Flatten a goto-definition response, asserting it is non-empty.
-    pub fn locations(resp: Option<GotoDefinitionResponse>) -> Vec<Location> {
-        let Some(GotoDefinitionResponse::Array(locs)) = resp else {
-            panic!("expected definitions, got {resp:?}");
-        };
-        assert_ne!(locs, []);
-        locs
-    }
 
     /// Same-file definition offset for the identifier at byte `cursor`.
     fn definition(src: &str, cursor: usize) -> Option<usize> {
@@ -46,7 +37,7 @@ pub mod tests {
             &uri("x.q"),
             &WorkspaceIndex::default(),
         );
-        resp.map(|r| d.offset_of(locations(Some(r))[0].range.start))
+        resp.map(|locs| d.offset_of(locs[0].range.start))
     }
 
     /// Scoping cases: `«` marks the cursor, `»` the expected definition
@@ -179,7 +170,7 @@ pub mod tests {
         let src = "\\d .ns\nuse:f 1";
         let d = doc(src);
         let pos = d.position_of(src.find("f 1").unwrap());
-        let locs = locations(goto_definition(&d, pos, &uri("a.q"), &idx));
+        let locs = goto_definition(&d, pos, &uri("a.q"), &idx).unwrap();
         assert_eq!(
             locs.iter().map(|l| &l.uri).collect::<Vec<_>>(),
             [&uri("b.q")]
@@ -187,7 +178,7 @@ pub mod tests {
         // `t.c` reads `t`, defined in b.q.
         let idx = index(&[("b.q", "t:([]c:1 2)")]);
         let d = doc("t.c");
-        let locs = locations(goto_definition(&d, Position::new(0, 0), &uri("a.q"), &idx));
+        let locs = goto_definition(&d, Position::new(0, 0), &uri("a.q"), &idx).unwrap();
         assert_eq!(
             locs.iter().map(|l| &l.uri).collect::<Vec<_>>(),
             [&uri("b.q")]
