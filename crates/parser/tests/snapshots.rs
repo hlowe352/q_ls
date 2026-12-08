@@ -179,6 +179,7 @@ fn error_spans() {
         .chain(DELETE_COLUMNS)
         .chain(PARAM_SLOTS)
         .chain(RETURNS)
+        .chain(UNASSIGNABLE)
         .chain(ENTRY_NAMES)
         .chain(TOO_MANY_PARAMS)
         .chain(SIGNED_WORDS)
@@ -676,6 +677,19 @@ const ENTRY_NAMES: &[(&str, &str)] = &[
     ("([k[0]:1]v:2)", "k[0]"), ("([k:1](a;b):2)", "(a;b)"), ("([(`a):1])", "`a"),
     ("([\"a\":1])", "\"a\""), ("([{x}:1])", "{x}"), ("([(a:`j):1])", "a:`j"),
     ("{[([(a;b):`j])] a}", "(a;b)"), ("([a:([b[0]:1])])", "b[0]"), // one error, nested
+];
+
+/// Assignments to a lambda or an expression, where q is sure to run them
+/// (`'nyi`), with the part the error spans. One q may skip is in
+/// `corpus.rs`'s `CLEAN`, with constant targets, which q matches.
+#[rustfmt::skip]
+const UNASSIGNABLE: &[(&str, &str)] = &[
+    ("{x} :1", "{x}"), ("(a+1):3", "a+1"), ("({x} 1):2", "{x} 1"),
+    ("(1 2 3)[0]:5", "(1 2 3)[0]"), ("(a[0])[1]:9", "(a[0])[1]"), ("x:0;{x}+:1", "{x}"),
+    ("(a;(b;{x})):(1;(2;3))", "{x}"), ("d:`k`j!1 2;(`k`j!(a;{x})):d", "{x}"),
+    ("d:`k`j!1 2;({x}!b):d", "{x}"), ("t:([]a:1 2);(select from t):1", "select from t"),
+    ("a:1;(a'):1", "a'"), ("a:1 2;(a 0;'`x):1 2", "'`x"), ("a:1;(neg a):1", "neg a"),
+    ("count[1]:2", "count[1]"), ("(a;b)+:1", "(a;b)"), ("1+:1", "1"), ("(count)+:1", "count"),
 ];
 
 /// A return outside a lambda, where q is sure to run it (`'nyi`), with the
@@ -1292,6 +1306,7 @@ fn script_oracle() {
         DUPLICATE_NAMES,
         PARAM_SLOTS,
         RETURNS,
+        UNASSIGNABLE,
         COLUMN_TARGETS,
         COLON_OPERANDS,
         BUILTIN_ASSIGNS,

@@ -137,6 +137,23 @@ const CLEAN: &[&str] = &[
     "a.b::(:1)",
     "a:: (:1)",
     "\\d .ns\na::(:1)\n\\d .",
+    // A target q can't assign, on a path q may skip: in a lambda, a branch
+    // or a view's body (see `UNASSIGNABLE`).
+    "f:{(a;{x}):y}",
+    "if[0b;{x}:1]",
+    "a::({x}:3)",
+    // Patterns q assigns: through `!`, with an empty slot, typed, or with
+    // constants it matches the value against.
+    "d:`k`j!1 2;(`k`j!(a;b)):d",
+    "(a;):1 2",
+    "d:`k`j!1 2;(a!b):d",
+    "(count):count",
+    "a:1 2;(a)[0]+:1",
+    "1 :1",
+    "(::):(::)",
+    "(+):(+)",
+    "(a;\"b\";`c):(1;\"b\";`c)",
+    "(a:`s;b):(`x;2)",
     // A qSQL column named by a name, through parentheses, or a compound
     // assignment; a pattern inside a column's value is ordinary code.
     "select (a):b from t",

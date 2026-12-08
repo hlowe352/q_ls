@@ -85,6 +85,8 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("", "set[(`aa);1]", &["aa"]),
     ("", "(`bb) set 1", &["bb"]),
     ("", "d:([(a):1;b:2])", &["d", "a"]),
+    ("d:`k`j!1 2;.ns.d:`k`j!1 2", "(`k`j!(p;r)):d", &["p", "r"]),
+    ("d:`k`j!1 2;.ns.d:`k`j!1 2", "(p!r):d", &["p", "r"]),
     // Functional amend of a named global, and of a namespace's entry.
     ("a:1 2;.ns.a:1 2", "@[`a;0;:;5]", &["a"]),
     ("a:1 2;.ns.a:1 2", "@[`a;0;neg]", &["a"]),
