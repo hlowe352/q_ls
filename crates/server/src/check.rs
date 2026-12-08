@@ -1,23 +1,23 @@
 //! `q-ls check [path]`: the diagnostics an editor would show for every `.q`
 //! file under `path`, for tools without one (CI, a pre-commit hook, an
 //! agent). `path`'s root is indexed as the server indexes a workspace
-//! folder: its nearest git root (else its directory), with that root's
-//! `.q-ls.json`.
+//! folder: its nearest git root (else its directory), each file with the
+//! nearest `.q-ls.json` above it.
 
 use std::io;
 use std::path::Path;
 
 use tower_lsp_server::ls_types::DiagnosticSeverity;
 
-use crate::backend::{collect_q_files, root_for};
-use crate::config::Config;
+use crate::backend::{root_for, scan};
+use crate::config::Configs;
 use crate::diagnostics::compute_diagnostics;
 use crate::workspace_index::WorkspaceIndex;
 
 /// Each diagnostic of the `.q` files under `path`, as
 /// `file:line:column: severity: message` in file and line order: the
 /// file relative to the current directory, line and column from 1 (in
-/// UTF-16 units, as an editor counts). The config's load status goes to
+/// UTF-16 units, as an editor counts). Each config's load status goes to
 /// stderr.
 ///
 /// # Errors
@@ -29,10 +29,13 @@ pub fn check(path: &Path) -> io::Result<Vec<String>> {
     let cwd = std::env::current_dir()?.canonicalize()?;
     let dir = if path.is_file() { path.parent() } else { None };
     let root = root_for(dir.unwrap_or(&path));
-    let (config, status) = Config::load(&root);
-    eprintln!("{status}");
+    let (found, dirs) = scan(&root);
+    let mut configs = Configs::default();
+    for dir in dirs {
+        eprintln!("{}", configs.load(&dir));
+    }
     let mut index = WorkspaceIndex::default();
-    for (uri, doc) in collect_q_files(&root) {
+    for (uri, doc) in found {
         index.insert(uri, doc);
     }
     let mut files: Vec<_> = index
@@ -50,7 +53,7 @@ pub fn check(path: &Path) -> io::Result<Vec<String>> {
     let mut lines = Vec::new();
     for (file, doc) in files {
         let shown = file.strip_prefix(&cwd).unwrap_or(&file).display();
-        let mut diagnostics = compute_diagnostics(doc, &index, &config);
+        let mut diagnostics = compute_diagnostics(doc, &index, configs.of(&file));
         diagnostics.sort_by_key(|d| (d.range.start.line, d.range.start.character));
         for d in diagnostics {
             let severity = if d.severity == Some(DiagnosticSeverity::ERROR) {

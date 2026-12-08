@@ -69,10 +69,11 @@ the commands.
 Each workspace folder is indexed from the git root containing it, as is an
 opened file outside them all; names resolve across every root, so code split
 over several repos works together. `.gitignore` / `.ignore` apply, and hidden
-directories are skipped. An optional `.q-ls.json` in a root (reloaded when it
-changes) lists globals defined only at run time, fully qualified (a bare
-`proctype` under `\d .proc` is `.proc.proctype`), so they don't warn as
-unresolved in that root's files:
+directories are skipped. An optional `.q-ls.json` (reloaded when it changes)
+lists globals defined only at run time, fully qualified (a bare `proctype`
+under `\d .proc` is `.proc.proctype`), so they don't warn as unresolved; each
+file takes the nearest one in its directory or above it, so each git
+submodule can keep its own:
 
 ```json
 { "suppress_unresolved": [".proc.proctype"] }
