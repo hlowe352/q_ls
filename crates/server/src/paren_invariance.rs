@@ -1,8 +1,10 @@
-//! q reads through parentheses (`(a):1` is `a:1`, `(set)[`t;1]` is
-//! `set[`t;1]`), so wrapping any expression in them must not change what
-//! the binder or document symbols make of a statement. Checked by wrapping,
-//! one at a time, each expression of every fixture statement and of
-//! [`CASES`].
+//! Parentheses around a name or a noun change nothing in q (`(a):1` is
+//! `a:1`, `(set)[`t;1]` is `set[`t;1]`), so wrapping one must not change
+//! what the binder or document symbols make of a statement. Only those are
+//! wrapped ([`wrappable`]): parentheses make a verb a noun (`(+) x` is
+//! flip), and change an item of vector notation and a view (`(a)::1`
+//! assigns under `\d`). Checked by wrapping, one at a time, each
+//! expression of every fixture statement and of [`CASES`].
 
 use std::fmt::Write as _;
 
@@ -32,13 +34,22 @@ const CASES: &[&str] = &[
     "f:{select a by b from x}",
     "`a`:x/y set 1",
     "{[`a`b] x}",
+    "\\d .ns\na::1",
 ];
 
 /// Can `node` be wrapped in parentheses without changing q's reading of
 /// it? Every expression, except a verb (`-x` is an error, `(-)x` applies
 /// minus), a control word (`if[…]`), and an item of vector notation (`(1) 2`
-/// applies `1`).
+/// applies `1`), and a view or its name.
 fn wrappable(node: &SyntaxNode) -> bool {
+    let view = |n: &SyntaxNode| q_parser::ast::Assign::cast(n.clone()).is_some_and(|a| a.is_view());
+    if view(node)
+        || node
+            .parent()
+            .is_some_and(|p| view(&p) && p.first_child().as_ref() == Some(node))
+    {
+        return false;
+    }
     let control = || {
         q_parser::ast::Call::cast(node.clone())
             .and_then(|c| c.control_word())

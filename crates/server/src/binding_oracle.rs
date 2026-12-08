@@ -33,6 +33,14 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("a:0;.ns.a:0", "{a::2}[]", &["a"]),
     ("f:10;.ns.f:10", "f::+", &["f"]),
     ("", "a:1;a::2", &["a"]),
+    // Only a line-start `name::` is a view, which is root whatever `\d` says.
+    ("", "a.b::1", &["a.b"]),
+    ("", "x:1;d::3", &["x", "d"]),
+    ("", "(e)::3", &["e"]),
+    ("", "(c;d)::(1;2)", &["c", "d"]),
+    ("a:1 2;.ns.a:1 2", "a[1]::5", &["a"]),
+    ("", "a::1;b::2", &["a", "b"]),                 // a view's line is all root
+    ("", "a::b::1", &["a", "b"]),
     ("", "`a set 1", &["a"]),
     ("", "b,:1", &["b"]),
     ("a:0;.ns.a:0", "{[a] a::5}[1]", &["a"]),
@@ -103,10 +111,6 @@ const KNOWN: &[(&str, Ctx, &str)] = &[
     ("f::+", Ctx::Top, "top-level evaluator quirk"),
     ("f::+", Ctx::Ns, "top-level evaluator quirk"),
     ("f::+", Ctx::SystemD, "top-level evaluator quirk"),
-    // Within one top-level line under `\d`, q resolves a name to a single
-    // target for the whole line.
-    ("a:1;a::2", Ctx::Ns, "one target per name per top-level line"),
-    ("a:1;a::2", Ctx::SystemD, "one target per name per top-level line"),
     // A symbol's namespace is the caller's, decided when the call runs: a
     // lambda written in `.ns` but called from the root sets the root name.
     ("`a set 1", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),

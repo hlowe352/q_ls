@@ -1,9 +1,12 @@
 //! Typed views over the CST. Each view names one q construct and each
 //! accessor answers one question about it, so rules combine them instead of
 //! decoding node shapes. A view never panics: error recovery can leave any
-//! part missing, so parts are `Option`s. Parentheses are transparent, as in
-//! q (`(a):1` is `a:1`): views read down through them ([`unparen`]) and out
-//! through them ([`outer`]).
+//! part missing, so parts are `Option`s. Parentheses around a name or a
+//! noun change nothing (`(a):1` is `a:1`), so views read down through them
+//! ([`unparen`]) and out through them ([`outer`]). They do change a verb,
+//! which becomes a noun (`(+) x` is k's monadic `+`, flip; `+ x` is an
+//! error), an item of vector notation (`(1) 2` applies `1`), and a view
+//! ([`Assign::is_view`]).
 
 use crate::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken};
 
@@ -372,6 +375,25 @@ impl Assign {
             && self.target().is_some_and(|t| indexed(&t).is_none())
     }
 
+    /// Is it a view: `name::` first on a q line, `::` touching a name that
+    /// doesn't start with a dot (`a::`, `a.b::`)? q defines the root `name`
+    /// whatever `\d` says. Any other `::` outside a lambda assigns as `:`
+    /// does (`x:1;a::1`, `a ::1`, `(a)::1`, `.a::1`, `a[0]::1`).
+    #[must_use]
+    pub fn is_view(&self) -> bool {
+        let stmt = self.syntax().parent();
+        let name = self.0.left().filter(|n| n.kind() == K::IdentExpr);
+        self.1 == K::ColonColon
+            && stmt.is_some_and(|s| {
+                s.parent().is_some_and(|r| r.kind() == K::Root)
+                    && crate::first_token(&s).is_some_and(|t| at_column0(&t))
+            })
+            && name.zip(self.0.verb()).is_some_and(|(name, op)| {
+                name.text_range().end() == op.text_range().start()
+                    && crate::first_token(&name).is_some_and(|t| !t.text().starts_with('.'))
+            })
+    }
+
     /// Is it a table's column or a dictionary's entry, `([k:1] v:2)`,
     /// `([a:1])`, rather than an assignment? Its name is not a variable.
     #[must_use]
@@ -470,42 +492,36 @@ impl Return {
 }
 
 /// Is the top-level statement `stmt` part of a view's body: on a q line
-/// (with the indented lines that continue it) whose first thing is `name::`, `::` touching a name that doesn't start
-/// with a dot (`a::`, `a.b::`)? Its body runs to the line's end only when
-/// `name` is read (`a::1;:2` runs). Any other `::` assigns at once
-/// (`;a::(:1)`, `a ::(:1)`, `(a)::(:1)`, `.a::(:1)`, `x:1;a::(:1)` signal).
-fn in_view_line(stmt: &SyntaxNode) -> bool {
+/// (with the indented lines that continue it) whose first thing is a
+/// [view](Assign::is_view)? Its body runs to the line's end only when the
+/// view is read (`a::1;:2` runs).
+pub fn in_view_line(stmt: &SyntaxNode) -> bool {
     // The q line's first thing: the nearest one at column 0, as indented
     // lines continue the q line (`a::(:1)` then ` ;:2`).
-    let at_column0 = |e: &SyntaxElement| {
-        let first = match e {
-            SyntaxElement::Node(n) => crate::first_token(n),
-            SyntaxElement::Token(t) => Some(t.clone()),
-        };
-        first.is_some_and(|t| t.prev_token().is_none_or(|p| p.kind() == K::Newline))
+    let first = |e: &SyntaxElement| match e {
+        SyntaxElement::Node(n) => crate::first_token(n),
+        SyntaxElement::Token(t) => Some(t.clone()),
     };
     let mut head = None;
     let before = std::iter::successors(Some(SyntaxElement::Node(stmt.clone())), |e| {
         e.prev_sibling_or_token()
     });
     for e in before.filter(|e| !e.kind().is_trivia() && e.kind() != K::Newline) {
-        let start = at_column0(&e);
+        let start = first(&e).is_some_and(|t| at_column0(&t));
         head = Some(e);
         if start {
             break;
         }
     }
-    let assign = head
-        .and_then(SyntaxElement::into_node)
+    head.and_then(SyntaxElement::into_node)
         .and_then(|h| h.first_child())
-        .and_then(Binary::cast);
-    let Some((name, op)) = assign.and_then(|a| Some((a.left()?, a.verb()?))) else {
-        return false;
-    };
-    op.kind() == K::ColonColon
-        && name.kind() == K::IdentExpr
-        && name.text_range().end() == op.text_range().start()
-        && crate::first_token(&name).is_some_and(|t| !t.text().starts_with('.'))
+        .and_then(Assign::cast)
+        .is_some_and(|a| a.is_view())
+}
+
+/// Is `token` the first thing on its line?
+fn at_column0(token: &SyntaxToken) -> bool {
+    token.prev_token().is_none_or(|p| p.kind() == K::Newline)
 }
 
 /// Functional amend: `@[d;i;f]`, `@[d;i;f;y]`, `.[d;i;f]` or
