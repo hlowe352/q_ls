@@ -189,8 +189,10 @@ pub const COMMAND_BLANKS: [char; 3] = [' ', '\t', '\r'];
 /// - a column-0 `/` line opens a block comment closed by a column-0 `\` line;
 /// - outside one, a column-0 `\` line ends the script;
 /// - a `/` at line start or after whitespace comments to end of line;
-/// - `k)` / `p)` at line start make the rest of the line a `DslLine`, with
-///   the lines q joins to it at column 0 ([`joined_len`]);
+/// - a column-0 `k)` is a `KPrefix`, the k code after it lexed as q's, as
+///   if at column 0 (`k)\d .ns` is a command, `k)/ c` a comment);
+/// - `p)` at line start, or `k)` indented, makes the rest of the line a
+///   `DslLine`, with the lines q joins to it at column 0 ([`joined_len`]);
 /// - any other column-0 `\` line is a system command (`\l f.q`, `\:`,
 ///   `\\x`) with the lines q joins to it, or exit if it is `\\` alone
 ///   (trailing blanks aside) with no line joined, or `\\` before a blank and
@@ -215,7 +217,10 @@ fn lex(source: &str) -> Vec<LexedToken> {
         // The rest of the line, read only where needed: read for every token,
         // it made a long line quadratic.
         let line = || &rest[..rest.find(['\r', '\n']).unwrap_or(rest.len())];
-        let line_start = pos == 0 || source[..pos].ends_with('\n');
+        // A `k)` starts a q line for the k code after it.
+        let line_start = pos == 0
+            || source[..pos].ends_with('\n')
+            || tokens.last().is_some_and(|t| t.kind == SyntaxKind::KPrefix);
         let col0 = line_start && start == pos;
         let special = if start == 0 && rest.starts_with("#!") {
             Some((SyntaxKind::Shebang, line().len()))
@@ -243,6 +248,8 @@ fn lex(source: &str) -> Vec<LexedToken> {
             Some((kind, len))
         } else if rest.starts_with('/') && (line_start || start > pos) {
             Some((SyntaxKind::LineComment, line().len()))
+        } else if col0 && rest.starts_with("k)") {
+            Some((SyntaxKind::KPrefix, 2))
         } else if line_start && (rest.starts_with("k)") || rest.starts_with("p)")) {
             let len = if col0 { joined_len(rest) } else { line().len() };
             Some((SyntaxKind::DslLine, len))
@@ -720,6 +727,13 @@ impl Parser {
     #[must_use]
     pub fn at_closing(&self) -> bool {
         self.current().is_some_and(|k| self.closing.contains(&k))
+    }
+
+    /// Run `f`, dropping the errors it reports.
+    pub fn without_errors(&mut self, f: impl FnOnce(&mut Self)) {
+        let reported = self.errors.len();
+        f(self);
+        self.errors.truncate(reported);
     }
 
     /// Record an error spanning the current token and emit that token as

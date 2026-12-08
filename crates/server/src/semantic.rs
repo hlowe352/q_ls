@@ -111,7 +111,7 @@ fn classify_token(tok: &SyntaxToken, bindings: &Bindings) -> Option<(u32, u32)> 
         Boolean | BooleanList | Integer | Float | Timestamp | Date | Month | Guid | Timespan
         | Datetime | Minute | Second | Time | Byte | ByteList => Some((TYPE_NUMBER, 0)),
 
-        DslLine | SystemCmd | Exit => Some((TYPE_KEYWORD, 0)),
+        DslLine | KPrefix | SystemCmd | Exit => Some((TYPE_KEYWORD, 0)),
 
         // Operator tokens.
         Colon | ColonColon | CompoundAssign | Plus | Minus | Star | Slash | Backslash | Percent

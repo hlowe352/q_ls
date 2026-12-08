@@ -104,6 +104,13 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("a:1 2;.ns.a:1 2", "p:@[`a;;neg]", &["a"]),      // projects
     ("", "@[`.; `k; :; 7]", &["k"]),
     ("a:{x};.ns.a:{x}", "@[a;1;{0}]", &["a"]),        // traps
+    // A `k)` line assigns as q does (in contexts where it starts a line).
+    ("", "k)a:1;b::2", &["a", "b"]),
+    ("", "k)f:{c::1};f[]", &["f", "c"]),
+    ("", "k)(d;e):1 2", &["d", "e"]),
+    ("", "k).x.g:1", &[".x.g"]),
+    ("", "k)c::3", &["c"]),                           // a view, in the root
+    ("", "k)a:1;c::3", &["a", "c"]),
 ];
 
 /// Cases where our symbol table deliberately differs from q, with why.
@@ -220,10 +227,15 @@ fn bindings_match_q() {
         let jobs: Vec<_> = CASES
             .iter()
             .flat_map(|case| CONTEXTS.iter().map(move |&ctx| (case, ctx)))
-            .map(|(&(prelude, code, names), ctx)| {
+            .filter_map(|(&(prelude, code, names), ctx)| {
+                let (src, at) = wrap(ctx, prelude, code);
+                // A `k)` line must start a line, as no lambda context does.
+                let k_inside = code.starts_with("k)") && !src[..at].ends_with('\n');
+                (!k_inside).then_some((src, at, code, names, ctx))
+            })
+            .map(|(src, at, code, names, ctx)| {
                 let q = &q;
                 s.spawn(move || {
-                    let (src, at) = wrap(ctx, prelude, code);
                     let cands = candidates(names);
                     let ours = ours(&src, at..at + code.len(), &cands);
                     (code, ctx, theirs(q, &src, &cands), ours)

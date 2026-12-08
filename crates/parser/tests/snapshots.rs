@@ -241,7 +241,6 @@ const JOINED_LINES: &[(&str, SyntaxKind, &str)] = &[
     ("\\\\ x\n 1", Exit, "\\\\ x\n 1"),                    // `\\ x` exits, joined or not
     ("\\\\\t1\n 1", Exit, "\\\\\t1\n 1"),
     ("\\\\\recho\nx", Exit, "\\\\\recho"),                  // a bare `\r` is a blank
-    ("x:1\nk)1\n -x\nz", DslLine, "k)1\n -x"),
     ("p)1\n\n/ c\n x\nz", DslLine, "p)1\n\n/ c\n x"),
 ];
 
@@ -418,6 +417,35 @@ fn unclosed_by_column0() {
             .map(|e| &src[e.offset..e.offset + e.len])
             .collect();
         assert_eq!(got, want.iter().copied().collect::<Vec<_>>(), "{src:?}");
+    }
+}
+
+/// A k line's statements hold no k line: an indented `k)` is opaque, so
+/// however many follow, the parser doesn't recurse into them.
+#[test]
+fn k_lines_do_not_nest() {
+    let src = format!("k){}", "\n k)".repeat(100_000));
+    let k_stmts = parse(&src)
+        .syntax()
+        .descendants()
+        .filter(|n| matches!(n.kind(), SyntaxKind::KLine | SyntaxKind::DslStmt))
+        .count();
+    assert_eq!(k_stmts, 100_001);
+}
+
+/// q-ls checks no k code: not even a bracket it leaves open, which q
+/// signals on.
+#[test]
+fn k_lines_are_unchecked() {
+    for src in [
+        "k)a:-b",
+        "k)a:(",
+        "k)a:(\nx:1",
+        "k)f:{[x\ny:1",
+        "k)s:\"a\nb\"",
+    ] {
+        let errors = parse(src).errors;
+        assert!(errors.is_empty(), "{src:?}: {errors:?}");
     }
 }
 
@@ -885,7 +913,7 @@ const SHAPES: &[(&str, &[&str], &[&str])] = &[
     ("0!select a from t", &["SelectExpr"], &[]),
     ("select a:x, b:(x,y) from t", &["SelectExpr"], &[]),
     ("select (+/)price from t", &["SelectExpr", "AdverbExpr"], &[]),
-    ("k)1+2", &["DslStmt"], &[]),
+    ("k)1+2", &["KLine"], &["DslStmt"]),
     ("p)select * from t", &["DslStmt"], &[]),
     // `p)` mid-expression closes a paren; it is not a DSL escape.
     ("(3#p),fn", &[], &["DslLine", "DslStmt"]),

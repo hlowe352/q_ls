@@ -449,8 +449,7 @@ impl Assign {
         let name = self.0.left().filter(|n| n.kind() == K::IdentExpr);
         self.1 == K::ColonColon
             && stmt.is_some_and(|s| {
-                s.parent().is_some_and(|r| r.kind() == K::Root)
-                    && crate::first_token(&s).is_some_and(|t| at_column0(&t))
+                is_line_statement(&s) && crate::first_token(&s).is_some_and(|t| starts_line(&t))
             })
             && name.zip(self.0.verb()).is_some_and(|(name, op)| {
                 name.text_range().end() == op.text_range().start()
@@ -553,7 +552,7 @@ pub fn runs(node: &SyntaxNode) -> Runs {
     let maybe = node.ancestors().any(|n| {
         n.kind() == K::Lambda
             || Call::of_arg(&n).is_some_and(|(call, i)| i > 0 && call.control_word().is_some())
-            || (n.parent().is_some_and(|p| p.kind() == K::Root) && in_view_line(&n))
+            || (is_line_statement(&n) && in_view_line(&n))
     });
     if maybe { Runs::Maybe } else { Runs::Always }
 }
@@ -574,7 +573,7 @@ pub fn in_view_line(stmt: &SyntaxNode) -> bool {
         e.prev_sibling_or_token()
     });
     for e in before.filter(|e| !e.kind().is_trivia() && e.kind() != K::Newline) {
-        let start = first(&e).is_some_and(|t| at_column0(&t));
+        let start = first(&e).is_some_and(|t| starts_line(&t));
         head = Some(e);
         if start {
             break;
@@ -586,9 +585,19 @@ pub fn in_view_line(stmt: &SyntaxNode) -> bool {
         .is_some_and(|a| a.is_view())
 }
 
-/// Is `token` the first thing on its line?
-fn at_column0(token: &SyntaxToken) -> bool {
-    token.prev_token().is_none_or(|p| p.kind() == K::Newline)
+/// Does `token` start a q line: at column 0, or first after a `k)`?
+fn starts_line(token: &SyntaxToken) -> bool {
+    token
+        .prev_token()
+        .is_none_or(|p| matches!(p.kind(), K::Newline | K::KPrefix))
+}
+
+/// Is `stmt` a statement of a q line's own, at the top level or in a
+/// `k)` line, rather than in a lambda or a bracket?
+#[must_use]
+pub fn is_line_statement(stmt: &SyntaxNode) -> bool {
+    stmt.parent()
+        .is_some_and(|p| matches!(p.kind(), K::Root | K::KLine))
 }
 
 /// Functional amend: `@[d;i;f]`, `@[d;i;f;y]`, `.[d;i;f]` or

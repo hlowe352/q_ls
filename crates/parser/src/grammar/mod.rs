@@ -17,7 +17,11 @@ pub fn root(p: &mut Parser) {
         if p.at_end() {
             break;
         }
-        statement(p);
+        if p.at(SyntaxKind::KPrefix) {
+            k_line(p);
+        } else {
+            statement(p);
+        }
         p.eat_trivia();
     }
 }
@@ -40,4 +44,21 @@ pub fn statement(p: &mut Parser) {
         expressions::expr(p);
         m.complete(p, SyntaxKind::ExprStmt);
     }
+}
+
+/// A `k)` line: k code, whose assignments q makes as it does q's. Its
+/// statements parse as q, but q-ls checks no k, so they report no errors.
+/// q's keywords are plain names in k (`k)count:3` assigns), which q-ls
+/// doesn't model.
+fn k_line(p: &mut Parser) {
+    let m = p.start();
+    p.without_errors(|p| {
+        // A `k)` line may itself start with `k)` (`k)k)d:4` assigns `d`).
+        while p.eat(SyntaxKind::KPrefix) {}
+        while !p.at_end() {
+            statement(p);
+            p.eat_trivia();
+        }
+    });
+    m.complete(p, SyntaxKind::KLine);
 }

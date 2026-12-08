@@ -50,6 +50,12 @@ pub mod tests {
         "\\d .ns\nx:1;»a::2\n\\d .\n«.ns.a",                    // only a line-start `a::` is root
         "\\d .ns\n»a::2\n\\d .\n«a",
         "»b:1\n\\d .ns\nb:10\na::«b+1",                      // a view's body reads the root
+        "k)a:1;»b::2\nc:«b",                                // a `k)` line assigns as q does
+        "\\d .ns\nk)»a:1\n\\d .\n«.ns.a",
+        "\\d .ns\nk)»c::3\n\\d .\n«c",                       // ...a view in the root
+        "k)\\d .ns\n»a:1\n\\d .\n«.ns.a",                    // ...and `\d` a command
+        "k)k)»d:4\nx:«d",                                    // ...as does a `k)` line in one
+        "»c:1\nk)/ c:2\nx:«c",                               // ...and `/` a comment
         "f:{x}; ».z.pg:{f x}; «.z.pg 1",                    // a q handler the script sets
         "\\d .n\n»f:{x}\n\\d .\n`«.n.f[2]",                      // an applied qualified symbol
         "»f:{x}\n\\d .n\ng:{`«..f 2}",                          // ...`..` is the root
