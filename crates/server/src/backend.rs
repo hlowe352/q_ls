@@ -280,7 +280,7 @@ impl LanguageServer for QLanguageServer {
             },
             server_info: Some(ServerInfo {
                 name: "q-ls".into(),
-                version: Some(env!("CARGO_PKG_VERSION").into()),
+                version: Some(crate::VERSION.into()),
             }),
             // `None`: use the spec-default UTF-16, which `LineIndex` implements.
             offset_encoding: None,
@@ -288,9 +288,8 @@ impl LanguageServer for QLanguageServer {
     }
 
     async fn initialized(&self, _: InitializedParams) {
-        self.client
-            .log_message(MessageType::INFO, "q-ls initialized")
-            .await;
+        let msg = format!("q-ls {} initialized", crate::VERSION);
+        self.client.log_message(MessageType::INFO, msg).await;
 
         let watchers = DidChangeWatchedFilesRegistrationOptions {
             watchers: ["**/*.q", "**/.q-ls.json"]
