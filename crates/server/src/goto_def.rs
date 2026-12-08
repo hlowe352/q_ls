@@ -47,6 +47,7 @@ pub mod tests {
         "fn:99;\nf:{[»fn] «fn+1}",                          // param beats global
         "fn:99;\nf:{»x:42; «x+fn}",                         // local beats global
         "»fn:99;\nbar:«fn",                                 // top level
+        "f:{x}; ».z.pg:{f x}; «.z.pg 1",                    // a q handler the script sets
         "\\d .n\n»f:{x}\n\\d .\n`«.n.f[2]",                      // an applied qualified symbol
         "»f:{x}\n\\d .n\ng:{`«..f 2}",                          // ...`..` is the root
         "».n.f:{x}; @[`«.n.f;2]",

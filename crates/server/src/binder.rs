@@ -36,7 +36,7 @@ use q_parser::ast::{
 use q_parser::{COMMAND_BLANKS, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 use smol_str::SmolStr;
 
-use crate::builtins::is_builtin;
+use crate::builtins::lookup_doc;
 use crate::syntax::{first_token, in_row_context, tokens};
 
 /// What a name refers to.
@@ -540,11 +540,12 @@ fn functions(bindings: &Bindings) -> Vec<Function> {
     out
 }
 
-/// Is `token`, the first token of `node`, a name (not a builtin, qSQL
-/// column, or table-constructor column)?
+/// Is `token`, the first token of `node`, a name (not a reserved word,
+/// qSQL column, or table-constructor column)? A built-in namespace's
+/// member is one: a script may assign it (`.z.pg:{f x}`).
 fn is_name(node: &SyntaxNode, token: &SyntaxToken) -> bool {
     ast::is_name(token)
-        && !is_builtin(token.text())
+        && lookup_doc(token.text()).is_none()
         && !in_row_context(node)
         && !ast::outer(node)
             .and_then(Assign::cast)
@@ -884,6 +885,7 @@ mod tests {
             "f:{x}'[{«a}]",
             "»f:{g::{h::{a}}; «b}",             // past a nested function
             "f:{g::{a}}; «b",
+            "».z.ps:{«a}",                      // a q handler
         ];
         for case in cases {
             let (src, at, want) = markers(case);
