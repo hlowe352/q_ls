@@ -142,6 +142,12 @@ const CLEAN: &[&str] = &[
     "f:{(a;{x}):y}",
     "if[0b;{x}:1]",
     "a::({x}:3)",
+    // `.z`'s handlers, `.z.zd` and (q 5) `.z.m` can be assigned; a
+    // read-only member only in a lambda (see `READ_ONLY`).
+    ".z.pg:{x}",
+    ".z.zd:17 2 6",
+    ".z.m:1",
+    "f:{.z.K:1}",
     // Patterns q assigns: through `!`, with an empty slot, typed, or with
     // constants it matches the value against.
     "d:`k`j!1 2;(`k`j!(a;b)):d",

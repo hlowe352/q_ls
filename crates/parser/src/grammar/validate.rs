@@ -45,6 +45,7 @@ pub fn validate(root: &SyntaxNode, errors: &mut Vec<ParseError>, warnings: &mut 
             K::BinExpr => {
                 reserved_assignment(&node, errors);
                 unassignable(&node, errors, warnings);
+                read_only_assignment(&node, errors, warnings);
             }
             K::Lambda => param_slots(&node, errors),
             K::ReturnExpr => return_outside_lambda(&node, errors, warnings),
@@ -169,19 +170,54 @@ fn reserved_assignment(bin: &SyntaxNode, errors: &mut Vec<ParseError>) {
 }
 
 /// q can't assign a lambda or an expression ([`Assign::unassignable`]),
-/// and signals `'nyi` when it runs one: an error where it always does
-/// (`{x} :1`), a warning where it may not ([`runs`](crate::ast::runs): in
-/// a lambda, `{(a;{x}):y}`).
+/// and signals `'nyi` when it runs one (`{x} :1`).
 fn unassignable(bin: &SyntaxNode, errors: &mut Vec<ParseError>, warnings: &mut Vec<ParseError>) {
-    let Some(target) = Assign::cast(bin.clone()).and_then(|a| a.unassignable()) else {
+    if let Some(target) = Assign::cast(bin.clone()).and_then(|a| a.unassignable()) {
+        let at = ParseError::covering(&target, "q can't assign this: it signals 'nyi");
+        signals(at, bin, errors, warnings);
+    }
+}
+
+/// q computes each single-letter member of `.z` (its clock, host and
+/// connection values, `.z.s`), and signals `'domain` when it runs an
+/// assignment to one, whole or an item (`.z.p:1`, `.z.p[0]:1`, `.z.p+:1`).
+/// Its handlers (`.z.pg`) and `.z.zd` can be assigned, and so can `.z.m`
+/// (q 5).
+fn read_only_assignment(
+    bin: &SyntaxNode,
+    errors: &mut Vec<ParseError>,
+    warnings: &mut Vec<ParseError>,
+) {
+    let Some(assign) = Assign::cast(bin.clone()).filter(|a| !a.is_entry()) else {
         return;
     };
-    match crate::ast::runs(bin) {
-        Runs::Always => errors.push(ParseError::covering(&target, "q can't assign this: 'nyi")),
-        Runs::Maybe => warnings.push(ParseError::covering(
-            &target,
-            "q can't assign this: it signals 'nyi if it runs it",
-        )),
+    for target in assign.targets() {
+        let name = target.name.text();
+        if name
+            .strip_prefix(".z.")
+            .is_some_and(|m| m.len() == 1 && m != "m")
+        {
+            let message = format!("`{name}` is read-only in q: it signals 'domain");
+            signals(ParseError::at(&target.name, message), bin, errors, warnings);
+        }
+    }
+}
+
+/// Report `error`, which q signals at when it runs `node`: as an error
+/// where it always does, and as a warning where it may not
+/// ([`runs`](crate::ast::runs): in a lambda, a branch or a view's body).
+fn signals(
+    mut error: ParseError,
+    node: &SyntaxNode,
+    errors: &mut Vec<ParseError>,
+    warnings: &mut Vec<ParseError>,
+) {
+    match crate::ast::runs(node) {
+        Runs::Always => errors.push(error),
+        Runs::Maybe => {
+            error.message.push_str(" if it runs it");
+            warnings.push(error);
+        }
     }
 }
 
