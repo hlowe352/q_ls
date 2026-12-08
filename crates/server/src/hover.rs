@@ -94,7 +94,8 @@ fn leading_comment(doc: &Document, offset: u32) -> String {
     }
 }
 
-/// The line comment alone on the line above the one holding `token`.
+/// The line comment alone on the line above the one holding `token` (not
+/// a line q skips, which q-ls also reads as a comment).
 fn comment_above(token: &SyntaxToken) -> Option<SyntaxToken> {
     let mut before = std::iter::successors(token.prev_token(), SyntaxToken::prev_token);
     let newline = before.find(|t| t.kind() == SyntaxKind::Newline)?;
@@ -102,7 +103,7 @@ fn comment_above(token: &SyntaxToken) -> Option<SyntaxToken> {
         .filter(|t| t.kind() != SyntaxKind::Whitespace);
     let comment = line
         .next()
-        .filter(|t| t.kind() == SyntaxKind::LineComment)?;
+        .filter(|t| t.kind() == SyntaxKind::LineComment && t.text().starts_with('/'))?;
     line.next()
         .is_none_or(|t| t.kind() == SyntaxKind::Newline)
         .then_some(comment)
@@ -154,7 +155,8 @@ mod tests {
         ("{«x}", Some("**`x`**")),                                     // implicit: no definition
         ("g:{g:{x};«g}", Some("**`g[x]`**")),                          // a local function
         ("/ add\n//  two\nf:{x}\n«f", Some("**`f[x]`**\n\nadd\ntwo")), // leading comment
-        ("  /indented\n  f:1\n«f", Some("**`f`**\n\nindented")),
+        ("  /indented\nf:1\n«f", Some("**`f`**\n\nindented")),
+        (" a:1\nf:1\n«f", Some("**`f`**")),                        // a skipped line is no doc
         ("/ gap\n\nf:1\n«f", Some("**`f`**")),                    // a blank line detaches it
         ("a:1 / trailing\nf:1\n«f", Some("**`f`**")),               // not its own line
         ("/\nblock\n\\\nf:1\n«f", Some("**`f`**")),                // block comment

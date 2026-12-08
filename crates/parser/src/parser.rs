@@ -200,6 +200,8 @@ pub const COMMAND_BLANKS: [char; 3] = [' ', '\t', '\r'];
 /// they are recognised here, before the text they cover is lexed:
 /// - a `#!` line first in the script is a shebang; elsewhere `#!` is `#`
 ///   then `!`;
+/// - an indented line before the script's first column-0 code is a
+///   comment: q skips it, having no statement to join it to;
 /// - a column-0 `/` line opens a block comment closed by a column-0 `\` line;
 /// - outside one, a column-0 `\` line ends the script;
 /// - a `\r` not before a newline is a blank (it ends no line);
@@ -221,6 +223,8 @@ pub const COMMAND_BLANKS: [char; 3] = [' ', '\t', '\r'];
 /// - a clock word takes the kind q types it as ([`clock_kind`]).
 fn lex(source: &str) -> Vec<LexedToken> {
     let mut tokens = Vec::new();
+    // Has any code been lexed?
+    let mut code = false;
     let mut lexer = q_lexer::Token::lexer(source);
     loop {
         let pos = lexer.span().end;
@@ -240,7 +244,9 @@ fn lex(source: &str) -> Vec<LexedToken> {
         let new_line = pos == 0 || source[..pos].ends_with('\n');
         let line_start = new_line || tokens.last().is_some_and(|t| t.kind == SyntaxKind::KPrefix);
         let (text_col0, col0) = (new_line && start == pos, line_start && start == pos);
-        let special = if rest.starts_with('\r') && !rest.starts_with("\r\n") {
+        let special = if new_line && !text_col0 && !code && !line().is_empty() {
+            Some((SyntaxKind::LineComment, line().len()))
+        } else if rest.starts_with('\r') && !rest.starts_with("\r\n") {
             Some((SyntaxKind::Whitespace, 1))
         } else if start == 0 && rest.starts_with("#!") {
             Some((SyntaxKind::Shebang, line().len()))
@@ -282,6 +288,7 @@ fn lex(source: &str) -> Vec<LexedToken> {
         };
         if let Some((kind, len)) = special {
             tokens.push(LexedToken::new(kind, &rest[..len]));
+            code |= !kind.is_trivia();
             lexer.bump(start - pos + len);
         } else if let Some(result) = lexer.next() {
             let kind = result.map_or(SyntaxKind::Error, SyntaxKind::from_token);
@@ -325,6 +332,7 @@ fn lex(source: &str) -> Vec<LexedToken> {
                 kind,
                 &source[span.start - usize::from(sign)..span.end],
             ));
+            code |= !kind.is_trivia();
         } else {
             return tokens;
         }

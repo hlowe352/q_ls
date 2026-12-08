@@ -424,6 +424,32 @@ fn unclosed_by_column0() {
     }
 }
 
+/// q skips each indented line before a script's first column-0 code,
+/// having no statement to join it to, whatever comes between: q-ls reads
+/// it as a comment. (Not in the script oracle, whose prelude is code.)
+#[test]
+fn leading_indented_lines_are_comments() {
+    for src in [
+        " f[\nb:1",
+        " 1+`a\n\n/c\n x\n/\nblock\n\\\n\ty\nb:1",
+        " #!x\nb:1",
+        "#!x\n a:1\nb:1",
+        " \ra:1\nb:1",
+        " a:1\r\nb:1",
+    ] {
+        let p = parse(src);
+        let code: Vec<_> = (p.syntax().descendants_with_tokens())
+            .filter_map(NodeOrToken::into_token)
+            .filter(|t| !t.kind().is_trivia())
+            .map(|t| t.text().to_string())
+            .collect();
+        assert!(
+            code == ["b", ":", "1"] && p.errors.is_empty(),
+            "{src:?}: {code:?}"
+        );
+    }
+}
+
 /// A k line's statements hold no k line: an indented `k)` is opaque, so
 /// however many follow, the parser doesn't recurse into them.
 #[test]
