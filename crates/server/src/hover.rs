@@ -2,7 +2,8 @@ use crate::binder::Symbol;
 use crate::builtins::{OPERATORS, lookup_doc};
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
-use q_parser::SyntaxKind;
+use q_parser::ast::Lambda;
+use q_parser::{SyntaxKind, SyntaxToken};
 use tower_lsp_server::ls_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 
 pub fn hover(doc: &Document, pos: Position, workspace: &WorkspaceIndex) -> Option<Hover> {
@@ -35,19 +36,76 @@ pub fn hover(doc: &Document, pos: Position, workspace: &WorkspaceIndex) -> Optio
         let column = text[spelled.len().into()..].trim_start_matches('.');
         return markdown(format!("column `{column}` of **`{owner}`**"));
     }
-    match &name.symbol {
-        Symbol::Local { .. } => markdown(format!("**`{text}`**")),
-        Symbol::Global(q) if !doc.bindings().defs(&name.symbol).is_empty() => {
-            markdown(if q == text {
-                format!("**`{text}`**")
-            } else {
-                format!("`{text}` → **`{q}`**")
+    let defs = workspace.definitions(doc, &name.symbol, name.range.start());
+    let (sig, comment) = defs.first().map_or_default(|&(_, d, off)| {
+        (
+            signature(d, off).unwrap_or_default(),
+            leading_comment(d, off),
+        )
+    });
+    let heading = match (&name.symbol, defs.first()) {
+        (Symbol::Local { .. }, _) => format!("**`{text}{sig}`**"),
+        (Symbol::Global(q), Some((None, ..))) if q == text => format!("**`{text}{sig}`**"),
+        (Symbol::Global(q), Some((None, ..))) => format!("`{text}` → **`{q}{sig}`**"),
+        (Symbol::Global(q), Some(_)) => format!("**`{q}{sig}`** *(workspace)*"),
+        (Symbol::Global(_), None) => return None,
+    };
+    markdown(heading + &comment)
+}
+
+/// The parameters of the lambda the definition at `offset` assigns, as a
+/// call spells them: its signature's (`[a;b]`), else its implicit ones by
+/// rank (`{x+y}` is `[x;y]`).
+fn signature(doc: &Document, offset: u32) -> Option<String> {
+    let rank = doc.bindings().def_rank(offset)?;
+    let lambda = doc
+        .parse()
+        .syntax()
+        .covering_element(doc.bindings().function(offset)?);
+    let params: Vec<String> = match lambda.into_node().and_then(Lambda::cast)?.signature() {
+        Some(slots) => (slots.iter())
+            .map(|p| {
+                p.as_ref()
+                    .map_or_default(|p| p.to_string().trim().to_owned())
             })
-        }
-        Symbol::Global(q) => workspace
-            .resolve_global(q)
-            .and_then(|_| markdown(format!("**`{q}`** *(workspace)*"))),
+            .collect(),
+        None => ["x", "y", "z"][..rank]
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+    };
+    Some(format!("[{}]", params.join(";")))
+}
+
+/// The `/` comment lines directly above the line holding the definition at
+/// `offset`, markers stripped, as a paragraph after a blank line. A blank
+/// line, a block comment or a line of code ends them.
+fn leading_comment(doc: &Document, offset: u32) -> String {
+    let first = doc.token_at(offset as usize);
+    let lines: Vec<String> =
+        std::iter::successors(first.as_ref().and_then(comment_above), comment_above)
+            .map(|c| c.text().trim_start_matches('/').trim().to_owned())
+            .collect();
+    let text = lines.into_iter().rev().collect::<Vec<_>>().join("\n");
+    if text.is_empty() {
+        text
+    } else {
+        format!("\n\n{text}")
     }
+}
+
+/// The line comment alone on the line above the one holding `token`.
+fn comment_above(token: &SyntaxToken) -> Option<SyntaxToken> {
+    let mut before = std::iter::successors(token.prev_token(), SyntaxToken::prev_token);
+    let newline = before.find(|t| t.kind() == SyntaxKind::Newline)?;
+    let mut line = std::iter::successors(newline.prev_token(), SyntaxToken::prev_token)
+        .filter(|t| t.kind() != SyntaxKind::Whitespace);
+    let comment = line
+        .next()
+        .filter(|t| t.kind() == SyntaxKind::LineComment)?;
+    line.next()
+        .is_none_or(|t| t.kind() == SyntaxKind::Newline)
+        .then_some(comment)
 }
 
 fn operator_doc(op: &str) -> Option<String> {
@@ -60,10 +118,10 @@ mod tests {
     use super::*;
     use crate::document::Document;
 
-    fn hover_text(src: &str, cursor: usize) -> Option<String> {
+    fn hover_text(src: &str, cursor: usize, workspace: &WorkspaceIndex) -> Option<String> {
         let doc = Document::new(src.to_string(), 0);
         let pos = doc.position_of(cursor);
-        hover(&doc, pos, &WorkspaceIndex::default()).map(|h| match h.contents {
+        hover(&doc, pos, workspace).map(|h| match h.contents {
             HoverContents::Markup(m) => m.value,
             _ => String::new(),
         })
@@ -88,38 +146,53 @@ mod tests {
         ("\\d .ns\nu:([]c:3 4)\n«u.c", Some("column `c` of **`.ns.u`**")),
         (".ns.t:([]a:1 2); «.ns.t.a", Some("column `a` of **`.ns.t`**")),
         ("a.b:([]c:1 2); «a.b.c", Some("column `c` of **`a.b`**")), // the longest defined prefix
+        ("f:{[a;b] a}; «f", Some("**`f[a;b]`**")),                    // signature
+        ("f:{y}; «f", Some("**`f[x;y]`**")),                           // implicit params by rank
+        ("f:{1}; «f", Some("**`f[x]`**")),
+        ("f:{x}/; «f", Some("**`f`**")),                               // a lambda only
+        ("f:{[a] «a}", Some("**`a`**")),
+        ("{«x}", Some("**`x`**")),                                     // implicit: no definition
+        ("g:{g:{x};«g}", Some("**`g[x]`**")),                          // a local function
+        ("/ add\n//  two\nf:{x}\n«f", Some("**`f[x]`**\n\nadd\ntwo")), // leading comment
+        ("  /indented\n  f:1\n«f", Some("**`f`**\n\nindented")),
+        ("/ gap\n\nf:1\n«f", Some("**`f`**")),                    // a blank line detaches it
+        ("a:1 / trailing\nf:1\n«f", Some("**`f`**")),               // not its own line
+        ("/\nblock\n\\\nf:1\n«f", Some("**`f`**")),                // block comment
+        ("/ c\na:1;f:1\n«f", Some("**`f`**\n\nc")),                 // the comment of its line
+        ("/ c\n(f):{x}\n«f", Some("**`f[x]`**\n\nc")),
+        ("/ c\n`f set {x}\n«f", Some("**`f[x]`**\n\nc")),
+        ("/ c\r\nf:1\r\n«f", Some("**`f`**\n\nc")),
+        ("/ c\n  \nf:1\n«f", Some("**`f`**")),                     // a blank line of spaces
+        ("g:{\n  / in\n  h:{x}; «h}", Some("**`h[x]`**\n\nin")),
+        ("f:{[]1}; «f", Some("**`f[]`**")),
+        ("f:{[;]1}; «f", Some("**`f[;]`**")),                          // empty slots count
+        ("f:{ [a;\n b] a}; «f", Some("**`f[a;b]`**")),                // the signature's names only
+        ("\\d .ns\n/ doc\nf:{x}\n\\d .\n«.ns.f", Some("**`.ns.f[x]`**\n\ndoc")),
     ];
 
     #[test]
     fn hover_cases() {
         for (case, want) in CASES {
             let (src, cursor, _) = crate::workspace_index::tests::markers(case);
-            assert_eq!(hover_text(&src, cursor).as_deref(), *want, "case {case:?}");
+            assert_eq!(
+                hover_text(&src, cursor, &WorkspaceIndex::default()).as_deref(),
+                *want,
+                "case {case:?}"
+            );
         }
     }
 
     #[test]
-    fn workspace_cross_file_hover_shows_name() {
-        use crate::workspace_index::WorkspaceIndex;
-        // torq.q defines .proc.cp; cache.q references it
-        let torq_src = "\\d .proc\n$[1b;[cp:{.z.p}];[cp:{.z.P}]];\n\\d .";
-        let torq_uri: tower_lsp_server::ls_types::Uri = "file:///TorQ/torq.q".parse().unwrap();
-        let mut idx = WorkspaceIndex::default();
-        idx.insert(torq_uri, Document::new(torq_src.to_string(), 0));
-
-        let cache_src = "\\d .cache\nadd:{[f] now:.proc.cp[];now}\n\\d .";
-        let cache_doc = Document::new(cache_src.to_string(), 0);
-        let offset = cache_src.find(".proc.cp").unwrap();
-        let pos = cache_doc.position_of(offset);
-
-        let result = hover(&cache_doc, pos, &idx);
-        let text = result.map_or_default(|h| match h.contents {
-            HoverContents::Markup(m) => m.value,
-            _ => String::new(),
-        });
-        assert!(
-            text.contains(".proc.cp"),
-            "expected .proc.cp in hover; got: {text}"
+    fn hover_shows_a_definition_in_another_file() {
+        let ws = crate::workspace_index::tests::index(&[(
+            "a.q",
+            "\\d .proc\n// now\ncp:{[t] .z.p}\n\\d .",
+        )]);
+        let src = "\\d .cache\nadd:{.proc.cp[]}";
+        let text = hover_text(src, src.find(".proc").unwrap(), &ws);
+        assert_eq!(
+            text.as_deref(),
+            Some("**`.proc.cp[t]`** *(workspace)*\n\nnow")
         );
     }
 }

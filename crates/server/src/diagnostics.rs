@@ -154,12 +154,7 @@ fn rank_warnings<'a>(
                     .defs(&symbol)
                     .iter()
                     .map(|&off| bindings.def_rank(off));
-                let elsewhere = match &symbol {
-                    Symbol::Global(q) => workspace.resolve_global(q).map_or(&[][..], Vec::as_slice),
-                    Symbol::Local { .. } => &[],
-                };
-                let elsewhere = elsewhere
-                    .iter()
+                let elsewhere = (workspace.sites(&symbol).iter())
                     .map(|(uri, off)| workspace.get(uri)?.bindings().def_rank(*off));
                 // Every definition must assign a lambda; the highest rank counts.
                 let ranks: Option<Vec<usize>> = here.chain(elsewhere).collect();

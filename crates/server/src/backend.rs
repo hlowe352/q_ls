@@ -457,6 +457,7 @@ impl LanguageServer for QLanguageServer {
         let uri = &tdp.text_document.uri;
         self.with_doc(uri, |doc, ws| {
             crate::goto_def::goto_definition(doc, tdp.position, uri, ws)
+                .map(GotoDefinitionResponse::Array)
         })
         .await
     }

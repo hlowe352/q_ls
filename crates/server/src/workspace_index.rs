@@ -3,7 +3,7 @@
 
 use crate::binder::{Name, Symbol};
 use crate::document::Document;
-use q_parser::TextRange;
+use q_parser::{TextRange, TextSize};
 use smol_str::SmolStr;
 use std::collections::HashMap;
 use tower_lsp_server::ls_types::Uri;
@@ -47,6 +47,14 @@ impl WorkspaceIndex {
         self.globals.get(name)
     }
 
+    /// Where the workspace defines `symbol`: none for a local.
+    pub fn sites(&self, symbol: &Symbol) -> &[(Uri, u32)] {
+        match symbol {
+            Symbol::Global(q) => self.resolve_global(q).map_or(&[], Vec::as_slice),
+            Symbol::Local { .. } => &[],
+        }
+    }
+
     pub fn files(&self) -> impl Iterator<Item = (&Uri, &Document)> {
         self.files.iter()
     }
@@ -67,6 +75,26 @@ impl WorkspaceIndex {
     /// workspace ([`Name::target`]).
     pub fn target(&self, doc: &Document, name: &Name) -> (Symbol, TextRange) {
         name.target(|q| self.is_defined(doc, q))
+    }
+
+    /// Where `symbol`, read at `at` in `doc`, is defined: its nearest
+    /// definition in `doc` ([`Bindings::definition`], with no uri), else,
+    /// for a global, each one in the workspace.
+    ///
+    /// [`Bindings::definition`]: crate::binder::Bindings::definition
+    pub fn definitions<'a>(
+        &'a self,
+        doc: &'a Document,
+        symbol: &Symbol,
+        at: TextSize,
+    ) -> Vec<(Option<&'a Uri>, &'a Document, u32)> {
+        if let Some(def) = doc.bindings().definition(symbol, at) {
+            return vec![(None, doc, def)];
+        }
+        let sites = self.sites(symbol).iter();
+        sites
+            .filter_map(|(u, off)| Some((Some(u), self.get(u)?, *off)))
+            .collect()
     }
 
     /// Each name reading `symbol`, with the part that spells it
