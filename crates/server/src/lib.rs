@@ -97,10 +97,14 @@ pub fn reference_workspace(sources: &[String]) -> impl Fn() -> usize {
 /// positions. A copy of the result is open in another file, so cross-file
 /// paths run too, and each token boundary must map to an editor
 /// position and back. Completion depends on the cursor only through
-/// [`completion::prefix`], so it runs once per distinct prefix.
+/// [`completion::prefix`], so it runs once per distinct prefix, and each
+/// call hierarchy request once per item.
 #[doc(hidden)]
 pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
-    use tower_lsp_server::ls_types::{Position, Range, TextDocumentContentChangeEvent};
+    use std::collections::HashSet;
+    use tower_lsp_server::ls_types::{
+        CallHierarchyItem, Position, Range, TextDocumentContentChangeEvent,
+    };
     let [uri, other]: [Uri; 2] = ["file:///fuzz.q", "file:///other.q"].map(|u| u.parse().unwrap());
     let mut doc = document::Document::new(text.to_string(), 0);
     let changes = edits
@@ -121,7 +125,8 @@ pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
     semantic::semantic_tokens(doc);
     symbols::document_symbols(doc);
     workspace_symbols::workspace_symbols(&workspace, "");
-    let mut prefixes = std::collections::HashSet::new();
+    let mut prefixes = HashSet::new();
+    let (mut incoming_done, mut outgoing_done) = (HashSet::new(), HashSet::new());
     let tokens = syntax::tokens(&doc.parse().syntax()).filter(|t| !t.kind().is_trivia());
     for offset in tokens
         .map(|t| usize::from(t.text_range().start()))
@@ -141,10 +146,19 @@ pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
         references::find_references(doc, pos, true, &uri, &workspace);
         rename::prepare_rename(doc, pos, &workspace);
         rename::rename(doc, pos, "renamed", &uri, &workspace);
+        // Each request once per item: a script's item spans all of it, so
+        // walking it again at every token made this quadratic.
+        let key = |i: &CallHierarchyItem| (i.uri.clone(), i.selection_range);
         for item in call_hierarchy::prepare(doc, pos, &uri, &workspace) {
-            call_hierarchy::outgoing(&item, &workspace);
-            for call in call_hierarchy::incoming(&item, &workspace) {
-                call_hierarchy::outgoing(&call.from, &workspace);
+            if incoming_done.insert(key(&item)) {
+                for call in call_hierarchy::incoming(&item, &workspace) {
+                    if outgoing_done.insert(key(&call.from)) {
+                        call_hierarchy::outgoing(&call.from, &workspace);
+                    }
+                }
+            }
+            if outgoing_done.insert(key(&item)) {
+                call_hierarchy::outgoing(&item, &workspace);
             }
         }
     }
