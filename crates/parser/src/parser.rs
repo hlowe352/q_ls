@@ -217,16 +217,16 @@ fn lex(source: &str) -> Vec<LexedToken> {
         // The rest of the line, read only where needed: read for every token,
         // it made a long line quadratic.
         let line = || &rest[..rest.find(['\r', '\n']).unwrap_or(rest.len())];
-        // A `k)` starts a q line for the k code after it.
-        let line_start = pos == 0
-            || source[..pos].ends_with('\n')
-            || tokens.last().is_some_and(|t| t.kind == SyntaxKind::KPrefix);
-        let col0 = line_start && start == pos;
+        // A `k)` starts a q line for the k code after it, though not a line
+        // of text: `k)/` opens no block comment, `k)\` ends no script.
+        let new_line = pos == 0 || source[..pos].ends_with('\n');
+        let line_start = new_line || tokens.last().is_some_and(|t| t.kind == SyntaxKind::KPrefix);
+        let (text_col0, col0) = (new_line && start == pos, line_start && start == pos);
         let special = if start == 0 && rest.starts_with("#!") {
             Some((SyntaxKind::Shebang, line().len()))
-        } else if col0 && line().trim_end() == "/" {
+        } else if text_col0 && line().trim_end() == "/" {
             Some((SyntaxKind::CommentBlock, block_comment_len(rest)))
-        } else if col0 && line().trim_end() == "\\" {
+        } else if text_col0 && line().trim_end() == "\\" {
             Some((SyntaxKind::CommentBlock, rest.len()))
         } else if col0 && rest.starts_with('\\') {
             // q exits at `\\` alone with no line joined, or before a blank

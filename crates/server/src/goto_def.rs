@@ -56,6 +56,8 @@ pub mod tests {
         "k)\\d .ns\n»a:1\n\\d .\n«.ns.a",                    // ...and `\d` a command
         "k)k)»d:4\nx:«d",                                    // ...as does a `k)` line in one
         "»c:1\nk)/ c:2\nx:«c",                               // ...and `/` a comment
+        "k)/\n»b:2\nx:«b",                                   // ...but opens no block comment
+        "k)\\\n»b:2\nx:«b",                                  // ...nor ends the script
         "f:{x}; ».z.pg:{f x}; «.z.pg 1",                    // a q handler the script sets
         "\\d .n\n»f:{x}\n\\d .\n`«.n.f[2]",                      // an applied qualified symbol
         "»f:{x}\n\\d .n\ng:{`«..f 2}",                          // ...`..` is the root
