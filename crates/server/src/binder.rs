@@ -595,12 +595,14 @@ struct NamedSymbol {
 /// assign it (`` `t upsert x ``, `` set[`a;1] ``), or a global a
 /// [functional amend](amended) changes. For `set`, which replaces the value
 /// (`upsert` and `insert` add rows), and an amend that replaces it whole,
-/// also the value.
+/// also the value. `` `. `` and `` `.. `` name no global.
 fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
     let symbol = Literal::cast(lit.clone())?;
-    let name = symbol.symbol().filter(|s| !s.is_empty())?;
+    let name = symbol
+        .symbol()
+        .filter(|s| !matches!(s.as_str(), "" | "." | ".."))?;
     let token = symbol.token()?;
-    if let Some(named) = amended(lit, &token, &name) {
+    if let Some(named) = amended(lit, &token) {
         return Some(named);
     }
     let named = |role, value| NamedSymbol {
@@ -611,8 +613,7 @@ fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
     };
     // Only a qualified symbol names one global wherever it runs.
     if applied(lit) {
-        return (name.starts_with('.') && !matches!(name.as_str(), "." | ".."))
-            .then(|| named(Role::Use, None));
+        return name.starts_with('.').then(|| named(Role::Use, None));
     }
     // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q, and
     // an item of a vector is no operand or argument, so the match rejects it.
@@ -701,7 +702,7 @@ fn word(node: Option<SyntaxNode>, words: &[&str]) -> bool {
 }
 
 /// A global that a functional [`Amend`] changes, named by the symbol
-/// `token` (`name`) of `lit`: the amend's target (`` @[`a;0;neg] ``), or,
+/// `token` of `lit`: the amend's target (`` @[`a;0;neg] ``), or,
 /// where that is a [namespace](amended_namespace), each symbol of the
 /// index, which names an entry of it (`` @[`.;`f;:;v] `` is root `f`,
 /// `` @[`.ns;`a`b;…] `` is `.ns.a` and `.ns.b`). A namespace indexed by
@@ -709,8 +710,8 @@ fn word(node: Option<SyntaxNode>, words: &[&str]) -> bool {
 /// entry can't be named. The value is known where the amend assigns the
 /// whole of it: `` .[`f;();:;v] ``, `` @[`.;`f;:;v] ``. Even an amend that
 /// selects no item changes the global, defining it as `()` if it is
-/// undefined (`` @[`p;();:;1] ``). `` `. `` and `` `.. `` name no global.
-fn amended(lit: &SyntaxNode, token: &SyntaxToken, name: &str) -> Option<NamedSymbol> {
+/// undefined (`` @[`p;();:;1] ``).
+fn amended(lit: &SyntaxNode, token: &SyntaxToken) -> Option<NamedSymbol> {
     // A symbol vector's item is an entry name; anything else is the
     // argument itself.
     let vector = ast::vector_of(lit);
@@ -718,9 +719,7 @@ fn amended(lit: &SyntaxNode, token: &SyntaxToken, name: &str) -> Option<NamedSym
     // Whether it replaces the whole global, and whether the value is the
     // global's, not an item's of a vector the index names.
     let (whole, known, ns) = match (i, amended_namespace(&amend)) {
-        (0, None) if vector.is_none() && !matches!(name, "." | "..") => {
-            (amend.selects_all(), true, None)
-        }
+        (0, None) if vector.is_none() => (amend.selects_all(), true, None),
         (1, Some(ns)) => (true, vector.is_none(), Some(ns)),
         _ => return None,
     };
@@ -837,6 +836,28 @@ mod tests {
                 .map(usize::from)
                 .collect();
             assert_eq!(got, want, "{case}");
+        }
+    }
+
+    #[test]
+    fn dot_and_dot_dot_name_no_global() {
+        // `` `. `` is the root namespace and `` `.. `` the empty name: no
+        // name a script reads.
+        #[rustfmt::skip]
+        let cases = [
+            ("`. set 1", &[][..]),
+            ("`.. set 2", &[]),
+            ("`.. upsert 2", &[]),
+            ("`. insert 2", &[]),
+            ("set[`.;1]", &[]),
+            ("(`.) set 1", &[]),
+            ("@[`.ns;`.;:;1]", &[]),
+            ("@[`.;`.`..`a;:;1 2 3]", &["a"]),
+        ];
+        for (src, want) in cases {
+            let d = doc(src);
+            let got: Vec<_> = d.bindings().globals().map(|(n, _)| n).collect();
+            assert_eq!(got, want, "{src}");
         }
     }
 
