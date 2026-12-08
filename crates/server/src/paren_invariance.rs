@@ -1,10 +1,10 @@
-//! q reads through parentheses (`(a):1` is `a:1`, `(set)[`t;1]` is
-//! `set[`t;1]`), so wrapping any expression in them must not change what
-//! the binder or document symbols make of a statement. The one exception is
-//! a view (`a::1` first on a line), which is no view in parentheses:
-//! `(a::1)` and `(a)::1` assign under `\d`. Checked by wrapping,
-//! one at a time, each expression of every fixture statement and of
-//! [`CASES`].
+//! Parentheses around a name or a noun change nothing in q (`(a):1` is
+//! `a:1`, `(set)[`t;1]` is `set[`t;1]`), so wrapping one must not change
+//! what the binder or document symbols make of a statement. Only those are
+//! wrapped ([`wrappable`]): parentheses make a verb a noun (`(+) x` is
+//! flip), and change an item of vector notation and a view (`(a)::1`
+//! assigns under `\d`). Checked by wrapping, one at a time, each
+//! expression of every fixture statement and of [`CASES`].
 
 use std::fmt::Write as _;
 

@@ -1,9 +1,12 @@
 //! Typed views over the CST. Each view names one q construct and each
 //! accessor answers one question about it, so rules combine them instead of
 //! decoding node shapes. A view never panics: error recovery can leave any
-//! part missing, so parts are `Option`s. Parentheses are transparent, as in
-//! q (`(a):1` is `a:1`): views read down through them ([`unparen`]) and out
-//! through them ([`outer`]).
+//! part missing, so parts are `Option`s. Parentheses around a name or a
+//! noun change nothing (`(a):1` is `a:1`), so views read down through them
+//! ([`unparen`]) and out through them ([`outer`]). They do change a verb,
+//! which becomes a noun (`(+) x` is k's monadic `+`, flip; `+ x` is an
+//! error), an item of vector notation (`(1) 2` applies `1`), and a view
+//! ([`Assign::is_view`]).
 
 use crate::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken};
 
