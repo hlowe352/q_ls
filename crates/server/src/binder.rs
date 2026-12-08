@@ -604,7 +604,7 @@ fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
         .symbol()
         .filter(|s| !matches!(s.as_str(), "" | "." | ".."))?;
     let token = symbol.token()?;
-    if let Some(named) = amended(lit, &token) {
+    if let Some(named) = amended(lit, &token, &name) {
         return Some(named);
     }
     let named = |role, value| NamedSymbol {
@@ -707,13 +707,16 @@ fn word(node: Option<SyntaxNode>, words: &[&str]) -> bool {
 /// `token` of `lit`: the amend's target (`` @[`a;0;neg] ``), or,
 /// where that is a [namespace](amended_namespace), each symbol of the
 /// index, which names an entry of it (`` @[`.;`f;:;v] `` is root `f`,
-/// `` @[`.ns;`a`b;…] `` is `.ns.a` and `.ns.b`). A namespace indexed by
+/// `` @[`.ns;`a`b;…] `` is `.ns.a` and `.ns.b`); a symbol holding a `.`
+/// names an entry no name reads, as q reads a dotted name as a path
+/// (`` @[`.ns;`.x;…] `` makes no `.x`, `` @[`.;`c.d;…] `` no `c.d`). A
+/// namespace indexed by
 /// anything else is itself the global changed (`` @[`.ns;k;:;v] ``): its
 /// entry can't be named. The value is known where the amend assigns the
 /// whole of it: `` .[`f;();:;v] ``, `` @[`.;`f;:;v] ``. Even an amend that
 /// selects no item changes the global, defining it as `()` if it is
 /// undefined (`` @[`p;();:;1] ``).
-fn amended(lit: &SyntaxNode, token: &SyntaxToken) -> Option<NamedSymbol> {
+fn amended(lit: &SyntaxNode, token: &SyntaxToken, name: &str) -> Option<NamedSymbol> {
     // A symbol vector's item is an entry name; anything else is the
     // argument itself.
     let vector = ast::vector_of(lit);
@@ -722,7 +725,7 @@ fn amended(lit: &SyntaxNode, token: &SyntaxToken) -> Option<NamedSymbol> {
     // global's, not an item's of a vector the index names.
     let (whole, known, ns) = match (i, amended_namespace(&amend)) {
         (0, None) if vector.is_none() => (amend.selects_all(), true, None),
-        (1, Some(ns)) => (true, vector.is_none(), Some(ns)),
+        (1, Some(ns)) if !name.contains('.') => (true, vector.is_none(), Some(ns)),
         _ => return None,
     };
     Some(NamedSymbol {
@@ -855,6 +858,13 @@ mod tests {
             ("(`.) set 1", &[]),
             ("@[`.ns;`.;:;1]", &[]),
             ("@[`.;`.`..`a;:;1 2 3]", &["a"]),
+            // A namespace's key holding a `.` names an entry no name
+            // reads: `` key `.ns `` holds `` `.x ``, but `.x` is undefined.
+            ("@[`.ns;`.x;:;5]", &[]),
+            ("@[`.;`..y;:;6]", &[]),
+            ("@[`.;`c.d;:;3]", &[]),
+            ("@[`.ns;`a.b;:;2]", &[]),
+            ("@[`.;`.z9`b;:;7 8]", &["b"]),
         ];
         for (src, want) in cases {
             let d = doc(src);
