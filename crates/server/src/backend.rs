@@ -116,6 +116,8 @@ impl State {
         Some((uri.clone(), diags, doc.version()))
     }
 
+    /// Every open file's diagnostics: a change to any file can change
+    /// another's (a global defined or removed, a lambda's rank).
     fn open_diagnostics(&self) -> Vec<(Uri, Vec<Diagnostic>, i32)> {
         self.open
             .iter()
@@ -350,9 +352,8 @@ impl LanguageServer for QLanguageServer {
 
         let mut st = self.state.write().await;
         st.open.insert(uri.clone());
-        st.index
-            .insert(uri.clone(), Document::new(doc.text, doc.version));
-        Self::publish(&self.client, st, |st| st.diagnostics(&uri)).await;
+        st.index.insert(uri, Document::new(doc.text, doc.version));
+        Self::publish(&self.client, st, State::open_diagnostics).await;
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
@@ -362,8 +363,8 @@ impl LanguageServer for QLanguageServer {
             return;
         };
         doc.apply_changes(params.content_changes, params.text_document.version);
-        st.index.insert(uri.clone(), doc);
-        Self::publish(&self.client, st, |st| st.diagnostics(&uri)).await;
+        st.index.insert(uri, doc);
+        Self::publish(&self.client, st, State::open_diagnostics).await;
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
