@@ -314,8 +314,9 @@ fn check(dir: &Path, path: &str) -> (Option<i32>, String, String) {
 }
 
 /// `q-ls check` prints the diagnostics of the files under its path,
-/// relative to the current directory, with the root's config, and exits 1
-/// if there are any, 0 if none, 2 if the path holds no indexed `.q` file.
+/// relative to the current directory, each with the nearest config above
+/// it, and exits 1 if there are any, 0 if none, 2 if the path holds no
+/// indexed `.q` file.
 #[test]
 fn check_prints_diagnostics_under_a_path() {
     let ws = Workspace::new(
@@ -345,6 +346,12 @@ fn check_prints_diagnostics_under_a_path() {
     for path in ["missing", "ign.q", ".gitignore"] {
         assert_eq!(run(path), (Some(2), String::new()), "{path}");
     }
+    // A config in a sub-directory (a git submodule's) replaces the root's
+    // for the files under it.
+    ws.write("sub/.q-ls.json", r#"{ "suppress_unresolved": ["bar"] }"#);
+    let g = "sub/c.q:1:1: warning: unresolved reference `g`\n";
+    assert_eq!(run("sub"), (Some(1), g.to_string()));
+    std::fs::remove_file(ws.0.join("sub/.q-ls.json")).unwrap();
     // A config q-ls can't read is reported, and the defaults apply.
     ws.write(".q-ls.json", "{bad");
     let (code, out, err) = check(&ws.0, "sub");
@@ -763,7 +770,8 @@ fn watched_changes_reload_config_and_republish() {
     };
 
     // Each check takes the *next* publish for main.q, so an extra or wrong
-    // one fails it. A `.q-ls.json` below the root is not a config.
+    // one fails it. A `.q-ls.json` below main.q's directory is not its
+    // config.
     let next = |s: &mut Server| messages(&s.diagnostics(&main));
     let unresolved = |names: &[&str]| -> Vec<String> {
         names
@@ -774,6 +782,12 @@ fn watched_changes_reload_config_and_republish() {
     std::fs::create_dir_all(ws.0.join("sub")).unwrap();
     ws.write("sub/.q-ls.json", r#"{"suppress_unresolved": ["helper"]}"#);
     changed(&mut s, "sub/.q-ls.json", 1);
+    assert_eq!(next(&mut s), unresolved(&["dynName", "helper"]));
+    // One outside every root is no config: nothing is published.
+    s.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({ "changes": [{ "uri": "file:///elsewhere/.q-ls.json", "type": 1 }] }),
+    );
     ws.write(".q-ls.json", r#"{"suppress_unresolved": ["dynName"]}"#);
     changed(&mut s, ".q-ls.json", 1);
     assert_eq!(next(&mut s), unresolved(&["helper"]));

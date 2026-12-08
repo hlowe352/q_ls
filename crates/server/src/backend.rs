@@ -8,16 +8,14 @@ use tower_lsp_server::jsonrpc::Result;
 use tower_lsp_server::ls_types::*;
 use tower_lsp_server::{Client, LanguageServer};
 
-use crate::config::Config;
+use crate::config::Configs;
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 
 /// An indexed root: a workspace folder's git root (or the folder, outside
-/// git), with its `.q-ls.json`. A closed file stays indexed only while a
-/// root contains it.
+/// git). A closed file stays indexed only while a root contains it.
 #[derive(Default)]
 struct Root {
-    config: Config,
     /// The client's workspace folders in this root.
     folders: HashSet<PathBuf>,
     /// Found from an opened file: kept when its folders go.
@@ -35,12 +33,13 @@ struct State {
     index: WorkspaceIndex,
     open: HashSet<Uri>,
     roots: BTreeMap<PathBuf, Root>,
+    /// The `.q-ls.json` of each directory in a root.
+    configs: Configs,
 }
 
 impl State {
     /// The innermost root containing `path`: of the roots that are its
-    /// prefixes, the greatest. (A file left by a removed nested root, kept
-    /// for the root around it, takes that root's config.)
+    /// prefixes, the greatest.
     fn root_of(&self, path: &Path) -> Option<&Root> {
         self.roots
             .iter()
@@ -64,11 +63,15 @@ impl State {
     }
 
     /// Forget the workspace folder `folder`, and its root once nothing
-    /// keeps it, with the closed files no root contains any more.
+    /// keeps it, with the closed files and configs no root contains any
+    /// more.
     fn remove_folder(&mut self, folder: &Path) {
         self.roots.retain(|_, root| {
             !(root.folders.remove(folder) && root.folders.is_empty() && !root.opened)
         });
+        let roots = &self.roots;
+        self.configs
+            .retain(|dir| roots.keys().any(|root| dir.starts_with(root)));
         let gone: Vec<Uri> = self
             .index
             .files()
@@ -81,34 +84,32 @@ impl State {
         }
     }
 
-    /// Add the scanned `files` of `root` to the index (open documents keep
-    /// the editor's text) and mark it indexed; whether `root` is still a
-    /// root.
-    fn add_indexed(&mut self, root: &Path, files: Vec<(Uri, Document)>) -> bool {
-        let Some(r) = self.roots.get_mut(root) else {
-            return false;
-        };
-        r.indexed = true;
+    /// Add the scanned `files` and `configs` of `root` (open documents keep
+    /// the editor's text) and mark it indexed; the configs' load statuses,
+    /// or `None` if `root` is no longer a root.
+    fn add_indexed(
+        &mut self,
+        root: &Path,
+        files: Vec<(Uri, Document)>,
+        configs: &[PathBuf],
+    ) -> Option<Vec<String>> {
+        self.roots.get_mut(root)?.indexed = true;
         for (uri, doc) in files {
             if !self.open.contains(&uri) {
                 self.index.insert(uri, doc);
             }
         }
-        true
+        Some(configs.iter().map(|dir| self.configs.load(dir)).collect())
     }
 
-    /// Diagnostics for `uri`, with the config of the root containing it:
-    /// only those reading no other file while any root is being indexed,
-    /// as names resolve across every root.
+    /// Diagnostics for `uri`, with its config: only those reading no other
+    /// file while any root is being indexed, as names resolve across every
+    /// root.
     fn diagnostics(&self, uri: &Uri) -> Option<(Uri, Vec<Diagnostic>, i32)> {
         let doc = self.index.get(uri)?;
         let diags = if self.roots.values().all(|r| r.indexed) {
-            let default = Config::default();
-            let config = uri
-                .to_file_path()
-                .and_then(|p| self.root_of(&p))
-                .map_or(&default, |root| &root.config);
-            crate::diagnostics::compute_diagnostics(doc, &self.index, config)
+            let path = uri.to_file_path().unwrap_or_default();
+            crate::diagnostics::compute_diagnostics(doc, &self.index, self.configs.of(&path))
         } else {
             crate::diagnostics::syntax_diagnostics(doc).collect()
         };
@@ -173,26 +174,24 @@ impl QLanguageServer {
         }
     }
 
-    /// Load `root`'s `.q-ls.json` into its config and log the status;
-    /// whether `root` is (still) a root.
-    async fn load_config(&self, root: &Path) -> bool {
-        let (config, status) = Config::load(root);
-        {
+    /// Load the `.q-ls.json` of `dir`, in a root, and log the status;
+    /// whether `dir` is in a root.
+    async fn load_config(&self, dir: &Path) -> bool {
+        let status = {
             let mut st = self.state.write().await;
-            let Some(r) = st.roots.get_mut(root) else {
+            if st.root_of(dir).is_none() {
                 return false;
-            };
-            r.config = config;
-        }
+            }
+            st.configs.load(dir)
+        };
         self.client.log_message(MessageType::INFO, status).await;
         true
     }
 
-    /// Load `.q-ls.json` from `root` and index its `.q` files in the
+    /// Index the `.q` files and `.q-ls.json` configs of `root` in the
     /// background, then re-publish diagnostics for open documents. A scan
     /// that finishes after its root was removed is dropped.
     async fn index_workspace(&self, root: PathBuf) {
-        self.load_config(&root).await;
         let msg = format!("q-ls: indexing workspace at {}", root.display());
         self.client.log_message(MessageType::INFO, msg).await;
 
@@ -200,17 +199,20 @@ impl QLanguageServer {
         let client = self.client.clone();
         tokio::spawn(async move {
             let dir = root.clone();
-            let scan = tokio::task::spawn_blocking(move || collect_q_files(&dir));
+            let scan = tokio::task::spawn_blocking(move || scan(&dir));
             // The scan drops unreadable files, so only a parser panic (which
             // the fuzzer guards against) fails it: the panic hook reports it,
             // and the root counts as scanned, so other files' checks still run.
-            let files = scan.await.unwrap_or_default();
+            let (files, configs) = scan.await.unwrap_or_default();
             let n = files.len();
             let mut st = state.write().await;
-            if !st.add_indexed(&root, files) {
+            let Some(statuses) = st.add_indexed(&root, files, &configs) else {
                 return;
-            }
+            };
             Self::publish(&client, st, State::open_diagnostics).await;
+            for status in statuses {
+                client.log_message(MessageType::INFO, status).await;
+            }
             let msg = format!("q-ls: indexed {n} .q files");
             client.log_message(MessageType::INFO, msg).await;
         });
@@ -393,7 +395,7 @@ impl LanguageServer for QLanguageServer {
         }
     }
 
-    /// Disk changes: a root's `.q-ls.json` reloads that root's config; a
+    /// Disk changes: a `.q-ls.json` in a root reloads that config; a
     /// `.q` file under a root (and not open) is re-read or dropped. If
     /// anything changed, open documents' diagnostics are re-published.
     async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
@@ -411,8 +413,8 @@ impl LanguageServer for QLanguageServer {
             }
         }
         let mut changed = false;
-        for root in &configs {
-            changed |= self.load_config(root).await;
+        for dir in &configs {
+            changed |= self.load_config(dir).await;
         }
         let mut st = self.state.write().await;
         for (uri, path, typ) in files {
@@ -579,20 +581,32 @@ fn find_git_root(path: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// Parse every `.q` file under `root`, keyed by canonical URI. Honours
-/// `.gitignore`/`.ignore` files and skips hidden directories, the same way
-/// ripgrep does.
-pub(crate) fn collect_q_files(root: &Path) -> Vec<(Uri, Document)> {
-    ignore::WalkBuilder::new(root)
-        .build()
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "q"))
-        .filter_map(|e| {
-            let text = std::fs::read_to_string(e.path()).ok()?;
-            let uri = Uri::from_file_path(e.path().canonicalize().ok()?)?;
-            Some((uri, Document::new(text, 0)))
-        })
-        .collect()
+/// Parse every `.q` file under `root`, keyed by canonical URI, and list
+/// the directories holding a `.q-ls.json`. Honours `.gitignore`/`.ignore`
+/// files and skips hidden directories, the same way ripgrep does.
+pub(crate) fn scan(root: &Path) -> (Vec<(Uri, Document)>, Vec<PathBuf>) {
+    let mut files = Vec::new();
+    let mut configs = Vec::new();
+    for entry in ignore::WalkBuilder::new(root).build().flatten() {
+        let path = entry.path();
+        let dir = entry.file_type().is_some_and(|t| t.is_dir());
+        if dir && path.join(".q-ls.json").is_file() {
+            configs.push(path.to_path_buf());
+        }
+        if path.extension().is_some_and(|x| x == "q")
+            && let Some(file) = read_q_file(path)
+        {
+            files.push(file);
+        }
+    }
+    (files, configs)
+}
+
+/// The `.q` file at `path`, keyed by canonical URI, if readable.
+fn read_q_file(path: &Path) -> Option<(Uri, Document)> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let uri = Uri::from_file_path(path.canonicalize().ok()?)?;
+    Some((uri, Document::new(text, 0)))
 }
 
 #[cfg(test)]
@@ -623,6 +637,32 @@ mod tests {
         assert!(st.root_of(&path("/s-other/y.q")).is_none());
     }
 
+    /// A root's scanned configs apply to its files until the root goes.
+    #[test]
+    fn configs_go_with_their_root() {
+        let root = std::env::temp_dir().join(format!("q-ls-root-config-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(".q-ls.json"), r#"{"suppress_unresolved": ["g"]}"#).unwrap();
+        let suppressed = |st: &State| {
+            !st.configs
+                .of(&root.join("x.q"))
+                .suppress_unresolved
+                .is_empty()
+        };
+        let mut st = State::default();
+        st.add_root(root.clone(), Some(root.clone()));
+        let statuses = st
+            .add_indexed(&root, vec![], std::slice::from_ref(&root))
+            .unwrap();
+        assert!(
+            suppressed(&st) && statuses[0].contains("loaded"),
+            "{statuses:?}"
+        );
+        st.remove_folder(&root);
+        assert!(!suppressed(&st));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     /// Files get the diagnostics that read other files only once every
     /// root is indexed: before, `helper` from lib.q isn't known yet.
     #[test]
@@ -648,7 +688,10 @@ mod tests {
 
         let lib = (file("lib.q"), Document::new("helper:1".into(), 0));
         let editor = (file("main.q"), Document::new("disk".into(), 0));
-        assert!(st.add_indexed(Path::new("/r"), vec![lib, editor]));
+        assert!(
+            st.add_indexed(Path::new("/r"), vec![lib, editor], &[])
+                .is_some()
+        );
         let mut want = syntax;
         want.push("unresolved reference `ghost`".to_string());
         assert_eq!(
@@ -656,18 +699,18 @@ mod tests {
             want,
             "open text kept, workspace checks added"
         );
-        assert!(!st.add_indexed(Path::new("/gone"), vec![]));
+        assert!(st.add_indexed(Path::new("/gone"), vec![], &[]).is_none());
 
         // A second root scanning holds them back again, in every root:
         // `ghost` may be defined there.
         st.add_root(PathBuf::from("/s"), None);
         assert_eq!(messages(&st), want[..want.len() - 1]);
-        assert!(st.add_indexed(Path::new("/s"), vec![]));
+        assert!(st.add_indexed(Path::new("/s"), vec![], &[]).is_some());
         assert_eq!(messages(&st), want);
     }
 
     #[test]
-    fn collect_q_files_honours_ignores_and_finds_git_root() {
+    fn scan_honours_ignores_and_finds_git_root() {
         let root = std::env::temp_dir().join(format!("q-ls-backend-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for (path, text) in [
@@ -679,13 +722,17 @@ mod tests {
             ("ignored/b.q", "b:1"),
             ("fixtures/c.q", "c:1"),
             (".hidden/d.q", "d:1"),
+            ("my dir/.q-ls.json", "{}"),
+            ("ignored/.q-ls.json", "{}"),
+            (".hidden/.q-ls.json", "{}"),
         ] {
             let path = root.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
 
-        let files = collect_q_files(&root);
+        let (files, configs) = scan(&root);
+        assert_eq!(configs, [root.join("my dir")]);
         let uris: Vec<&str> = files.iter().map(|(u, _)| u.as_str()).collect();
         assert_eq!(uris.len(), 1, "only my dir/a.q expected: {uris:?}");
         assert!(
