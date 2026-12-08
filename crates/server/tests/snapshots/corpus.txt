@@ -29,7 +29,6 @@ a Variable 1:1-1:4 1:1-1:2
 --
 a Variable 1:1-1:5 1:1-1:2
 == comments__Almost_multiline_comment__12.q
-2:5 u a
 --
 == comments__Comment_block_in_comment_blockception__7.q
 1:1 u best
@@ -635,7 +634,6 @@ x Variable 1:8-1:11 1:8-1:9
 1:1 u t2
 --
 == variables__starting_with_space__6.q
-1:4 u .a
 --
 == variables__underscores__1.q
 1:1 u big_table

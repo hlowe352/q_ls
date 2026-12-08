@@ -71,16 +71,20 @@ fn inputs() -> Vec<String> {
 }
 
 /// q-ls's words for `src`: its tokens but trivia, with touching symbols
-/// joined, as q's tokenizer keeps `` `a`b `` one word.
+/// joined, as q's tokenizer keeps `` `a`b `` one word. `src` is read after
+/// a line of code, as an indented line continues one (q skips an indented
+/// line before any code).
 fn ours(src: &str) -> Vec<String> {
+    let code = "x\n";
     let mut words: Vec<(usize, usize, bool)> = Vec::new();
-    let tokens = q_parser::parse(src)
+    let tokens = q_parser::parse(&format!("{code}{src}"))
         .syntax()
         .descendants_with_tokens()
         .filter_map(SyntaxElement::into_token)
-        .filter(|t| !t.kind().is_trivia());
+        .filter(|t| !t.kind().is_trivia() && usize::from(t.text_range().start()) >= code.len());
     for t in tokens {
-        let (start, end) = (t.text_range().start().into(), t.text_range().end().into());
+        let r = std::ops::Range::<usize>::from(t.text_range());
+        let (start, end) = (r.start - code.len(), r.end - code.len());
         let symbol = matches!(t.kind(), K::Symbol | K::FileSymbol);
         match words.last_mut() {
             Some(last) if symbol && last.2 && last.1 == start => last.1 = end,
