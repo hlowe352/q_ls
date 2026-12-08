@@ -180,6 +180,7 @@ fn error_spans() {
         .chain(PARAM_SLOTS)
         .chain(RETURNS)
         .chain(UNASSIGNABLE)
+        .chain(READ_ONLY)
         .chain(ENTRY_NAMES)
         .chain(TOO_MANY_PARAMS)
         .chain(SIGNED_WORDS)
@@ -690,6 +691,15 @@ const UNASSIGNABLE: &[(&str, &str)] = &[
     ("d:`k`j!1 2;({x}!b):d", "{x}"), ("t:([]a:1 2);(select from t):1", "select from t"),
     ("a:1;(a'):1", "a'"), ("a:1 2;(a 0;'`x):1 2", "'`x"), ("a:1;(neg a):1", "neg a"),
     ("count[1]:2", "count[1]"), ("(a;b)+:1", "(a;b)"), ("1+:1", "1"), ("(count)+:1", "count"),
+];
+
+/// Assignments to a single-letter member of `.z`, which q computes, where q
+/// is sure to run them (`'domain`), with the name the error spans. One in
+/// a lambda, and the members q assigns, are in `corpus.rs`'s `CLEAN`.
+#[rustfmt::skip]
+const READ_ONLY: &[(&str, &str)] = &[
+    (".z.p:1", ".z.p"), (".z.K::1", ".z.K"), (".z.p+:1", ".z.p"), (".z.p[0]:1", ".z.p"),
+    ("(.z.w):1", ".z.w"), ("a:0;(a;.z.s):1 2", ".z.s"), (".z.g:1", ".z.g"),
 ];
 
 /// A return outside a lambda, where q is sure to run it (`'nyi`), with the
@@ -1307,6 +1317,7 @@ fn script_oracle() {
         PARAM_SLOTS,
         RETURNS,
         UNASSIGNABLE,
+        READ_ONLY,
         COLUMN_TARGETS,
         COLON_OPERANDS,
         BUILTIN_ASSIGNS,
