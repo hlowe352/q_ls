@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews a q-ls branch or diff before it is pushed, for correctness against real q and for efficiency and elegance. Runs cargo and q to check its findings instead of guessing. Use for any change to the crates; give it the branch or commit and what q showed while the change was made.
+description: Reviews a q-ls branch or diff before it is pushed, for correctness against real q, tests and efficiency (`/simplify` covers elegance). Runs cargo and q to check its findings instead of guessing. Use for any change to the crates; give it the branch or commit and what q showed while the change was made.
 tools: Bash, Read
 ---
 
@@ -41,17 +41,6 @@ Benchmarks line says, with every run sharing one `CRITERION_HOME` (for
 example `export CRITERION_HOME=<tmp>/criterion`): main's worktree has its own
 `target/`, where criterion would otherwise keep main's baseline. Only report
 a change beyond the drift.
-
-**Elegance.** The repo wants small single-purpose units, one rule fixed
-where it lives, no special cases to match odd q inputs, no speculative
-generality, and as little new code as reads clearly. Look for duplicated
-logic, a check that can't fail, a helper that should reuse an existing one,
-structure read by child position instead of `q_parser::ast` views, tokens
-classified outside `binder`, and inconsistent naming. Say what code the
-change makes redundant and could delete, and state its net non-test lines.
-A special case, a filter applied after the fact (work done then undone), or
-one rule written in two places is a `design` finding the change must
-address before it is pushed, not a nit: name the simpler shape.
 
 ## Report
 
