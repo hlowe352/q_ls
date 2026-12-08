@@ -306,8 +306,6 @@ struct Builder {
     pending: Vec<Pending>,
     /// Assignment targets, by token offset, with their role.
     targets: HashMap<u32, Role>,
-    /// Offsets of top-level `name::` targets, which are root globals.
-    root: HashSet<u32>,
     /// What each assignment target that gets a whole new value is given,
     /// by token offset.
     values: HashMap<u32, Value>,
@@ -322,7 +320,8 @@ impl Builder {
         }
         let mut work = vec![Step::Visit(root.clone())];
         let mut stack: Vec<usize> = Vec::new();
-        let mut ns = SmolStr::default();
+        let (mut ns, root_ns) = (SmolStr::default(), SmolStr::default());
+        let mut view = false;
         while let Some(step) = work.pop() {
             let node = match step {
                 Step::Leave => {
@@ -334,6 +333,12 @@ impl Builder {
             if let Some(new_ns) = namespace_change(&node) {
                 ns = new_ns;
             }
+            if node.parent().is_some_and(|p| p.kind() == SyntaxKind::Root) {
+                view = ast::in_view_line(&node);
+            }
+            // A view's line binds in the root whatever `\d` says: its name,
+            // and its body, which runs when the view is read.
+            let ns = if view { &root_ns } else { &ns };
             let lambda = stack.last().copied();
             match node.kind() {
                 SyntaxKind::Lambda => {
@@ -345,7 +350,7 @@ impl Builder {
                     if let Some(token) = first_token(&node).filter(|t| is_name(&node, t)) {
                         let off = token.text_range().start().into();
                         let role = self.targets.get(&off).copied().unwrap_or(Role::Use);
-                        self.push(token, false, role, lambda, &ns);
+                        self.push(token, false, role, lambda, ns);
                     }
                 }
                 SyntaxKind::LiteralExpr => {
@@ -408,20 +413,17 @@ impl Builder {
             return;
         };
         let op = assign.op();
-        // A top-level `name::` declares a root global whatever `\d` says.
-        let root = op == SyntaxKind::ColonColon && lambda.is_none();
+        // Outside a lambda `::` is `:`.
+        let plain = op == SyntaxKind::Colon || (op == SyntaxKind::ColonColon && lambda.is_none());
         for (Target { name: t, item }, value) in assign.bound() {
             // Declaring decides scope (`a:` and `(a;b):` make locals in a
             // lambda; `a[i]:` changes an item of an existing `a`), a
             // different rule from the value it gets (`Assign::bound`).
-            let declares = root || (op == SyntaxKind::Colon && !item);
+            let declares = plain && !item;
             let role = if declares { Role::Declare } else { Role::Amend };
             let off = t.text_range().start().into();
             if let Some(idx) = lambda.filter(|_| declares && !t.text().contains('.')) {
                 self.lambdas[idx].locals.insert(SmolStr::new(t.text()));
-            }
-            if root {
-                self.root.insert(off);
             }
             if op != SyntaxKind::CompoundAssign && !item {
                 self.values.insert(off, Value::of(value.as_ref()));
@@ -473,7 +475,6 @@ impl Builder {
                     lambda: self.lambdas[l].start,
                     name: SmolStr::new(text),
                 },
-                None if self.root.contains(&start) => Symbol::Global(SmolStr::new(text)),
                 None => Symbol::Global(qualify(text, &p.ns)),
             };
             if let Some(&value) = self.values.get(&start).filter(|_| p.role != Role::Use) {
