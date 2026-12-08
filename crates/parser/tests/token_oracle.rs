@@ -15,7 +15,7 @@ use q_parser::{SyntaxElement, SyntaxKind as K};
 
 /// The characters the sweep combines: digits and letters that start or end
 /// literals, and every glyph.
-const ALPHABET: &str = "019aNWwxbehijdmnpstuvzcgDT.:-+'/\\<>=`_\"()[]{};, #@$%^&*!?~|";
+const ALPHABET: &str = "019aNWwxbehijdmnpstuvzcgDT.:-+'/\\<>=`_\"()[]{};, #@$%^&*!?~|\r";
 
 /// Text each swept string also follows: a noun and a space (where a `-`
 /// is a sign), and a symbol.
@@ -150,7 +150,7 @@ W'[til count l;{{"c"$"X"$2 cut x}} each l:read0 hsym`$"{}"];"#,
 fn words(q_words: Vec<String>) -> Vec<String> {
     let mut out = Vec::new();
     for (i, w) in q_words.into_iter().enumerate() {
-        let text = w.trim_start_matches([' ', '\t']);
+        let text = w.trim_start_matches([' ', '\t', '\r']);
         let comment = text.starts_with('/') && (i == 0 || text.len() < w.len());
         if !text.trim().is_empty() && !comment {
             out.push(w);
