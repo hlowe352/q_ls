@@ -1,4 +1,5 @@
-//! The q language server. The binary (`main.rs`) serves it over stdio.
+//! The q language server. The binary (`main.rs`) serves it over stdio, or
+//! prints a workspace's diagnostics ([`check`]).
 
 mod backend;
 mod binder;
@@ -6,6 +7,7 @@ mod binder;
 mod binding_oracle;
 mod builtins;
 mod call_hierarchy;
+mod check;
 mod completion;
 mod config;
 mod diagnostics;
@@ -26,6 +28,7 @@ mod workspace_index;
 mod workspace_symbols;
 
 pub use backend::QLanguageServer;
+pub use check::check;
 
 /// The package version and the commit it was built from (`build.rs`).
 pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (", env!("Q_LS_COMMIT"), ")");

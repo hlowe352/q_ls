@@ -302,6 +302,77 @@ fn initialize_and_index_respect_ignore_files() {
     );
 }
 
+/// Run `q-ls check path` in `dir`: its exit code, stdout and stderr.
+fn check(dir: &Path, path: &str) -> (Option<i32>, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_q-ls"))
+        .args(["check", path])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
+    (out.status.code(), text(out.stdout), text(out.stderr))
+}
+
+/// `q-ls check` prints the diagnostics of the files under its path,
+/// relative to the current directory, with the root's config, and exits 1
+/// if there are any, 0 if none, 2 if the path holds no indexed `.q` file.
+#[test]
+fn check_prints_diagnostics_under_a_path() {
+    let ws = Workspace::new(
+        "check",
+        &[
+            ("a.q", "f:{x}\nfoo 1\nf[1"),
+            ("b.q", "f 2"),
+            ("ign.q", "zz"),
+            (".gitignore", "ign.q\n"),
+            (".q-ls.json", r#"{ "suppress_unresolved": ["g"] }"#),
+        ],
+    );
+    std::fs::create_dir(ws.0.join("sub")).unwrap();
+    ws.write("sub/c.q", "g 1; bar");
+    let run = |path: &str| {
+        let (code, out, _) = check(&ws.0, path);
+        (code, out)
+    };
+    let bar = "sub/c.q:1:6: warning: unresolved reference `bar`\n";
+    let all = format!(
+        "a.q:2:1: warning: unresolved reference `foo`\n\
+         a.q:3:4: error: expected RBracket\n{bar}"
+    );
+    assert_eq!(run("."), (Some(1), all));
+    assert_eq!(run("sub"), (Some(1), bar.to_string()));
+    assert_eq!(run("b.q"), (Some(0), String::new()));
+    for path in ["missing", "ign.q", ".gitignore"] {
+        assert_eq!(run(path), (Some(2), String::new()), "{path}");
+    }
+    // A config q-ls can't read is reported, and the defaults apply.
+    ws.write(".q-ls.json", "{bad");
+    let (code, out, err) = check(&ws.0, "sub");
+    assert_eq!(code, Some(1));
+    assert!(
+        out.contains("`g`") && err.contains("failed to parse"),
+        "{out}{err}"
+    );
+}
+
+/// A file outside every git repository is checked with its directory as
+/// the root, as the folder holding it would be.
+#[test]
+fn check_takes_a_lone_files_directory_as_its_root() {
+    let dir = std::env::temp_dir().join(format!("q-ls-e2e-check-nogit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(".q-ls.json"),
+        r#"{ "suppress_unresolved": ["qux"] }"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("n.q"), "qux 1").unwrap();
+    let got = check(&dir, "n.q");
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!((got.0, got.1), (Some(0), String::new()));
+}
+
 #[test]
 fn version_flag_prints_the_version() {
     let out = Command::new(env!("CARGO_BIN_EXE_q-ls"))

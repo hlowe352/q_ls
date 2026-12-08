@@ -55,6 +55,12 @@ claude plugin install q-ls --marketplace hlowe352/q_ls
 or, in a session, `/plugin marketplace add hlowe352/q_ls` then
 `/plugin install q-ls@q-ls`.
 
+`q-ls check [path]` prints the diagnostics of every `.q` file under
+`path` (default `.`) as `file:line:column: severity: message`, indexing its
+nearest git root as the server does, and exits 1 if there are any (2 if
+`path` holds no indexed `.q` file): for CI, a pre-commit hook, or a tool
+with no diagnostics request.
+
 A client keeps the server it started: after reinstalling, restart it
 (`/reload-plugins` in Claude Code). `q-ls --version` names the commit
 installed, and the server logs the one running.
