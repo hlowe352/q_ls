@@ -27,6 +27,9 @@ mod workspace_symbols;
 
 pub use backend::QLanguageServer;
 
+/// The package version and the commit it was built from (`build.rs`).
+pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (", env!("Q_LS_COMMIT"), ")");
+
 use tower_lsp_server::ls_types::Uri;
 
 /// One workspace of `sources`, built once for the benchmarks

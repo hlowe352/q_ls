@@ -55,6 +55,10 @@ claude plugin install q-ls --marketplace hlowe352/q_ls
 or, in a session, `/plugin marketplace add hlowe352/q_ls` then
 `/plugin install q-ls@q-ls`.
 
+A client keeps the server it started: after reinstalling, restart it
+(`/reload-plugins` in Claude Code). `q-ls --version` names the commit
+installed, and the server logs the one running.
+
 Each workspace folder is indexed from the git root containing it, as is an
 opened file outside them all; names resolve across every root, so code split
 over several repos works together. `.gitignore` / `.ignore` apply, and hidden

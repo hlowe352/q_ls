@@ -282,6 +282,7 @@ fn initialize_and_index_respect_ignore_files() {
         folders,
         &json!({ "supported": true, "changeNotifications": true })
     );
+    assert_eq!(init["serverInfo"]["version"], q_ls::VERSION);
     assert_eq!(s.wait_indexed(), "q-ls: indexed 2 .q files");
     // The `**/*.q` file watcher was registered.
     assert!(
@@ -290,6 +291,27 @@ fn initialize_and_index_respect_ignore_files() {
             .any(|n| n["method"] == "client/registerCapability"),
         "no watcher registration: {:?}",
         s.notes
+    );
+    let initialized = format!("q-ls {} initialized", q_ls::VERSION);
+    assert!(
+        s.notes
+            .iter()
+            .any(|n| n["params"]["message"] == initialized),
+        "no {initialized:?} log: {:?}",
+        s.notes
+    );
+}
+
+#[test]
+fn version_flag_prints_the_version() {
+    let out = Command::new(env!("CARGO_BIN_EXE_q-ls"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        format!("q-ls {}\n", q_ls::VERSION)
     );
 }
 
