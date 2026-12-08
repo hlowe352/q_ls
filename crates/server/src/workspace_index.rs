@@ -47,6 +47,14 @@ impl WorkspaceIndex {
         self.globals.get(name)
     }
 
+    /// Where the workspace defines `symbol`: none for a local.
+    pub fn sites(&self, symbol: &Symbol) -> &[(Uri, u32)] {
+        match symbol {
+            Symbol::Global(q) => self.resolve_global(q).map_or(&[], Vec::as_slice),
+            Symbol::Local { .. } => &[],
+        }
+    }
+
     pub fn files(&self) -> impl Iterator<Item = (&Uri, &Document)> {
         self.files.iter()
     }
@@ -83,18 +91,10 @@ impl WorkspaceIndex {
         if let Some(def) = doc.bindings().definition(symbol, at) {
             return vec![(None, doc, def)];
         }
-        // A local always has a definition in its document.
-        let mut defs = Vec::new();
-        if let Symbol::Global(q) = symbol
-            && let Some(sites) = self.resolve_global(q)
-        {
-            defs.extend(
-                sites
-                    .iter()
-                    .filter_map(|(u, off)| Some((Some(u), self.get(u)?, *off))),
-            );
-        }
-        defs
+        let sites = self.sites(symbol).iter();
+        sites
+            .filter_map(|(u, off)| Some((Some(u), self.get(u)?, *off)))
+            .collect()
     }
 
     /// Each name reading `symbol`, with the part that spells it
