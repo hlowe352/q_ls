@@ -581,15 +581,23 @@ fn find_git_root(path: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// Parse every `.q` file under `root`, keyed by canonical URI, and list
-/// the directories holding a `.q-ls.json`. Honours `.gitignore`/`.ignore`
-/// files and skips hidden directories, the same way ripgrep does.
+/// Parse every `.q` file under `root`, keyed by its URI under `root` as
+/// given (not its canonical path, which a symlink in `root` would make
+/// differ from the URI a client opens it by), and list the directories
+/// holding a `.q-ls.json`. A file named by two paths is two files, so a
+/// symlink below `root` is skipped: it names a file or directory again. Honours
+/// `.gitignore`/`.ignore` files and skips hidden directories, the same way
+/// ripgrep does.
 pub(crate) fn scan(root: &Path) -> (Vec<(Uri, Document)>, Vec<PathBuf>) {
     let mut files = Vec::new();
     let mut configs = Vec::new();
     for entry in ignore::WalkBuilder::new(root).build().flatten() {
-        let path = entry.path();
-        let dir = entry.file_type().is_some_and(|t| t.is_dir());
+        let (path, top) = (entry.path(), entry.depth() == 0);
+        // `root` itself may be a symlink.
+        if !top && entry.path_is_symlink() {
+            continue;
+        }
+        let dir = top || entry.file_type().is_some_and(|t| t.is_dir());
         if dir && path.join(".q-ls.json").is_file() {
             configs.push(path.to_path_buf());
         }
@@ -602,10 +610,10 @@ pub(crate) fn scan(root: &Path) -> (Vec<(Uri, Document)>, Vec<PathBuf>) {
     (files, configs)
 }
 
-/// The `.q` file at `path`, keyed by canonical URI, if readable.
+/// The `.q` file at `path`, keyed by its URI, if readable.
 fn read_q_file(path: &Path) -> Option<(Uri, Document)> {
     let text = std::fs::read_to_string(path).ok()?;
-    let uri = Uri::from_file_path(path.canonicalize().ok()?)?;
+    let uri = Uri::from_file_path(path)?;
     Some((uri, Document::new(text, 0)))
 }
 

@@ -479,14 +479,23 @@ fn lone_cr_ends_an_lsp_line() {
 #[cfg(unix)]
 #[test]
 fn a_root_through_a_symlink_indexes_each_file_once() {
-    let ws = Workspace::new("symlink", &[("a.q", "f:1\nf")]);
+    let ws = Workspace::new(
+        "symlink",
+        &[
+            ("a.q", "f:1\nf"),
+            (".q-ls.json", r#"{"suppress_unresolved": ["g"]}"#),
+        ],
+    );
+    // A symlinked file in the root is the file it links to: not scanned.
+    std::os::unix::fs::symlink(ws.0.join("a.q"), ws.0.join("b.q")).unwrap();
     let link = ws.0.with_extension("link");
     let _ = std::fs::remove_file(&link);
     std::os::unix::fs::symlink(&ws.0, &link).unwrap();
     let (mut s, _) = Server::start(Some(&link));
     s.wait_indexed();
     let a = uri(&link.join("a.q"));
-    s.open(&a, "f:1\nf");
+    // The root's config applies through the link.
+    assert_eq!(messages(&s.open(&a, "f:1\nf\ng")), [""; 0]);
     let refs = s.at(
         "references",
         &a,
