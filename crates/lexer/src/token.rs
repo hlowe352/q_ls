@@ -59,29 +59,34 @@ pub enum Token {
     #[regex(r"([0-9]+\.[0-9]*|\.[0-9]+)(e[-+]?[0-9]+)?[ef]?|[0-9]+(e[-+]?[0-9]+)?[ef]|[0-9]+e[-+]?[0-9]+|0[nw]|0[NWnw][ef]", priority = 10)]
     Float,
 
-    /// Timestamp literal: `2024.01.15D12:30:00.000000000`, `2024.01.15D`, `0p`, `0Np`
-    #[regex(r"(?&ymd)D(?&hmsn)|[0-9]+p|0[NWnw]p")]
+    /// Timestamp literal: `2024.01.15D12:30:00.000000000`, `2024.01.15D`,
+    /// `2024.01.15p`, `0p`, `0Np`
+    #[regex(r"(?&ymd)D(?&hmsn)|(?&ymd)p|[0-9]+p|0[NWnw]p")]
     Timestamp,
 
-    /// Date literal: `2024.01.15`, `0Nd`
-    #[regex(r"(?&ymd)|0[NWnw]d")]
+    /// Date literal: `2024.01.15`, `2024.01.15d`, `0Nd`
+    #[regex(r"(?&ymd)d?|0[NWnw]d")]
     Date,
 
-    /// Month literal: `2024.01m`, `0Nm`
-    #[regex(r"[0-9]{4}\.(0[1-9]|1[0-2])m|0[NWnw]m")]
+    /// Month literal: `2024.01m`, `0Nm`, and a date-shaped word q reads as
+    /// the month of its last field, whatever its middle one (`2024.13.05m`
+    /// is 2024.05m; `2024.01.15m` an error)
+    #[regex(r"[0-9]{4}\.(0[1-9]|1[0-2])m|[0-9]{4}\.[0-9]{2}\.(0[1-9]|1[0-2])m|0[NWnw]m")]
     Month,
 
     /// Guid null: `0Ng`
     #[regex(r"0[Nn]g")]
     Guid,
 
-    /// Timespan literal: `1D`, `0D00`, `0D12:30:00.000000000`, `5n`, `0Nn`
-    /// (a timespan written as a clock is a [`Token::Clock`])
-    #[regex(r"[0-9]+D(?&hmsn)|[0-9]+n|0[NWnw]n")]
+    /// Timespan literal: `1D`, `0D00`, `0D12:30:00.000000000`, `5n`, `0Nn`,
+    /// and a date read as the time since 2000.01.01, `2024.01.15n` (its
+    /// range, about 1708 to 2291, is not checked); a timespan written as a
+    /// clock is a [`Token::Clock`]
+    #[regex(r"[0-9]+D(?&hmsn)|(?&ymd)n|[0-9]+n|0[NWnw]n")]
     Timespan,
 
-    /// Datetime literal: `2024.01.15T12:30:00.000`, `0Nz`
-    #[regex(r"(?&ymd)T(?&hmsm)|0[NWnw]z")]
+    /// Datetime literal: `2024.01.15T12:30:00.000`, `2024.01.15z`, `0Nz`
+    #[regex(r"(?&ymd)T(?&hmsm)|(?&ymd)z|0[NWnw]z")]
     Datetime,
 
     /// A clock word: two or more digits, `:`, and the rest of a number-like
@@ -524,6 +529,15 @@ mod tests {
     ("a\nb", "Ident Newline Ident"),
     ("/", "Slash"),
     ("2024.01.15", "Date"),
+    ("2024.01.15d", "Date"),
+    ("2024.01.15m", "Error"),
+    ("2024.13.05m", "Month"),
+    ("2024.01.15z", "Datetime"),
+    ("2024.01.15p", "Timestamp"),
+    ("2024.01.15n", "Timespan"),
+    ("2024.01.15t", "Error"),
+    ("2024.01.15u", "Error"),
+    ("2024.01.15e", "Error"),
     ("0Nd", "Date"),
     ("12:30:00.000", "Clock"),
     ("0Nt", "Time"),

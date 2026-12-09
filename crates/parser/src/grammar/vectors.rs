@@ -236,8 +236,8 @@ pub(super) fn item(kind: SyntaxKind, text: &str) -> Item {
             _ if text.contains('e') => plain(Ty::Float, Form::Exponent),
             _ => plain(Ty::Float, Form::Plain),
         },
-        // `0Nd`
-        K::Date if text.len() == 3 => typed(Ty::Date),
+        // `0Nd`, `2020.01.02d`
+        K::Date if text.ends_with('d') => typed(Ty::Date),
         K::Date if text[8..] > *"12" => plain(Ty::Date, Form::LateDay),
         K::Date => plain(Ty::Date, Form::Plain),
         K::Month => typed(Ty::Month),
@@ -408,6 +408,8 @@ mod tests {
     const CASES: &[(&str, Option<Ty>)] = &[
         ("1 2j", Some(Ty::Long)),
         ("1j 2", None),
+        ("2020.01.01d 2020.01.02", None),
+        ("2020.01.13 2020.01.02d", Some(Ty::Date)),
         ("1 2i", Some(Ty::Int)),
         ("1 2h", Some(Ty::Short)),
         ("1 2e", Some(Ty::Real)),

@@ -121,6 +121,9 @@ fn script_oracle() {
 
 #[rustfmt::skip]
 const CLEAN: &[&str] = &[
+    // A date with its type letter takes a sign (#236).
+    "-2020.01.01d",
+    "2020.01.01 -2020.01.02d",
     // A return outside a lambda on a path q may skip: a branch of `if`,
     // `do`, `while` or `$[...]`, or a view's body (see `RETURNS`).
     "if[0b;:2]",
