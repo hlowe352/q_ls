@@ -1,4 +1,4 @@
-use crate::binder::Symbol;
+use crate::binder::{Bindings, Symbol};
 use crate::builtins::in_builtin_namespace;
 use crate::config::Config;
 use crate::document::Document;
@@ -94,34 +94,52 @@ fn unresolved_reference_warnings<'a>(
 }
 
 /// Warn on `d.k` where every definition of the global `d` it reads holds a
-/// value q's dot notation certainly signals on: a keyed table or a
-/// dictionary of atoms (`d:([a:1])`, `d:1!t`; see `binder::signals_on_dot`).
-/// It reads only tables and namespaces.
+/// value q's dot notation certainly signals on (see `binder::Dot`): it
+/// reads only tables and namespaces (not `d:([a:1])`, `d:1!t`, `d:5`), and
+/// assigns (`d.k:v`) only into namespaces (not `d:([]a:1 2)` either).
+/// Every definition counts, wherever it is, so `d.k:1; d:5` warns though
+/// `d` is still a namespace when `d.k:1` runs.
 fn dictionary_dot_warnings<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
 ) -> impl Iterator<Item = Diagnostic> + 'a {
     let bindings = doc.bindings();
     bindings.names().iter().filter_map(move |name| {
-        let (target, spelled) = workspace.target(doc, name);
+        let assigning = name.is_def();
+        let (target, spelled) = if assigning {
+            workspace.head(doc, name)?
+        } else {
+            workspace.target(doc, name)
+        };
         let Symbol::Global(owner) = &target else {
             return None;
         };
         if target == name.symbol {
             return None;
         }
+        let signals = |b: &Bindings, off: u32| b.dot(off).signals(assigning);
         let here = bindings.defs(&target);
         let elsewhere = workspace.resolve_global(owner).into_iter().flatten();
-        let signals = here.iter().all(|&off| bindings.dot_signals(off))
-            && elsewhere
-                .into_iter()
-                .all(|(uri, off)| workspace.get(uri).is_some_and(|d| d.bindings().dot_signals(*off)));
+        let signals = here.iter().all(|&off| signals(bindings, off))
+            && elsewhere.into_iter().all(|(uri, off)| {
+                workspace
+                    .get(uri)
+                    .is_some_and(|d| signals(d.bindings(), *off))
+            });
         let shown = &doc.text()[spelled];
         signals.then(|| {
-            let message = format!(
-                "`{shown}` is a keyed table or a dictionary of atoms: dot notation reads only tables and namespaces"
-            );
-            diagnostic(doc, name.range.start().into(), name.range.len().into(), DiagnosticSeverity::WARNING, message)
+            let message = if assigning {
+                format!("`{shown}` is not a namespace: dot notation assigns only into namespaces")
+            } else {
+                format!("`{shown}` is neither a table nor a namespace: dot notation reads only tables and namespaces")
+            };
+            diagnostic(
+                doc,
+                name.range.start().into(),
+                name.range.len().into(),
+                DiagnosticSeverity::WARNING,
+                message,
+            )
         })
     })
 }
@@ -299,6 +317,28 @@ mod tests {
         ("d:e:([a:1;b:2]); d.a", &["d.a"]),                 // a chained assignment passes its value on
         ("d:(e:([a:1;b:2])); d.a", &["d.a"]),
         ("(d;e):(([a:1;b:2]);1); d.a", &["d.a"]),           // a pattern name gets its item
+        ("b:5; b.c", &["b.c"]),                             // a literal is neither
+        ("s:\"ab\"; s.x", &["s.x"]),
+        ("n:`a`b; n.x", &["n.x"]),
+        ("l:{x}; l.x", &["l.x"]),
+        // Assigning reads the same way, but a table signals too.
+        ("t:([]c:1 2); t.c:1", &["t.c"]),
+        ("t:([]c:1 2); t.c+:1", &["t.c"]),
+        ("t:([]c:1 2); `t.c set 1", &["t.c"]),
+        ("b:5; `b.c set 1", &["b.c"]),
+        ("t:([]c:1 2); {t.c:1}[]", &["t.c"]),
+        ("\\d .ns\nt:([]c:1 2)\nt.c:1", &["t.c"]),
+        (".a.b:5; .a.b.c:1", &[".a.b.c"]),                  // a dotted head
+        ("d.a:1; d.a.b:2", &["d.a.b"]),
+        ("{b:5; b.c:1}[]", &[]),                            // a local is no head
+        ("b:5; b.c:1", &["b.c"]),
+        ("d:([a:1;b:2]); d.a:5", &["d.a"]),
+        ("k:([k:1 2]v:3 4); k.v:1", &["k.v"]),
+        ("s:select from t; s.c:1", &["s.c"]),
+        ("e:`a`b!(1;`x); e.c:1", &[]),                     // a namespace takes it
+        ("h:`a`b!(1 2;3 4); h.a:5", &[]),
+        ("x.y:1", &[]),                                     // no head: a new namespace
+        ("t:get`:t; t.c:1", &[]),                           // unknown
     ];
 
     /// The text each diagnostic on `doc` whose message holds `message` covers.
@@ -312,7 +352,7 @@ mod tests {
 
     /// The text of each dot-notation warning on `doc`.
     fn dot_warnings<'a>(doc: &'a Document, workspace: &WorkspaceIndex) -> Vec<&'a str> {
-        flagged(doc, workspace, "dot notation reads only")
+        flagged(doc, workspace, "dot notation ")
     }
 
     #[test]
@@ -329,8 +369,12 @@ mod tests {
     #[test]
     fn dictionary_dot_across_files() {
         use crate::workspace_index::tests::{index, uri};
-        for (other, warns) in [("d:([a:1;b:2])", &["d.a"][..]), ("d:([]a:1 2)", &[])] {
-            let workspace = index(&[("a.q", other), ("b.q", "d:([a:1]); d.a")]);
+        for (other, here, warns) in [
+            ("d:([a:1;b:2])", "d:([a:1]); d.a", &["d.a"][..]),
+            ("d:([]a:1 2)", "d:([a:1]); d.a", &[]),
+            ("d:([]a:1 2)", "d.a:1", &["d.a"]),
+        ] {
+            let workspace = index(&[("a.q", other), ("b.q", here)]);
             let doc = workspace.get(&uri("b.q")).expect("b.q");
             assert_eq!(dot_warnings(doc, &workspace), warns, "other file {other:?}");
         }

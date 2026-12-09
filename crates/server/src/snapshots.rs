@@ -7,7 +7,7 @@ use std::path::Path;
 
 use tower_lsp_server::ls_types::DocumentSymbol;
 
-use crate::binder::{Role, Symbol};
+use crate::binder::{Dot, Role, Symbol};
 use crate::document::Document;
 
 /// Every name (position, role, symbol, `*` if its value dot-signals), then
@@ -28,10 +28,10 @@ fn render(doc: &Document) -> String {
             Symbol::Global(q) => q.to_string(),
             Symbol::Local { lambda, name } => format!("{name}@{lambda}"),
         };
-        let dot = if bindings.dot_signals(name.range.start().into()) {
-            " *"
-        } else {
-            ""
+        let dot = match bindings.dot(name.range.start().into()) {
+            Dot::Neither => " *",
+            Dot::Table => " t",
+            Dot::Unknown => "",
         };
         let _ = writeln!(
             out,
