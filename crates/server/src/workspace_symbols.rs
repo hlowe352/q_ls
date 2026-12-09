@@ -2,6 +2,7 @@
 
 use tower_lsp_server::ls_types::{Location, OneOf, SymbolKind, WorkspaceSymbol};
 
+use crate::binder::Symbol;
 use crate::workspace_index::WorkspaceIndex;
 
 /// Each definition giving a whole value ([`Bindings::assigns`]) to a global
@@ -15,17 +16,16 @@ pub fn workspace_symbols(workspace: &WorkspaceIndex, query: &str) -> Vec<Workspa
         .all_idents()
         .filter(|name| matches(query, name))
         .flat_map(|name| {
-            let sites = workspace.resolve_global(name).into_iter().flatten();
-            sites.filter_map(move |(uri, def)| {
-                let doc = workspace.get(uri)?;
+            let sites = workspace.sites(&Symbol::Global(name.into()));
+            sites.filter_map(move |(uri, doc, def)| {
                 let bindings = doc.bindings();
-                if !bindings.assigns(*def) {
+                if !bindings.assigns(def) {
                     return None;
                 }
-                let range = bindings.name_at(*def as usize)?.range;
+                let range = bindings.name_at(def as usize)?.range;
                 Some(WorkspaceSymbol {
                     name: name.to_string(),
-                    kind: if bindings.function(*def).is_some() {
+                    kind: if bindings.function(def).is_some() {
                         SymbolKind::FUNCTION
                     } else {
                         SymbolKind::VARIABLE

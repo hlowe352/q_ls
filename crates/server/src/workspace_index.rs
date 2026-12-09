@@ -35,11 +35,11 @@ impl WorkspaceIndex {
             return false;
         };
         for (name, _) in doc.bindings().globals() {
-            if let Some(sites) = self.globals.get_mut(name) {
-                sites.retain(|(u, _)| u != uri);
-                if sites.is_empty() {
-                    self.globals.remove(name);
-                }
+            let sites =
+                (self.globals.get_mut(name)).expect("insert indexed each global of the file");
+            sites.retain(|(u, _)| u != uri);
+            if sites.is_empty() {
+                self.globals.remove(name);
             }
         }
         true
@@ -49,16 +49,36 @@ impl WorkspaceIndex {
         self.files.get(uri).map(Arc::as_ref)
     }
 
-    pub fn resolve_global(&self, name: &str) -> Option<&Vec<(Uri, u32)>> {
-        self.globals.get(name)
+    /// Where the workspace defines `symbol`, with each site's document
+    /// (indexed, as `insert` and `remove` keep each site's file): none for a
+    /// local.
+    pub fn sites<'a>(
+        &'a self,
+        symbol: &Symbol,
+    ) -> impl Iterator<Item = (&'a Uri, &'a Document, u32)> + use<'a> {
+        let sites = match symbol {
+            Symbol::Global(q) => self.globals.get(q).map_or(&[][..], Vec::as_slice),
+            Symbol::Local { .. } => &[],
+        };
+        sites
+            .iter()
+            .map(|(uri, off)| (uri, self.files[uri].as_ref(), *off))
     }
 
-    /// Where the workspace defines `symbol`: none for a local.
-    pub fn sites(&self, symbol: &Symbol) -> &[(Uri, u32)] {
-        match symbol {
-            Symbol::Global(q) => self.resolve_global(q).map_or(&[], Vec::as_slice),
-            Symbol::Local { .. } => &[],
-        }
+    /// Each definition of `symbol`, with its document: `doc`'s, then, for a
+    /// global, the workspace's (`doc`'s again, if it is indexed).
+    pub fn every_definition<'a>(
+        &'a self,
+        doc: &'a Document,
+        symbol: &Symbol,
+    ) -> impl Iterator<Item = (&'a Document, u32)> {
+        let here = doc
+            .bindings()
+            .defs(symbol)
+            .iter()
+            .map(move |&off| (doc, off));
+        let elsewhere = self.sites(symbol).map(|(_, d, off)| (d, off));
+        here.chain(elsewhere)
     }
 
     pub fn files(&self) -> impl Iterator<Item = (&Uri, &Document)> {
@@ -74,7 +94,7 @@ impl WorkspaceIndex {
         !doc.bindings()
             .defs(&Symbol::Global(qualified.into()))
             .is_empty()
-            || self.resolve_global(qualified).is_some()
+            || self.globals.contains_key(qualified)
     }
 
     /// What `name` in `doc` reads, with globals defined anywhere in the
@@ -103,10 +123,8 @@ impl WorkspaceIndex {
         if let Some(def) = doc.bindings().definition(symbol, at) {
             return vec![(None, doc, def)];
         }
-        let sites = self.sites(symbol).iter();
-        sites
-            .filter_map(|(u, off)| Some((Some(u), self.get(u)?, *off)))
-            .collect()
+        let sites = self.sites(symbol);
+        sites.map(|(u, d, off)| (Some(u), d, off)).collect()
     }
 
     /// Each name reading `symbol`, with the part that spells it
@@ -190,30 +208,44 @@ pub mod tests {
         assert_eq!(path("vscode-notebook-cell:/a/b.q#c1"), None);
     }
 
+    /// How many definitions of the global `q` the index holds.
+    fn sites(idx: &WorkspaceIndex, q: &str) -> usize {
+        idx.sites(&Symbol::Global(q.into())).count()
+    }
+
     #[test]
     fn insert_reindex_and_remove() {
         let mut idx = index(&[("a.q", "foo:1; bar:2")]);
-        assert!(idx.resolve_global("foo").is_some());
-        assert!(idx.resolve_global("bar").is_some());
-        assert!(idx.resolve_global("baz").is_none());
+        assert_eq!(sites(&idx, "foo"), 1);
+        assert_eq!(sites(&idx, "bar"), 1);
+        assert_eq!(sites(&idx, "baz"), 0);
 
         // Re-inserting replaces stale globals.
         idx.insert(uri("a.q"), doc("new:1"));
-        assert_eq!(idx.resolve_global("new").map(Vec::len), Some(1));
-        assert!(idx.resolve_global("foo").is_none(), "stale global evicted");
+        assert_eq!(sites(&idx, "new"), 1);
+        assert_eq!(sites(&idx, "foo"), 0, "stale global evicted");
         assert_eq!(idx.files().count(), 1);
 
         assert!(idx.remove(&uri("a.q")));
-        assert!(idx.resolve_global("new").is_none());
+        assert_eq!(sites(&idx, "new"), 0);
         assert!(!idx.remove(&uri("a.q")));
     }
 
     #[test]
-    fn resolve_global_returns_all_def_sites() {
-        let idx = index(&[("a.q", "foo:1"), ("b.q", "foo:2")]);
-        let sites = idx.resolve_global("foo").expect("found");
-        assert_eq!(sites.len(), 2);
-        assert_ne!(sites[0].0, sites[1].0, "def sites from distinct files");
+    fn sites_are_every_definition_of_a_global() {
+        let mut idx = index(&[("a.q", "foo:1"), ("b.q", "foo:2")]);
+        let foo = Symbol::Global("foo".into());
+        let sites = |idx: &WorkspaceIndex| -> Vec<_> {
+            let site = |(u, d, off): (&Uri, &Document, u32)| (u.clone(), d.text().to_string(), off);
+            idx.sites(&foo).map(site).collect()
+        };
+        assert_eq!(sites(&idx).len(), 2);
+        // Removing or re-indexing one file keeps the other's sites.
+        let b = [(uri("b.q"), "foo:2".to_string(), 0)];
+        idx.remove(&uri("a.q"));
+        assert_eq!(sites(&idx), b);
+        idx.insert(uri("a.q"), doc("bar:1"));
+        assert_eq!(sites(&idx), b);
     }
 
     #[test]

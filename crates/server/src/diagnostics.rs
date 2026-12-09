@@ -1,4 +1,4 @@
-use crate::binder::{Bindings, Symbol};
+use crate::binder::Symbol;
 use crate::builtins::in_builtin_namespace;
 use crate::config::Config;
 use crate::document::Document;
@@ -111,21 +111,11 @@ fn dictionary_dot_warnings<'a>(
         } else {
             workspace.target(doc, name)
         };
-        let Symbol::Global(owner) = &target else {
-            return None;
-        };
-        if target == name.symbol {
+        if !matches!(target, Symbol::Global(_)) || target == name.symbol {
             return None;
         }
-        let signals = |b: &Bindings, off: u32| b.dot(off).signals(assigning);
-        let here = bindings.defs(&target);
-        let elsewhere = workspace.resolve_global(owner).into_iter().flatten();
-        let signals = here.iter().all(|&off| signals(bindings, off))
-            && elsewhere.into_iter().all(|(uri, off)| {
-                workspace
-                    .get(uri)
-                    .is_some_and(|d| signals(d.bindings(), *off))
-            });
+        let signals = (workspace.every_definition(doc, &target))
+            .all(|(d, off)| d.bindings().dot(off).signals(assigning));
         let shown = &doc.text()[spelled];
         signals.then(|| {
             let message = if assigning {
@@ -171,14 +161,10 @@ fn rank_warnings<'a>(
                     .filter(|n| n.range == token.text_range() && !n.is_def())?;
                 // `d.f` reading into a defined `d` calls a member, not `d`.
                 let symbol = Some(workspace.target(doc, name).0).filter(|s| *s == name.symbol)?;
-                let here = bindings
-                    .defs(&symbol)
-                    .iter()
-                    .map(|&off| bindings.def_rank(off));
-                let elsewhere = (workspace.sites(&symbol).iter())
-                    .map(|(uri, off)| workspace.get(uri)?.bindings().def_rank(*off));
                 // Every definition must assign a lambda; the highest rank counts.
-                let ranks: Option<Vec<usize>> = here.chain(elsewhere).collect();
+                let ranks: Option<Vec<usize>> = (workspace.every_definition(doc, &symbol))
+                    .map(|(d, off)| d.bindings().def_rank(off))
+                    .collect();
                 ranks?.into_iter().max()?
             };
             let args = call.args().len();

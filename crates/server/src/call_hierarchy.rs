@@ -40,10 +40,7 @@ pub fn prepare(
     if bindings.assigns(def) {
         return function_item(uri, doc, def).into_iter().collect();
     }
-    match workspace.target(doc, name) {
-        (Symbol::Global(q), _) => functions(workspace, &q),
-        (Symbol::Local { .. }, _) => Vec::new(),
-    }
+    functions(workspace, &workspace.target(doc, name).0)
 }
 
 /// The reads of `item`'s global anywhere in the workspace, grouped by the
@@ -56,17 +53,16 @@ pub fn incoming(
         return Vec::new();
     };
     // Ordered, so callers come in the same order each time.
-    let mut by_caller: BTreeMap<(&Uri, Option<u32>), Vec<Range>> = BTreeMap::new();
+    let mut by_caller = BTreeMap::new();
     let reads = workspace.reads(&item.uri, doc, &function.name.symbol);
     for (uri, d, _, range) in reads.filter(|(_, _, n, _)| !n.is_def()) {
         let caller = d.bindings().caller(range.start().into());
-        let ranges = by_caller.entry((uri, caller)).or_default();
+        let (_, ranges) = by_caller.entry((uri, caller)).or_insert((d, Vec::new()));
         ranges.push(d.range_of(range));
     }
     by_caller
         .into_iter()
-        .filter_map(|((uri, caller), from_ranges)| {
-            let d = workspace.get(uri)?;
+        .filter_map(|((uri, caller), (d, from_ranges))| {
             let from = match caller {
                 Some(def) => function_item(uri, d, def)?,
                 None => script_item(uri, d),
@@ -109,7 +105,7 @@ pub fn outgoing(
     by_callee
         .into_iter()
         .flat_map(|(q, from_ranges)| {
-            functions(workspace, &q)
+            functions(workspace, &Symbol::Global(q))
                 .into_iter()
                 .map(move |to| CallHierarchyOutgoingCall {
                     to,
@@ -119,12 +115,11 @@ pub fn outgoing(
         .collect()
 }
 
-/// An item for each definition in the workspace making a function of the
-/// global `qualified`.
-fn functions(workspace: &WorkspaceIndex, qualified: &str) -> Vec<CallHierarchyItem> {
-    let sites = workspace.resolve_global(qualified).into_iter().flatten();
-    sites
-        .filter_map(|(uri, def)| function_item(uri, workspace.get(uri)?, *def))
+/// An item for each definition in the workspace making a function of
+/// `symbol`: none for a local.
+fn functions(workspace: &WorkspaceIndex, symbol: &Symbol) -> Vec<CallHierarchyItem> {
+    (workspace.sites(symbol))
+        .filter_map(|(uri, doc, def)| function_item(uri, doc, def))
         .collect()
 }
 

@@ -1,3 +1,4 @@
+use crate::binder::Symbol;
 use crate::builtins::{BUILTIN_MEMBERS, BUILTINS};
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
@@ -42,7 +43,10 @@ pub fn complete(doc: &Document, pos: Position, workspace: &WorkspaceIndex) -> Ve
                 || names
                     .iter()
                     .any(|n| n.is_def() && &doc.text()[n.range] == *name)
-                || workspace.resolve_global(name).is_some()
+                || workspace
+                    .sites(&Symbol::Global((*name).into()))
+                    .next()
+                    .is_some()
         })
         .map(|name| (name, None, CompletionItemKind::VARIABLE));
     let mut seen = HashSet::new();
