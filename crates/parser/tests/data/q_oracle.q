@@ -5120,3 +5120,15 @@ x:2020.01.01d
 12:00 1.5t
 1960.01.01p
 2099.12.31n
+/ A char or symbol vector holds any number-like word, as text (#159).
+-.5be 2020.01.01c
+1zp 0n012c
+1a 1c
+-1a 1c
+1 -1a 2c
+1.5: 1c
+1a 1s
+1 1.5: 1c
+-1: 1c
+-1x 1c
+-0x01 1c

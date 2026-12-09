@@ -326,6 +326,11 @@ pub enum Token {
     /// Recognised by the parser.
     Exit,
 
+    /// A number-like word that is no literal alone, which q reads as text in
+    /// a char or symbol vector (`1a` in `1a 1c`; [`is_text_word`]); elsewhere
+    /// an error. Recognised by the parser.
+    TextWord,
+
     /// System command: a column-0 `\` line (`\l file.q`, `\t expr`, `\:`,
     /// `\\x`) with the lines q joins to it, but for a lone `\` and exit.
     /// Recognised by the parser.
@@ -351,6 +356,25 @@ pub enum Token {
     #[regex(r"((\.[0-9]|[0-9]\.)[.:]*|[0-9])(?&step)*e?|[0-9]::*", priority = 0)]
     #[regex(r#""([^"\\]|\\.)*""#, priority = 0)]
     Error,
+}
+
+/// Does q read `word`, a number-like word that is no literal alone (`1a`,
+/// `-.5be`), as text in a char or symbol vector (`1a 1c` is `" 1"`)? Any
+/// such word not ending in `b`, which q reads as a boolean (`1.22b 1c` is an
+/// error): signed, any; unsigned, just those the type letter `c` can end in
+/// one word ([`Token::NumChar`]: `1ac`), as q reads an unsigned `1x` as a
+/// byte and `9:` as a file verb (`-9: 1c` is `" 1"`, `9: 1c` an error).
+#[must_use]
+pub fn is_text_word(word: &str) -> bool {
+    if word.ends_with('b') {
+        return false;
+    }
+    if word.starts_with('-') {
+        return true;
+    }
+    let lettered = format!("{word}c");
+    let mut tokens = Token::lexer(&lettered);
+    tokens.next() == Some(Ok(Token::NumChar)) && tokens.next().is_none()
 }
 
 #[cfg(test)]
@@ -771,6 +795,27 @@ mod tests {
     ("1..2", "Error"),
     ("12:42:62346.123", "Clock"),
     ];
+
+    /// Which words q reads as text in a char vector (`1a 1c`), from q 4.1.
+    #[test]
+    fn text_words() {
+        for (word, text) in [
+            ("1a", true),
+            ("-.5be", true),
+            ("1zp", true),
+            ("0D12:30:", true),
+            ("-0N", true),
+            ("-9:", true),
+            ("-1x", true),
+            ("-1b", false),
+            ("1.22b", false),
+            ("3::", false),
+            ("1xc", false),
+            ("\"a\"", false),
+        ] {
+            assert_eq!(super::is_text_word(word), text, "{word:?}");
+        }
+    }
 
     #[test]
     fn token_sequences() {

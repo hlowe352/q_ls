@@ -38,7 +38,7 @@ syntax_kinds! {
         FileOp0, FileOp1, FileOp2, ColonColon, Colon, EachPrior, EachRight, EachLeft,
         Each, LParen, RParen, LBracket, RBracket, LBrace, RBrace, Semi, Newline,
         LineComment, Shebang, Exit, SystemCmd, Backslash, Slash, CommentBlock, DslLine,
-        KPrefix,
+        KPrefix, TextWord,
         Error
     }
     nodes {

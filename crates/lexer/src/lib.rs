@@ -16,4 +16,4 @@
 pub mod clock;
 pub mod token;
 
-pub use token::Token;
+pub use token::{Token, is_text_word};

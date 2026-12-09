@@ -106,7 +106,9 @@ fn classify_token(tok: &SyntaxToken, bindings: &Bindings) -> Option<(u32, u32)> 
     match kind {
         LineComment | CommentBlock | Shebang => Some((TYPE_COMMENT, 0)),
 
-        Char | NumChar | NumSymbol | String | Symbol | FileSymbol => Some((TYPE_STRING, 0)),
+        Char | NumChar | NumSymbol | TextWord | String | Symbol | FileSymbol => {
+            Some((TYPE_STRING, 0))
+        }
 
         Boolean | BooleanList | Integer | Float | Timestamp | Date | Month | Guid | Timespan
         | Datetime | Minute | Second | Time | Byte | ByteList => Some((TYPE_NUMBER, 0)),
@@ -194,6 +196,8 @@ mod tests {
             let len = u32::try_from(src.len()).unwrap();
             assert_eq!(spans(src, ty), [(0, 0, len)], "{src}");
         }
+        // A word q reads as text in a char vector is text.
+        assert_eq!(spans("1a 1c", TYPE_STRING), [(0, 0, 2), (0, 3, 2)]);
     }
 
     #[test]
