@@ -482,6 +482,43 @@ fn diagnostics_follow_other_files() {
     }
 }
 
+/// A closed file under a root is indexed as it is on disk: edits never
+/// saved are dropped, and a file never saved goes. The diagnostics of its
+/// editor text are cleared.
+#[test]
+fn closing_a_file_drops_its_unsaved_edits() {
+    let ws = Workspace::new("close", &[("lib.q", "foo:1")]);
+    let (mut s, _) = Server::start(Some(&ws.0));
+    s.wait_indexed();
+    let (lib, new, b) = (ws.uri("lib.q"), ws.uri("new.q"), ws.uri("b.q"));
+    s.open(&lib, "foo:1");
+    s.notify(
+        "textDocument/didChange",
+        json!({
+            "textDocument": { "uri": lib, "version": 2 },
+            "contentChanges": [{ "text": "bar:ghost" }],
+        }),
+    );
+    s.open(&new, "baz:1");
+    let d = s.open(&b, "foo 1\nbar 1\nbaz 1");
+    assert_eq!(messages(&d), ["unresolved reference `foo`"]);
+
+    for uri in [&lib, &new] {
+        s.notify(
+            "textDocument/didClose",
+            json!({ "textDocument": { "uri": uri } }),
+        );
+    }
+    wait_unresolved(&mut s, &b, &["bar", "baz"]);
+    let d = s.wait_for("textDocument/publishDiagnostics", |p| {
+        p["uri"] == lib && messages(p).is_empty()
+    });
+    assert!(
+        d.get("version").is_none(),
+        "a closed document has no version"
+    );
+}
+
 /// LSP lines end at a lone `\r` too, so diagnostics and edits after one
 /// land where the editor shows them.
 #[test]
@@ -643,9 +680,16 @@ fn watched_file_events_update_index_but_not_open_documents() {
             .contains(&"freshName".to_string())
     );
 
-    // DELETED: gone again.
-    std::fs::remove_file(ws.0.join("new.q")).unwrap();
+    // The disk, not the event's type, says whether a file is there: a
+    // DELETED file still on disk stays (an atomic save's pair split across
+    // notifications), and a CHANGED file no longer there goes.
     change(&mut s, &ws.uri("new.q"), 3);
+    assert!(
+        s.completion_labels(&main, 1, 5)
+            .contains(&"freshName".to_string())
+    );
+    std::fs::remove_file(ws.0.join("new.q")).unwrap();
+    change(&mut s, &ws.uri("new.q"), 2);
     assert!(
         !s.completion_labels(&main, 1, 5)
             .contains(&"freshName".to_string())
@@ -663,13 +707,15 @@ fn watched_file_events_update_index_but_not_open_documents() {
     };
     assert_eq!(symbols(&mut s), "x");
 
-    // Once closed, disk changes apply again.
+    // Once closed, the disk's text is indexed, and its changes apply again.
     s.notify(
         "textDocument/didClose",
         json!({ "textDocument": { "uri": main } }),
     );
-    change(&mut s, &main, 2);
     assert_eq!(symbols(&mut s), "diskOnly");
+    ws.write("main.q", "diskLater:1");
+    change(&mut s, &main, 2);
+    assert_eq!(symbols(&mut s), "diskLater");
 }
 
 #[test]
