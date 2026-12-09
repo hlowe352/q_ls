@@ -838,6 +838,10 @@ const INVALID_LITERALS: &[&str] = &[
 /// `(source, node/token kinds that must appear, kinds that must not)`.
 #[rustfmt::skip]
 const SHAPES: &[(&str, &[&str], &[&str])] = &[
+    // A vector continues across a continuation line (#351).
+    ("x:1\n 2", &["VectorExpr"], &["ApplyExpr"]),
+    ("x:1a\n 1c", &["VectorExpr"], &["ApplyExpr", "Error"]),
+    ("x:(1\n 2 3)", &["VectorExpr"], &["ApplyExpr"]),
     // A symbol starts with `_` only touching a symbol before it; elsewhere
     // `` `_b `` is the null symbol, the verb `_` and `b`.
     ("`a`_b", &["VectorExpr"], &["Underscore"]),
@@ -962,6 +966,46 @@ const SHAPES: &[(&str, &[&str], &[&str])] = &[
 
 #[rustfmt::skip]
 const SNAPSHOTS: &[(&str, &str)] = &[
+    // A vector continues across a continuation line, past comments and a
+    // sign; a column-0 line still ends the statement (#351).
+    ("1 /c\n 2", r#"Root
+  ExprStmt
+    VectorExpr
+      LiteralExpr
+        Integer "1"
+      LiteralExpr
+        Integer "2""#),
+    ("1 2\n -3", r#"Root
+  ExprStmt
+    VectorExpr
+      LiteralExpr
+        Integer "1"
+      LiteralExpr
+        Integer "2"
+      LiteralExpr
+        Integer "-3""#),
+    ("(1\n/c\n 2)", r#"Root
+  ExprStmt
+    ParenExpr
+      LParen "("
+      ExprStmt
+        VectorExpr
+          LiteralExpr
+            Integer "1"
+          LiteralExpr
+            Integer "2"
+      RParen ")""#),
+    ("x:1\n2", r#"Root
+  ExprStmt
+    BinExpr
+      IdentExpr
+        Ident "x"
+      Colon ":"
+      LiteralExpr
+        Integer "1"
+  ExprStmt
+    LiteralExpr
+      Integer "2""#),
     // adverb_over_on_ident: f/  →  AdverbExpr(IdentExpr(f), /)
     ("f/", r#"Root
   ExprStmt
