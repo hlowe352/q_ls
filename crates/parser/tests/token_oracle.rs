@@ -2,8 +2,8 @@
 //! q's, for input either accepts or rejects.
 //!
 //! The inputs are every line of the fixtures and `q_oracle.q`, and every
-//! string of up to three `ALPHABET` characters, alone and after each of
-//! `CONTEXTS`. Fixtures alone never reach the edge cases a sweep does.
+//! string of up to three `ALPHABET` characters (or two after `-1:`), alone
+//! and after each of `CONTEXTS`. Fixtures alone never reach the edge cases a sweep does.
 //!
 //! Needs a q binary (see `q_test_support::q_bin`) and is skipped without
 //! one. Differences awaiting a fix, or kept on purpose, are in `KNOWN`.
@@ -59,6 +59,10 @@ fn inputs() -> Vec<String> {
             .collect();
         swept.extend(longest.iter().cloned());
     }
+    // After a sign, a digit and `:` read on as a clock word (`-1:23`,
+    // #352), past the sweep's reach.
+    let short = swept[..alphabet.len() * (alphabet.len() + 1)].to_vec();
+    swept.extend(short.iter().map(|s| format!("-1:{s}")));
     for context in std::iter::once("").chain(CONTEXTS.iter().copied()) {
         inputs.extend(swept.iter().map(|s| format!("{context}{s}")));
     }

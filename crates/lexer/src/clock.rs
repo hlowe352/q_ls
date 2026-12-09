@@ -9,8 +9,9 @@
 //! negated by a leading `-`, or an error where the reader rejects the text,
 //! as `"U"$` and its kin return a null there.
 //!
-//! The minute reader is modelled for any text with an hour of two or more
-//! digits. The others are modelled for such an hour, `:`, then perhaps two
+//! The minute reader is modelled for any text with an hour of digits (one
+//! only after a sign in a word, as unsigned `1:` is a file verb). The
+//! others are modelled for an hour of two or more digits, `:`, then perhaps two
 //! minute digits and what follows them, unless that starts with a digit
 //! (the timespan reader for an hour of up to ten digits, the time reader
 //! except as below). On other text, q's readers take fields by position
@@ -433,7 +434,7 @@ struct Clock<'a> {
 impl<'a> Clock<'a> {
     /// `text` split into its fields, if the readers model it.
     fn scan(text: &'a str) -> Option<Self> {
-        let (hour, rest) = split_hour(text)?;
+        let (hour, rest) = split_hour(text).filter(|(hour, _)| hour.len() >= 2)?;
         if rest.is_empty() {
             return Some(Clock {
                 hour,
@@ -462,17 +463,18 @@ impl<'a> Clock<'a> {
     }
 }
 
-/// A clock's hour, two or more digits before its first `:`, and the rest.
+/// A clock's hour, the digits before its first `:`, and the rest.
 fn split_hour(text: &str) -> Option<(&str, &str)> {
     let (hour, rest) = text.split_once(':')?;
-    (hour.len() >= 2 && all_digits(hour)).then_some((hour, rest))
+    (!hour.is_empty() && all_digits(hour)).then_some((hour, rest))
 }
 
-/// The minute reader's value for `hour:rest`: the hour, then nothing or
-/// two minute digits, ignoring whatever follows them.
+/// The minute reader's value for `hour:rest`: the hour, then nothing (but
+/// after a one-digit hour) or two minute digits, ignoring whatever follows
+/// them.
 fn minutes(hour: &str, rest: &str) -> Option<i64> {
     let hours = Clock::hours(hour)?;
-    let minute = if rest.is_empty() {
+    let minute = if rest.is_empty() && hour.len() > 1 {
         0
     } else {
         two_digits(rest)?.0
@@ -536,6 +538,10 @@ mod tests {
     #[rustfmt::skip]
     const READINGS: &[(Reader, &str, Option<i64>)] = &[
         (Reader::Minute, "12:", Some(720)),
+        (Reader::Minute, "1:23", Some(83)),                // a one-digit hour
+        (Reader::Minute, "-0:12", Some(-12)),
+        (Reader::Minute, "1:2", None),
+        (Reader::Minute, "1:", None),
         (Reader::Minute, "12:30", Some(750)),
         (Reader::Minute, "12:30:", Some(750)),
         (Reader::Minute, "12:30:45", Some(750)),          // the rest is ignored
@@ -649,7 +655,7 @@ mod tests {
     #[test]
     fn unknown() {
         for (reader, text) in [
-            (Reader::Minute, "1:30"),      // a one-digit hour
+            (Reader::Second, "1:30:00"),   // a one-digit hour
             (Reader::Second, "12:345"),    // q reads 12:00:45
             (Reader::Time, "00227:43:42"), // a 5- or 8-digit hour
             (Reader::Time, "00044249:"),
