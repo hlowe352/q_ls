@@ -5108,3 +5108,15 @@ select 1s from t
 -2020.13.01m
 2020.01.01 2020.01.02z
 x:2020.01.01d
+/ Digits with a fraction and the type letter n, t or p, read by count (#158).
+1.5n
+.5t
+0.p
+-1.5n
+120.n
+12345.5t
+0000005n
+1 1.5n
+12:00 1.5t
+1960.01.01p
+2099.12.31n

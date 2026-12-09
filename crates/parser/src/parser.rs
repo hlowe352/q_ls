@@ -164,6 +164,49 @@ fn clock_kind(word: &str) -> SyntaxKind {
     }
 }
 
+/// The kind of the number-like word `text`, lexed as `kind`, with its
+/// `sign` if it has one (`word` is the text with the sign).
+///
+/// q reads `-0N` as no literal, and `-0n` as the timespan `-0`, which takes
+/// no type letter: `-0Nd`, `-0Ng` and `-0nh` are errors. It signs a date
+/// infinity (`-0Wd`) but no written date without its type letter
+/// (`-2020.01.01`, one bad literal; `-2020.01.01d` is a date, `-2020.01m` a
+/// month). A char or a symbol reads its word as text, sign and all
+/// (`-0Nc`, `-1s`). Any other word takes no sign, and is one bad word with
+/// it: a boolean or byte (`x -1b`, `-0x01`), a file verb (`x -0:`), or a
+/// word that is no literal (`x -1a`, `x -9:`). A clock word takes the kind
+/// q types it as ([`clock_kind`]), and a time written as digits is an
+/// error where q rejects it ([`rejects_digits`]).
+fn word_kind(kind: SyntaxKind, text: &str, sign: bool, word: &str) -> SyntaxKind {
+    match text {
+        _ if kind == SyntaxKind::Clock => clock_kind(word),
+        _ if matches!(kind, SyntaxKind::NumChar | SyntaxKind::NumSymbol) => kind,
+        _ if sign && !is_scalar_literal(kind) => SyntaxKind::Error,
+        t if sign && t.starts_with("0N") => SyntaxKind::Error,
+        "0n" if sign => SyntaxKind::Timespan,
+        t if sign && t.starts_with("0n") => SyntaxKind::Error,
+        t if sign && kind == SyntaxKind::Date && t.contains('.') && !t.ends_with('d') => {
+            SyntaxKind::Error
+        }
+        t if rejects_digits(kind, t) => SyntaxKind::Error,
+        _ => kind,
+    }
+}
+
+/// Whether q rejects `word`, a time, timespan or timestamp written as
+/// digits and a type letter (`1.60n` is fine, `2360t` is not;
+/// [`q_lexer::clock::reads_digits`]).
+fn rejects_digits(kind: SyntaxKind, word: &str) -> bool {
+    let timed = matches!(
+        kind,
+        SyntaxKind::Time | SyntaxKind::Timespan | SyntaxKind::Timestamp
+    );
+    timed
+        && word
+            .strip_suffix(['t', 'n', 'p'])
+            .is_some_and(|d| q_lexer::clock::reads_digits(d) == Some(false))
+}
+
 /// Whether `word` starts like a number: a digit, or `.` and a digit.
 fn starts_number(word: &str) -> bool {
     let digits = word.strip_prefix('.').unwrap_or(word);
@@ -312,30 +355,12 @@ fn lex(source: &str) -> Vec<LexedToken> {
             if sign {
                 tokens.pop();
             }
-            // q reads `-0N` as no literal, and `-0n` as the timespan `-0`,
-            // which takes no type letter: `-0Nd`, `-0Ng` and `-0nh` are
-            // errors. It signs a date infinity (`-0Wd`) but no written date
-            // without its type letter (`-2020.01.01`, one bad literal;
-            // `-2020.01.01d` is a date, `-2020.01m` a month). A
-            // char or a symbol reads its word as text, sign and all (`-0Nc`,
-            // `-1s`). Any other
-            // word takes no sign, and is one bad word with it: a boolean or
-            // byte (`x -1b`, `-0x01`), a file verb (`x -0:`), or a word that
-            // is no literal (`x -1a`, `x -9:`).
-            let kind = match text {
-                _ if kind == SyntaxKind::Clock => {
-                    clock_kind(&source[span.start - usize::from(sign)..span.end])
-                }
-                _ if matches!(kind, SyntaxKind::NumChar | SyntaxKind::NumSymbol) => kind,
-                _ if sign && !is_scalar_literal(kind) => SyntaxKind::Error,
-                t if sign && t.starts_with("0N") => SyntaxKind::Error,
-                "0n" if sign => SyntaxKind::Timespan,
-                t if sign && t.starts_with("0n") => SyntaxKind::Error,
-                t if sign && kind == SyntaxKind::Date && t.contains('.') && !t.ends_with('d') => {
-                    SyntaxKind::Error
-                }
-                _ => kind,
-            };
+            let kind = word_kind(
+                kind,
+                text,
+                sign,
+                &source[span.start - usize::from(sign)..span.end],
+            );
             tokens.push(LexedToken::new(
                 kind,
                 &source[span.start - usize::from(sign)..span.end],

@@ -333,6 +333,34 @@ impl Reader {
     }
 }
 
+/// Do q's time and timespan readers (`"T"$`, `"N"$`) read `text`, digits
+/// with perhaps a `.` and a fraction (`1234`, `12.5`, `.5`), to a value?
+/// They read the digits before the `.` by count: up to two are hours,
+/// three to five hours and two minute digits (`123` is 01:23, `12345`
+/// 123:45), six or seven hours, minutes and seconds (`0123456` is
+/// 12:34:56), each field after the hours below 60; the fraction is of a
+/// second. Eight or more digits they read in ways not modelled (as a count
+/// of seconds, wrapping), so the reading is `None`, as it is for text of
+/// another form (`2020.01.01`). A literal of the type
+/// letter `t`, `n` or `p` is that reading (`1.5n`, `2360t` an error), the
+/// timestamp's a time of 2000.01.01.
+#[must_use]
+pub fn reads_digits(text: &str) -> Option<bool> {
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(whole) || !digits(fraction) {
+        return None;
+    }
+    let below_60 = |field: &str| field < "60";
+    let n = whole.len();
+    match n {
+        ..=2 => Some(true),
+        3..=5 => Some(below_60(&whole[n - 2..])),
+        6 | 7 => Some(below_60(&whole[n - 4..n - 2]) && below_60(&whole[n - 2..])),
+        _ => None,
+    }
+}
+
 /// The milliseconds the time reader reads from what follows a clock's
 /// seconds, `tail`, or None where it rejects them: the fraction it
 /// [finds](found_fraction), where after a two-digit hour a `:` straight
@@ -479,7 +507,29 @@ fn wrap(value: i64) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Reader, Reading};
+    use super::{Reader, Reading, reads_digits};
+
+    /// `(text, whether q's time and timespan readers read it)`, from q 4.1's
+    /// casts (`"T"$`, `"N"$`); `None` past seven digits.
+    #[test]
+    fn digits_by_count() {
+        for (text, reads) in [
+            ("99", Some(true)),
+            (".5", Some(true)),
+            ("123.45", Some(true)),
+            ("060", Some(false)),
+            ("12345", Some(true)),
+            ("2360", Some(false)),
+            ("0000005", Some(true)),
+            ("235960", Some(false)),
+            ("1234567.5", Some(false)),
+            ("12345678", None),
+            ("1960.01.01", None),
+            ("1a", None),
+        ] {
+            assert_eq!(reads_digits(text), reads, "{text:?}");
+        }
+    }
 
     /// `(reader, text, q's value, or None where q rejects it)`, from q 4.1's
     /// casts (`"U"$`, `"V"$`, `"T"$`, `"N"$`) as longs.
