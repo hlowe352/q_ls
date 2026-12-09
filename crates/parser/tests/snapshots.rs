@@ -111,6 +111,10 @@ const COMMENTS: &[(&str, &[&str], &[&str])] = &[
     ("a:1\n/\nb:2\n\\\nc:3\n", &["a:1", "c:3"], &["b:2"]),
     ("a:1\n\t\\\nb:2\n", &["a:1", "b:2"], &[]),
     ("a:1\n\\ foo\nb:2\n", &["a:1", "b:2"], &[]),
+    // q never reads past an exit.
+    ("a:1\n\\\\\nb:(\n", &["a:1"], &["b:("]),
+    ("a:1\nk)\\\\\nb:(\n", &["a:1"], &["b:("]),
+    ("a:1\n\\\\ x\n 2\nc:)\n", &["a:1"], &["c:)"]),
     // `/` comments only at line start or after whitespace; a block opens
     // and closes only on column-0 `/` and `\\` lines.
     ("f:+/\ng:1", &["f:+/", "g:1"], &[]),

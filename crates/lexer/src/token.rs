@@ -313,7 +313,8 @@ pub enum Token {
     Shebang,
 
     /// Exit: a column-0 `\\` line, alone with no line joined to it, or before
-    /// a blank and more text. Recognised by the parser.
+    /// a blank and more text. The text after it is one `CommentBlock`.
+    /// Recognised by the parser.
     Exit,
 
     /// System command: a column-0 `\` line (`\l file.q`, `\t expr`, `\:`,

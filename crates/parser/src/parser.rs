@@ -213,7 +213,8 @@ pub const COMMAND_BLANKS: [char; 3] = [' ', '\t', '\r'];
 /// - any other column-0 `\` line is a system command (`\l f.q`, `\:`,
 ///   `\\x`) with the lines q joins to it, or exit if it is `\\` alone
 ///   (trailing blanks aside) with no line joined, or `\\` before a blank and
-///   more text; a `\` elsewhere is the scan adverb (`x+\y`, `x+ \y`), or
+///   more text. After an exit the rest of the text is a comment, as after
+///   the terminator; a `\` elsewhere is the scan adverb (`x+\y`, `x+ \y`), or
 ///   with `:` each-left;
 /// - a symbol starts with `_` only touching a symbol before it (`` `a`_b ``):
 ///   elsewhere `` `_a `` is the null symbol, then `_` and `a`;
@@ -266,12 +267,16 @@ fn lex(source: &str) -> Vec<LexedToken> {
                     arg.starts_with(COMMAND_BLANKS)
                 }
             });
-            let kind = if exit {
-                SyntaxKind::Exit
-            } else {
-                SyntaxKind::SystemCmd
-            };
-            Some((kind, len))
+            if exit {
+                // q never reads the text after an exit: it is a comment,
+                // as after the terminator.
+                tokens.push(LexedToken::new(SyntaxKind::Exit, &rest[..len]));
+                if len < rest.len() {
+                    tokens.push(LexedToken::new(SyntaxKind::CommentBlock, &rest[len..]));
+                }
+                return tokens;
+            }
+            Some((SyntaxKind::SystemCmd, len))
         } else if rest.starts_with('/') && (line_start || after_blank(&tokens)) {
             Some((SyntaxKind::LineComment, line().len()))
         } else if col0 && rest.starts_with("k)") {
