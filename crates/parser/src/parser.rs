@@ -616,19 +616,6 @@ impl Parser {
         }
     }
 
-    /// Is there a newline between the current non-trivia token and the next?
-    /// Used to decide whether adjacent literals belong to the same vector.
-    #[must_use]
-    pub fn has_newline_after_current(&self) -> bool {
-        let Some(cur) = self.non_trivia_idx(0) else {
-            return false;
-        };
-        let next = self.non_trivia_idx(1).unwrap_or(self.tokens.len());
-        self.tokens[cur + 1..next]
-            .iter()
-            .any(|t| t.kind == SyntaxKind::Newline)
-    }
-
     /// Does the next non-trivia token follow the current one with nothing
     /// between them?
     #[must_use]

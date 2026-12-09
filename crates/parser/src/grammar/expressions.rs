@@ -172,8 +172,9 @@ fn atom(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
         LBrace => return noun(parse_lambda(p)),
         // qSQL keywords in expression position: select/exec/update/delete
         Ident if super::qsql::at_qsql_keyword(p) => return noun(super::qsql::parse_qsql(p)),
-        // Adjacent scalar literals on one line form a vector (`1 2 3`).
-        _ if is_vector_item(p, 0) && joins_vector(p, 1) && !p.has_newline_after_current() => {
+        // Adjacent scalar literals form a vector (`1 2 3`), across a
+        // continuation line too (`1\n 2`).
+        _ if is_vector_item(p, 0) && joins_vector(p, 1) => {
             return noun(parse_vector(p));
         }
         // Symbols with nothing between them form one (`` `a`b ``); a space
@@ -253,10 +254,10 @@ fn joins_vector(p: &Parser, n: usize) -> bool {
     is_vector_item(p, n) && !p.nth_text(n).is_some_and(|t| t.ends_with(':'))
 }
 
-/// `1 2 3`: a scalar literal and the same-line items that [join](joins_vector)
-/// it, with an error on each item that can't join the vector's type
-/// ([`vectors`]). Leading trivia is emitted before opening the node so its
-/// range starts at the first literal.
+/// `1 2 3`: a scalar literal and the items that [join](joins_vector) it,
+/// across continuation lines too, with an error on each item that can't
+/// join the vector's type ([`vectors`]). Leading trivia is emitted before
+/// opening the node so its range starts at the first literal.
 fn parse_vector(p: &mut Parser) -> CompletedMarker {
     p.eat_trivia();
     let m = p.start();
