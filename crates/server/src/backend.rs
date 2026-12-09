@@ -24,6 +24,9 @@ struct Root {
     /// get only the diagnostics that read no other file, so a name defined
     /// in a file not yet scanned doesn't warn.
     indexed: bool,
+    /// The files under it read from disk while its scan is pending: newer
+    /// than the scan's copy, which may predate the change that made them.
+    reloaded: HashSet<Uri>,
 }
 
 #[derive(Default)]
@@ -85,17 +88,20 @@ impl State {
     }
 
     /// Add the scanned `files` and `configs` of `root` (open documents keep
-    /// the editor's text) and mark it indexed; the configs' load statuses,
-    /// or `None` if `root` is no longer a root.
+    /// the editor's text, and files read since the scan started keep
+    /// theirs) and mark it indexed; the configs' load statuses, or `None`
+    /// if `root` is no longer a root.
     fn add_indexed(
         &mut self,
         root: &Path,
         files: Vec<(Uri, Document)>,
         configs: &[PathBuf],
     ) -> Option<Vec<String>> {
-        self.roots.get_mut(root)?.indexed = true;
+        let root = self.roots.get_mut(root)?;
+        root.indexed = true;
+        let reloaded = std::mem::take(&mut root.reloaded);
         for (uri, doc) in files {
-            if !self.open.contains(&uri) {
+            if !self.open.contains(&uri) && !reloaded.contains(&uri) {
                 self.index.insert(uri, doc);
             }
         }
@@ -119,6 +125,11 @@ impl State {
     /// Index the closed file `uri` as it is on disk at `path`, or drop it
     /// where it can't be read; whether the index changed.
     fn reload(&mut self, uri: Uri, path: &Path) -> bool {
+        for (dir, root) in &mut self.roots {
+            if !root.indexed && path.starts_with(dir) {
+                root.reloaded.insert(uri.clone());
+            }
+        }
         match std::fs::read_to_string(path) {
             Ok(text) => {
                 self.index.insert(uri, Document::new(text, 0));
@@ -739,6 +750,50 @@ mod tests {
         assert_eq!(messages(&st), want[..want.len() - 1]);
         assert!(st.add_indexed(Path::new("/s"), vec![], &[]).is_some());
         assert_eq!(messages(&st), want);
+    }
+
+    /// A file read from disk while a scan of a root holding it runs
+    /// (closed, or changed on disk) keeps that text, or stays gone, when
+    /// the scan lands: the scan's copy may be older. An indexed root
+    /// records nothing.
+    #[test]
+    fn scans_keep_newer_reads() {
+        let dir = std::env::temp_dir().join(format!("q-ls-scan-newer-{}", std::process::id()));
+        let (outer, inner) = (dir.clone(), dir.join("sub"));
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::write(inner.join("saved.q"), "new:1").unwrap();
+        let path = |name: &str| inner.join(name);
+        let uri = |name: &str| Uri::from_file_path(path(name)).unwrap();
+        let stale = |name: &str| (uri(name), Document::new("old:1".into(), 0));
+        let text = |st: &State, name: &str| st.index.get(&uri(name)).map(|d| d.text().to_string());
+
+        // Both roots scanning: the read outlives the inner scan's landing.
+        let mut st = State::default();
+        st.add_root(outer.clone(), None);
+        st.add_root(inner.clone(), None);
+        assert!(st.reload(uri("saved.q"), &path("saved.q")));
+        assert!(!st.reload(uri("gone.q"), &path("gone.q")));
+        for root in [&inner, &outer] {
+            let scanned = vec![stale("saved.q"), stale("gone.q"), stale("other.q")];
+            st.add_indexed(root, scanned, &[]).unwrap();
+            assert_eq!(text(&st, "saved.q").as_deref(), Some("new:1"));
+            assert_eq!(text(&st, "gone.q"), None);
+            assert_eq!(text(&st, "other.q").as_deref(), Some("old:1"));
+        }
+
+        // A root removed mid-scan and added back scans afresh.
+        let mut st = State::default();
+        st.add_root(inner.clone(), Some(inner.clone()));
+        st.reload(uri("saved.q"), &path("saved.q"));
+        st.remove_folder(&inner);
+        st.add_root(inner.clone(), Some(inner.clone()));
+        st.add_indexed(&inner, vec![stale("saved.q")], &[]).unwrap();
+        assert_eq!(text(&st, "saved.q").as_deref(), Some("old:1"));
+
+        // A read after the root is indexed binds no later scan.
+        st.reload(uri("saved.q"), &path("saved.q"));
+        assert!(st.roots[&inner].reloaded.is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
