@@ -51,12 +51,7 @@ fn main() {
 /// frame isn't. `None` if there is none.
 fn signal(stderr: &str, source: &str) -> Option<String> {
     let lines: Vec<&str> = stderr.lines().collect();
-    let error = lines.first()?.strip_prefix('\'')?;
-    // q 5 stamps the error with the time: `'2026.12.06T18:19:04.349 length`.
-    let error = match error.split_once(' ') {
-        Some((stamp, rest)) if stamp.len() == 23 && stamp.as_bytes()[10] == b'T' => rest,
-        _ => error,
-    };
+    let error = q_test_support::q_error(stderr)?;
     let source: Vec<&str> = source.lines().collect();
     lines.windows(2).find_map(|pair| {
         let [frame, under] = pair else { return None };

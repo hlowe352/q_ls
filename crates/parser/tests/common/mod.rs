@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use q_parser::parse;
+use q_test_support::Session;
 
 /// Run before each source (after a `#!` line), as a script stops at its
 /// first error, a run-time one too: move into `dir`, write the files the
@@ -54,21 +55,12 @@ pub enum Disagreement {
 }
 
 impl Disagreement {
-    /// The error q signals: `nyi` for q 4.1's `'nyi`, and for q 5's
-    /// `'2026.12.06T22:24:21.535 nyi`, which stamps it with the time.
+    /// The error q signals (see `q_test_support::q_error`).
     pub fn q_error(&self) -> Option<&str> {
         let (Self::Signals(output) | Self::SignalsBefore(output)) = self else {
             return None;
         };
-        let line = output.lines().next()?.strip_prefix('\'')?;
-        Some(match line.split_once(' ') {
-            Some((stamp, error))
-                if stamp.starts_with(|c: char| c.is_ascii_digit()) && stamp.contains('T') =>
-            {
-                error
-            }
-            _ => line,
-        })
+        q_test_support::q_error(output)
     }
 }
 
@@ -103,12 +95,11 @@ const LIMIT: Duration = Duration::from_secs(10);
 /// the text up to that statement's end. Reading the line q names instead is
 /// unreliable: for a statement over several lines, q names neither its
 /// first line nor always its last.
-fn script_agrees(q: &Path, src: &str) -> Result<(), Disagreement> {
+fn script_agrees(q: &mut Session, src: &str) -> Result<(), Disagreement> {
     // q's error output if it signals.
-    let signals = |script: &str| match q_test_support::run_script(q, script, LIMIT) {
+    let mut signals = |script: &str| match q.run(script, LIMIT) {
         None => Err(Disagreement::Timeout),
-        Some(out) if out.status.success() => Ok(None),
-        Some(out) => Ok(Some(String::from_utf8_lossy(&out.stderr).into_owned())),
+        Some(verdict) => Ok(verdict.err()),
     };
     match first_error_statement(src) {
         None => match signals(src)? {
@@ -132,7 +123,7 @@ fn script_agrees(q: &Path, src: &str) -> Result<(), Disagreement> {
 pub type Known = (&'static str, fn(&str, &Disagreement) -> bool);
 
 /// Check q's verdict on each of `sources` with more than one line against
-/// q-ls's errors (see `script_agrees`), on one q process per core, each in
+/// q-ls's errors (see `script_agrees`), on one q `Session` per core, each in
 /// its own scratch directory. A disagreement `known` covers is allowed, but
 /// each of `known` must cover one, so the list only shrinks. Skipped
 /// without a q binary.
@@ -158,9 +149,11 @@ pub fn script_oracle<'a>(sources: impl IntoIterator<Item = &'a str>, known: &[Kn
                     ));
                     std::fs::create_dir_all(&dir).unwrap();
                     let prelude = prelude(&dir);
+                    let mut session = Session::new(q);
                     let mut found = Vec::new();
                     while let Some(&src) = sources.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        if let Err(why) = script_agrees(q, &with_prelude(src, &prelude)) {
+                        if let Err(why) = script_agrees(&mut session, &with_prelude(src, &prelude))
+                        {
                             found.push((src, why));
                         }
                     }
