@@ -75,26 +75,36 @@ impl Name {
 
     /// What this name reads, and the part of it that spells that: the name
     /// itself, unless it is a dotted global use that is not `defined` but
-    /// has a defined prefix ending at a dot, the longest such (`t` of
-    /// `t.c`, `.ns.t` of `.ns.t.a`). Definitions may be in other files,
-    /// hence `defined`.
+    /// has a [`Name::head`] (`t` of `t.c`, `.ns.t` of `.ns.t.a`).
+    /// Definitions may be in other files, hence `defined`.
     pub fn target(&self, defined: impl Fn(&str) -> bool) -> (Symbol, TextRange) {
         if let Symbol::Global(q) = &self.symbol
             && !self.is_def()
             && q.rfind('.').is_some_and(|i| i > 0)
             && !defined(q)
-            && let Some(i) = q
-                .rmatch_indices('.')
-                .map(|(i, _)| i)
-                .find(|&i| i > 0 && defined(&q[..i]))
-            && let Some(len) = self.range.len().checked_sub(TextSize::of(&q[i..]))
+            && let Some(head) = self.head(defined)
         {
-            return (
-                Symbol::Global(q[..i].into()),
-                TextRange::at(self.range.start(), len),
-            );
+            return head;
         }
         (self.symbol.clone(), self.range)
+    }
+
+    /// The longest proper prefix of this dotted global, ending at a dot,
+    /// that is `defined`, and the part of the name that spells it: the
+    /// value dot notation reads or assigns into (`t` of `t.c` and `t.c:1`).
+    pub fn head(&self, defined: impl Fn(&str) -> bool) -> Option<(Symbol, TextRange)> {
+        let Symbol::Global(q) = &self.symbol else {
+            return None;
+        };
+        let i = q
+            .rmatch_indices('.')
+            .map(|(i, _)| i)
+            .find(|&i| i > 0 && defined(&q[..i]))?;
+        let len = self.range.len().checked_sub(TextSize::of(&q[i..]))?;
+        Some((
+            Symbol::Global(q[..i].into()),
+            TextRange::at(self.range.start(), len),
+        ))
     }
 
     /// The part of this name that reads `symbol` ([`Name::target`]), if it
@@ -144,8 +154,8 @@ struct Function {
 /// What the tree says about a value a definition assigns.
 #[derive(Clone, Copy, Debug, Default)]
 struct Value {
-    /// Dot notation certainly signals on it ([`signals_on_dot`]).
-    signals_on_dot: bool,
+    /// What dot notation certainly does with it ([`Dot::of`]).
+    dot: Dot,
     /// It is a lambda, starting here.
     lambda: Option<u32>,
     /// It is a function made from a lambda, through iterators (`{x}/`):
@@ -162,7 +172,7 @@ impl Value {
         };
         let function = ast::lambda_of(&value, ast::value_of).map(|l| l.text_range());
         Self {
-            signals_on_dot: signals_on_dot(value.clone()),
+            dot: Dot::of(value.clone()),
             lambda: function
                 .filter(|_| value.kind() == SyntaxKind::Lambda)
                 .map(|l| l.start().into()),
@@ -206,10 +216,10 @@ impl Bindings {
             .copied()
     }
 
-    /// Does the definition at `offset` assign a value q's dot notation
-    /// signals on ([`signals_on_dot`]: `d:([a:1])`, `` `d set 1!t ``)?
-    pub fn dot_signals(&self, offset: u32) -> bool {
-        self.values.get(&offset).is_some_and(|v| v.signals_on_dot)
+    /// What q's dot notation certainly does with the value the definition
+    /// at `offset` assigns ([`Dot::of`]: `d:([a:1])`, `` `d set 1!t ``).
+    pub fn dot(&self, offset: u32) -> Dot {
+        self.values.get(&offset).map_or(Dot::Unknown, |v| v.dot)
     }
 
     /// The rank of the lambda starting at `lambda`: its signature's slot
@@ -566,33 +576,76 @@ fn is_name(node: &SyntaxNode, token: &SyntaxToken) -> bool {
             .is_some_and(|a| a.is_entry() && a.target().as_ref() == Some(node))
 }
 
-/// Does q 4.1's dot notation certainly signal on `value`? It reads only
-/// tables and namespaces (dictionaries of general lists), so it signals on
-/// a keyed table (`([k:1] v:2)`, `select … by …`, `1!t`) and on a
-/// dictionary of atoms of one type, which q joins into a simple vector
-/// (`([a:1;b:2])`, `` `a`b!1 2 ``; see [`q_parser::joins_to_vector`]).
-/// Anything computed is unknown, so it doesn't. `value` is evaluated
-/// ([`ast::value_of`]).
-fn signals_on_dot(value: SyntaxNode) -> bool {
-    if let Some(table) = Table::cast(value.clone()) {
-        return table.is_keyed();
+/// What q 4.1's dot notation certainly does with a value: `d.k` reads only
+/// a table or a namespace (a dictionary of general lists), and `d.k:v`
+/// assigns only into a namespace.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Dot {
+    /// Unknown, or a namespace: no signal is certain.
+    #[default]
+    Unknown,
+    /// An unkeyed table: `t.c` reads a column, `t.c:v` signals.
+    Table,
+    /// Neither a table nor a namespace: both signal.
+    Neither,
+}
+
+impl Dot {
+    /// What dot notation does with `value`, evaluated ([`ast::value_of`]).
+    /// A table is `([] …)`, or `select` without `by`. Neither a table nor a
+    /// namespace: a keyed table (`([k:1] v:2)`, `select … by …`, `1!t`), a
+    /// dictionary of atoms of one type, which q joins into a simple vector
+    /// (`([a:1;b:2])`, `` `a`b!1 2 ``; see [`q_parser::joins_to_vector`]),
+    /// a literal or vector of them (`5`, `"ab"`, `` `a`b ``), or a lambda.
+    /// Anything computed is unknown.
+    fn of(value: SyntaxNode) -> Self {
+        if let Some(table) = Table::cast(value.clone()) {
+            return if table.is_keyed() {
+                Self::Neither
+            } else {
+                Self::Table
+            };
+        }
+        if let Some(select) = Select::cast(value.clone()) {
+            return if select.is_grouped() {
+                Self::Neither
+            } else {
+                Self::Table
+            };
+        }
+        let neither = if Dict::cast(value.clone()).is_some() {
+            q_parser::joins_to_vector(&value)
+        } else {
+            Literal::cast(value.clone()).is_some()
+                || Lambda::cast(value.clone()).is_some()
+                || value.kind() == SyntaxKind::VectorExpr
+                || Binary::cast(value)
+                    .filter(|b| b.verb().is_some_and(|v| v.kind() == SyntaxKind::Bang))
+                    .is_some_and(|b| {
+                        let left = b.left().map(|l| unparen(&l));
+                        // `n!t` keys the first `n` columns; `0!t` unkeys.
+                        match left.and_then(Literal::cast).and_then(|l| l.integer()) {
+                            Some(n) => n > 0,
+                            None => b.right().is_some_and(|r| q_parser::joins_to_vector(&r)),
+                        }
+                    })
+        };
+        if neither {
+            Self::Neither
+        } else {
+            Self::Unknown
+        }
     }
-    if let Some(select) = Select::cast(value.clone()) {
-        return select.is_grouped();
+
+    /// Does dot notation certainly signal on this value when it reads
+    /// (`d.k`), or when `assigning` (`d.k:v`)?
+    pub fn signals(self, assigning: bool) -> bool {
+        match self {
+            Self::Unknown => false,
+            Self::Table => assigning,
+            Self::Neither => true,
+        }
     }
-    if Dict::cast(value.clone()).is_some() {
-        return q_parser::joins_to_vector(&value);
-    }
-    Binary::cast(value)
-        .filter(|b| b.verb().is_some_and(|v| v.kind() == SyntaxKind::Bang))
-        .is_some_and(|b| {
-            let left = b.left().map(|l| unparen(&l));
-            // `n!t` keys the first `n` columns; `0!t` unkeys.
-            match left.and_then(Literal::cast).and_then(|l| l.integer()) {
-                Some(n) => n > 0,
-                None => b.right().is_some_and(|r| q_parser::joins_to_vector(&r)),
-            }
-        })
 }
 
 /// A backtick symbol that names a global ([`named_symbol`]).

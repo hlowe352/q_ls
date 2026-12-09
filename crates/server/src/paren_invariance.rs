@@ -98,8 +98,8 @@ fn meaning(src: &str) -> String {
                 format!("{name}@{n}")
             }
         };
-        let dot = bindings.dot_signals(name.range.start().into());
-        let _ = writeln!(out, "{:?} {symbol} {dot}", name.role);
+        let dot = bindings.dot(name.range.start().into());
+        let _ = writeln!(out, "{:?} {symbol} {dot:?}", name.role);
     }
     tree(&mut out, &crate::symbols::document_symbols(&doc));
     out

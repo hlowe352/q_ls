@@ -4,7 +4,7 @@
 == assignment__assignment_in_parenthesis__4.q
 --
 == assignment__assignment_passthrough__1.q
-1:3 d a
+1:3 d a *
 --
 a Variable 1:3-1:6 1:3-1:4
 == assignment__assignment_through_parameter__2.q
@@ -20,7 +20,7 @@ a Variable 1:3-1:6 1:3-1:4
 1:1 a a
 --
 == assignment__simple_assignment__0.q
-1:1 d a
+1:1 d a *
 --
 a Variable 1:1-1:4 1:1-1:2
 == assignment__view__5.q
@@ -68,8 +68,8 @@ a Variable 1:1-1:5 1:1-1:2
 1:1 u aa
 --
 == comments__multiple_trailing_comments__2.q
-1:1 d f
-2:1 d g
+1:1 d f *
+2:1 d g *
 --
 f Variable 1:1-1:4 1:1-1:2
 g Variable 2:1-2:4 2:1-2:2
@@ -385,7 +385,7 @@ a Variable 1:1-1:15 1:1-1:2
 2:5 u .a
 --
 == multiline__trailing_white_spaces__5.q
-1:1 d x
+1:1 d x *
 3:3 u x@2
 --
 x Function 1:1-3:5 1:1-1:2
@@ -493,15 +493,15 @@ x Function 1:1-3:5 1:1-1:2
 == progn__2_lines_progn__2.q
 --
 == progn__fake_progn__8.q
-1:2 d a
-1:7 d b
+1:2 d a *
+1:7 d b *
 1:12 u b
 --
 a Variable 1:2-1:6 1:2-1:3
 b Variable 1:7-1:11 1:7-1:8
 == progn__fake_progn_with_cond__9.q
 1:3 u x
-1:8 d x
+1:8 d x *
 1:12 u x
 2:2 u x
 --

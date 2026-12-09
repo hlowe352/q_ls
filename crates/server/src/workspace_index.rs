@@ -82,6 +82,12 @@ impl WorkspaceIndex {
         name.target(|q| self.is_defined(doc, q))
     }
 
+    /// The value `name` in `doc` reads or assigns into with dot notation,
+    /// with globals defined anywhere in the workspace ([`Name::head`]).
+    pub fn head(&self, doc: &Document, name: &Name) -> Option<(Symbol, TextRange)> {
+        name.head(|q| self.is_defined(doc, q))
+    }
+
     /// Where `symbol`, read at `at` in `doc`, is defined: its nearest
     /// definition in `doc` ([`Bindings::definition`], with no uri), else,
     /// for a global, each one in the workspace.
