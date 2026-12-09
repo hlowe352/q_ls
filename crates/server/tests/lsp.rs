@@ -150,6 +150,12 @@ impl Server {
     }
 
     fn request(&mut self, method: &str, params: Value) -> Value {
+        self.try_request(method, params)
+            .unwrap_or_else(|e| panic!("{method} failed: {e}"))
+    }
+
+    /// A request's result, or its error.
+    fn try_request(&mut self, method: &str, params: Value) -> Result<Value, Value> {
         self.next_id += 1;
         let id = self.next_id;
         let mut msg = json!({ "jsonrpc": "2.0", "id": id, "method": method });
@@ -158,8 +164,10 @@ impl Server {
         loop {
             let msg = self.pump();
             if msg.get("method").is_none() && msg["id"] == id {
-                assert!(msg.get("error").is_none(), "{method} failed: {msg}");
-                return msg["result"].clone();
+                return match msg.get("error") {
+                    Some(error) => Err(error.clone()),
+                    None => Ok(msg["result"].clone()),
+                };
             }
         }
     }
@@ -619,6 +627,20 @@ fn every_request_is_routed() {
         edit["changes"][&lib].is_array() && edit["changes"][&use_].is_array(),
         "{edit}"
     );
+    // A rename that changes what the code means is an error saying why.
+    let params = json!({
+        "textDocument": { "uri": use_ },
+        "position": { "line": 0, "character": 2 },
+        "newName": "count",
+    });
+    let error = s.try_request("textDocument/rename", params).unwrap_err();
+    assert_eq!(
+        error["message"],
+        "renaming to `count` makes the code an error"
+    );
+    // A file q-ls doesn't know has nothing to rename.
+    let unknown = s.at("rename", &ws.uri("none.q"), 0, 0, json!({ "newName": "a" }));
+    assert!(unknown.is_null(), "{unknown}");
 
     let hover = s.at("hover", &use_, 0, 2, json!({}));
     assert!(

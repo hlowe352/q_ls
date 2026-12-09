@@ -42,27 +42,25 @@ impl Document {
         &self.parse
     }
 
-    pub fn apply_changes(&mut self, changes: Vec<TextDocumentContentChangeEvent>, version: i32) {
-        // Each change applies to the text the previous one left (LSP spec),
-        // so the line index is rebuilt after every edit. A change with no
-        // range replaces the whole text. Positions clamp to the text and
-        // land on char boundaries (`LineIndex::offset`); a reversed range
-        // covers the same span, as in vscode-languageserver-textdocument.
+    /// This document after `changes`, as `version`. Each change applies to
+    /// the text the previous one left (LSP spec); a change with no range
+    /// replaces the whole text. Positions clamp to the text and land on
+    /// char boundaries (`LineIndex::offset`); a reversed range covers the
+    /// same span, as in vscode-languageserver-textdocument.
+    #[must_use]
+    pub fn with_changes(&self, changes: Vec<TextDocumentContentChangeEvent>, version: i32) -> Self {
+        let mut text = self.text.clone();
         for change in changes {
-            if let Some(range) = change.range {
-                let [s, e] =
-                    [range.start, range.end].map(|p| self.line_index.offset(&self.text, p));
-                self.text.replace_range(s.min(e)..s.max(e), &change.text);
-                self.line_index = LineIndex::new(&self.text);
-            } else {
-                self.text = change.text;
-                self.line_index = LineIndex::new(&self.text);
+            match change.range {
+                Some(range) => {
+                    let lines = LineIndex::new(&text);
+                    let [s, e] = [range.start, range.end].map(|p| lines.offset(&text, p));
+                    text.replace_range(s.min(e)..s.max(e), &change.text);
+                }
+                None => text = change.text,
             }
         }
-
-        self.version = version;
-        self.parse = q_parser::parse(&self.text);
-        self.bindings = Bindings::build(&self.parse.syntax());
+        Self::new(text, version)
     }
 
     pub fn offset_of(&self, pos: Position) -> usize {
@@ -132,7 +130,7 @@ mod tests {
     #[test]
     fn apply_changes() {
         for &(text, changes, want) in CASES {
-            let mut doc = Document::new(text.to_string(), 0);
+            let doc = Document::new(text.to_string(), 0);
             let events = changes
                 .iter()
                 .map(|&(range, new)| TextDocumentContentChangeEvent {
@@ -143,7 +141,7 @@ mod tests {
                     text: new.to_string(),
                 })
                 .collect();
-            doc.apply_changes(events, 1);
+            let doc = doc.with_changes(events, 1);
             assert_eq!(doc.text(), want, "{text:?} with {changes:?}");
         }
     }

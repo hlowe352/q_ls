@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::{RwLock, RwLockWriteGuard};
-use tower_lsp_server::jsonrpc::Result;
+use tower_lsp_server::jsonrpc::{Error, Result};
 // The whole LSP surface: dozens of request, response and capability types.
 #[allow(clippy::wildcard_imports)]
 use tower_lsp_server::ls_types::*;
@@ -124,7 +124,7 @@ impl State {
                 self.index.insert(uri, Document::new(text, 0));
                 true
             }
-            Err(_) => self.index.remove(&uri).is_some(),
+            Err(_) => self.index.remove(&uri),
         }
     }
 
@@ -371,10 +371,10 @@ impl LanguageServer for QLanguageServer {
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
         let uri = params.text_document.uri;
         let mut st = self.state.write().await;
-        let Some(mut doc) = st.index.remove(&uri) else {
+        let Some(doc) = st.index.get(&uri) else {
             return;
         };
-        doc.apply_changes(params.content_changes, params.text_document.version);
+        let doc = doc.with_changes(params.content_changes, params.text_document.version);
         st.index.insert(uri, doc);
         Self::publish(&self.client, st, State::open_diagnostics).await;
     }
@@ -505,12 +505,16 @@ impl LanguageServer for QLanguageServer {
     }
 
     async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
+        // A rename that would change what the code means is an error, so
+        // the client shows why.
         let tdp = params.text_document_position;
         let uri = &tdp.text_document.uri;
-        self.with_doc(uri, |doc, ws| {
-            crate::rename::rename(doc, tdp.position, &params.new_name, uri, ws)
-        })
-        .await
+        let st = self.state.read().await;
+        let Some(doc) = st.index.get(uri) else {
+            return Ok(None);
+        };
+        crate::rename::rename(doc, tdp.position, &params.new_name, uri, &st.index)
+            .map_err(Error::invalid_params)
     }
 
     async fn semantic_tokens_full(

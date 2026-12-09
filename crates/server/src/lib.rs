@@ -97,8 +97,8 @@ pub fn reference_workspace(sources: &[String]) -> impl Fn() -> usize {
 /// positions. A copy of the result is open in another file, so cross-file
 /// paths run too, and each token boundary must map to an editor
 /// position and back. Completion depends on the cursor only through
-/// [`completion::prefix`], so it runs once per distinct prefix, and each
-/// call hierarchy request once per item.
+/// [`completion::prefix`], so it runs once per distinct prefix, rename
+/// once per symbol, and each call hierarchy request once per item.
 #[doc(hidden)]
 pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
     use std::collections::HashSet;
@@ -106,7 +106,7 @@ pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
         CallHierarchyItem, Position, Range, TextDocumentContentChangeEvent,
     };
     let [uri, other]: [Uri; 2] = ["file:///fuzz.q", "file:///other.q"].map(|u| u.parse().unwrap());
-    let mut doc = document::Document::new(text.to_string(), 0);
+    let doc = document::Document::new(text.to_string(), 0);
     let changes = edits
         .iter()
         .map(|&([sl, sc, el, ec], new)| TextDocumentContentChangeEvent {
@@ -115,7 +115,7 @@ pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
             text: new.to_string(),
         })
         .collect();
-    doc.apply_changes(changes, 1);
+    let doc = doc.with_changes(changes, 1);
     let len = doc.text().len();
     let mut workspace = workspace_index::WorkspaceIndex::default();
     workspace.insert(other, document::Document::new(doc.text().to_string(), 0));
@@ -126,6 +126,7 @@ pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
     symbols::document_symbols(doc);
     workspace_symbols::workspace_symbols(&workspace, "");
     let mut prefixes = HashSet::new();
+    let mut renamed = HashSet::new();
     let (mut incoming_done, mut outgoing_done) = (HashSet::new(), HashSet::new());
     let tokens = syntax::tokens(&doc.parse().syntax()).filter(|t| !t.kind().is_trivia());
     for offset in tokens
@@ -145,7 +146,13 @@ pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
         }
         references::find_references(doc, pos, true, &uri, &workspace);
         rename::prepare_rename(doc, pos, &workspace);
-        rename::rename(doc, pos, "renamed", &uri, &workspace);
+        // A rename depends on the cursor only through what its name reads,
+        // and re-parses each file it edits: once per symbol.
+        if let Some(name) = doc.bindings().name_at(offset)
+            && renamed.insert(workspace.target(doc, name).0)
+        {
+            let _ = rename::rename(doc, pos, "renamed", &uri, &workspace);
+        }
         // Each request once per item: a script's item spans all of it, so
         // walking it again at every token made this quadratic.
         let key = |i: &CallHierarchyItem| (i.uri.clone(), i.selection_range);
