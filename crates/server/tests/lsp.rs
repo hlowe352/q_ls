@@ -205,6 +205,21 @@ impl Server {
         self.wait_for("textDocument/publishDiagnostics", |p| p["uri"] == uri)
     }
 
+    /// The last diagnostics for `uri` received so far, dropping earlier
+    /// ones: after `wait_indexed`, those of the finished scan, which
+    /// publishes every open file before it logs.
+    fn last_diagnostics(&mut self, uri: &str) -> Value {
+        let mut last = None;
+        self.notes.retain(|n| {
+            let hit = n["method"] == "textDocument/publishDiagnostics" && n["params"]["uri"] == uri;
+            if hit {
+                last = Some(n["params"].clone());
+            }
+            !hit
+        });
+        last.expect("no diagnostics for the open file")
+    }
+
     /// `textDocument/<method>` at `(line, character)` in `uri`.
     fn at(&mut self, method: &str, uri: &str, line: u32, character: u32, extra: Value) -> Value {
         let mut params = json!({
@@ -757,17 +772,17 @@ fn root_detected_from_first_opened_file_and_config_loaded() {
             .is_some_and(|m| m.contains("will detect from first opened file"))
     });
     let main = ws.uri("main.q");
-    // Published before the scan or after it: never a warning on `helper`.
-    let first = s.open(&main, "helper dynamicName ghost");
-    let first = messages(&first);
-    assert!(
-        first.is_empty() || first == ["unresolved reference `ghost`"],
-        "{first:?}"
-    );
+    // Held (empty) while the scan runs, then re-published once the index
+    // (and config) are ready; or, if the scan finished before the file
+    // was open, published once, complete. Never a warning on `helper`.
+    let first = messages(&s.open(&main, "helper dynamicName ghost"));
     assert_eq!(s.wait_indexed(), "q-ls: indexed 1 .q files");
-    // Diagnostics are re-published once the index (and config) are ready.
-    let d = s.diagnostics(&main);
-    assert_eq!(messages(&d), ["unresolved reference `ghost`"]);
+    let last = if first.is_empty() {
+        messages(&s.diagnostics(&main))
+    } else {
+        first
+    };
+    assert_eq!(last, ["unresolved reference `ghost`"]);
 }
 
 #[test]
@@ -886,7 +901,9 @@ fn opening_a_file_in_another_repo_adds_its_root() {
     assert_eq!(messages(&diags), ["unresolved reference `helperB`"]);
     s.open(&ws_b.uri("other.q"), "y:1");
     assert_eq!(s.wait_indexed(), "q-ls: indexed 1 .q files");
-    wait_unresolved(&mut s, &use_a, &[]);
+    // Not the first publish after the open: held back while the scan runs,
+    // it has no unresolved names either.
+    assert_eq!(messages(&s.last_diagnostics(&use_a)), [""; 0]);
 }
 
 #[test]
