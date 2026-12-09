@@ -97,8 +97,13 @@ pub fn reference_workspace(sources: &[String]) -> impl Fn() -> usize {
 /// positions. A copy of the result is open in another file, so cross-file
 /// paths run too, and each token boundary must map to an editor
 /// position and back. Completion depends on the cursor only through
-/// [`completion::prefix`], so it runs once per distinct prefix, rename
-/// once per symbol, and each call hierarchy request once per item.
+/// [`completion::prefix`], so it runs once per distinct prefix, and each
+/// call hierarchy request once per item. A rename re-parses each file it
+/// edits, so it runs for the first symbol of each kind `rename` and its
+/// check treat differently: local or global, which implicit parameter, in
+/// a namespace q defines, spelled with a dot at the cursor. Whether its
+/// sites collide with another name, or are spelled in several ways,
+/// depends on the input's names, which inputs vary.
 #[doc(hidden)]
 pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
     use std::collections::HashSet;
@@ -146,10 +151,17 @@ pub fn exercise(text: &str, edits: &[([u32; 4], &str)]) {
         }
         references::find_references(doc, pos, true, &uri, &workspace);
         rename::prepare_rename(doc, pos, &workspace);
-        // A rename depends on the cursor only through what its name reads,
-        // and re-parses each file it edits: once per symbol.
+        let kind = |name| {
+            let (symbol, spelled) = workspace.target(doc, name);
+            (
+                matches!(symbol, binder::Symbol::Local { .. }),
+                doc.bindings().implicit(&symbol),
+                matches!(&symbol, binder::Symbol::Global(q) if builtins::in_builtin_namespace(q)),
+                doc.text()[spelled].contains('.'),
+            )
+        };
         if let Some(name) = doc.bindings().name_at(offset)
-            && renamed.insert(workspace.target(doc, name).0)
+            && renamed.insert(kind(name))
         {
             let _ = rename::rename(doc, pos, "renamed", &uri, &workspace);
         }
