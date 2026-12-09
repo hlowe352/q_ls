@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::{RwLock, RwLockWriteGuard};
@@ -105,7 +105,7 @@ impl State {
     /// Diagnostics for `uri`, with its config: only those reading no other
     /// file while any root is being indexed, as names resolve across every
     /// root.
-    fn diagnostics(&self, uri: &Uri) -> Option<(Uri, Vec<Diagnostic>, i32)> {
+    fn diagnostics(&self, uri: &Uri) -> Option<(Uri, Vec<Diagnostic>, Option<i32>)> {
         let doc = self.index.get(uri)?;
         let diags = if self.roots.values().all(|r| r.indexed) {
             let path = uri.to_file_path().unwrap_or_default();
@@ -113,10 +113,24 @@ impl State {
         } else {
             crate::diagnostics::syntax_diagnostics(doc).collect()
         };
-        Some((uri.clone(), diags, doc.version()))
+        Some((uri.clone(), diags, Some(doc.version())))
     }
 
-    fn open_diagnostics(&self) -> Vec<(Uri, Vec<Diagnostic>, i32)> {
+    /// Index the closed file `uri` as it is on disk at `path`, or drop it
+    /// where it can't be read; whether the index changed.
+    fn reload(&mut self, uri: Uri, path: &Path) -> bool {
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                self.index.insert(uri, Document::new(text, 0));
+                true
+            }
+            Err(_) => self.index.remove(&uri),
+        }
+    }
+
+    /// Every open file's diagnostics: a change to any file can change
+    /// another's (a global defined or removed, a lambda's rank).
+    fn open_diagnostics(&self) -> Vec<(Uri, Vec<Diagnostic>, Option<i32>)> {
         self.open
             .iter()
             .filter_map(|u| self.diagnostics(u))
@@ -147,11 +161,11 @@ impl QLanguageServer {
         st: RwLockWriteGuard<'_, State>,
         batch: impl FnOnce(&State) -> B,
     ) where
-        B: IntoIterator<Item = (Uri, Vec<Diagnostic>, i32)>,
+        B: IntoIterator<Item = (Uri, Vec<Diagnostic>, Option<i32>)>,
     {
         let st = st.downgrade();
         for (uri, diags, version) in batch(&st) {
-            client.publish_diagnostics(uri, diags, Some(version)).await;
+            client.publish_diagnostics(uri, diags, version).await;
         }
     }
 
@@ -350,9 +364,8 @@ impl LanguageServer for QLanguageServer {
 
         let mut st = self.state.write().await;
         st.open.insert(uri.clone());
-        st.index
-            .insert(uri.clone(), Document::new(doc.text, doc.version));
-        Self::publish(&self.client, st, |st| st.diagnostics(&uri)).await;
+        st.index.insert(uri, Document::new(doc.text, doc.version));
+        Self::publish(&self.client, st, State::open_diagnostics).await;
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
@@ -362,21 +375,31 @@ impl LanguageServer for QLanguageServer {
             return;
         };
         let doc = doc.with_changes(params.content_changes, params.text_document.version);
-        st.index.insert(uri.clone(), doc);
-        Self::publish(&self.client, st, |st| st.diagnostics(&uri)).await;
+        st.index.insert(uri, doc);
+        Self::publish(&self.client, st, State::open_diagnostics).await;
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
-        // Under a root, the last editor text stays indexed until the file
-        // watcher reports a change on disk; outside every root, it goes.
+        // Under a root, the file is indexed as it is on disk, without the
+        // edits never saved; outside every root, it goes. Its diagnostics,
+        // of the editor's text, are cleared, with no version: a closed
+        // document has none.
         let uri = params.text_document.uri;
         let mut st = self.state.write().await;
         st.open.remove(&uri);
-        if st.rooted(&uri) {
-            return;
+        match file_path(&uri).filter(|p| st.root_of(p).is_some()) {
+            Some(path) => {
+                st.reload(uri.clone(), &path);
+            }
+            None => {
+                st.index.remove(&uri);
+            }
         }
-        st.index.remove(&uri);
-        Self::publish(&self.client, st, State::open_diagnostics).await;
+        let cleared = (uri, Vec::new(), None);
+        Self::publish(&self.client, st, |st| {
+            std::iter::once(cleared).chain(st.open_diagnostics())
+        })
+        .await;
     }
 
     async fn did_change_workspace_folders(&self, params: DidChangeWorkspaceFoldersParams) {
@@ -396,19 +419,22 @@ impl LanguageServer for QLanguageServer {
     }
 
     /// Disk changes: a `.q-ls.json` in a root reloads that config; a
-    /// `.q` file under a root (and not open) is re-read or dropped. If
+    /// `.q` file under a root (and not open) is re-read, or dropped if
+    /// gone: the disk says which, whatever the event's type. If
     /// anything changed, open documents' diagnostics are re-published.
     async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
         // An atomic save reports a file twice (deleted, created): each
-        // config loads once.
+        // config loads once, and each file is read once.
         let mut configs = BTreeSet::new();
-        let mut files = Vec::new();
-        for FileEvent { uri, typ } in params.changes {
+        let mut files = HashMap::new();
+        for FileEvent { uri, .. } in params.changes {
             match file_path(&uri) {
                 Some(path) if path.ends_with(".q-ls.json") => {
                     configs.extend(path.parent().map(Path::to_path_buf));
                 }
-                Some(path) => files.push((uri, path, typ)),
+                Some(path) => {
+                    files.insert(uri, path);
+                }
                 None => {}
             }
         }
@@ -417,15 +443,9 @@ impl LanguageServer for QLanguageServer {
             changed |= self.load_config(dir).await;
         }
         let mut st = self.state.write().await;
-        for (uri, path, typ) in files {
-            if st.open.contains(&uri) || !st.rooted(&uri) {
-                continue;
-            }
-            if typ == FileChangeType::DELETED {
-                changed |= st.index.remove(&uri);
-            } else if let Ok(text) = std::fs::read_to_string(path) {
-                st.index.insert(uri, Document::new(text, 0));
-                changed = true;
+        for (uri, path) in files {
+            if !st.open.contains(&uri) && st.rooted(&uri) {
+                changed |= st.reload(uri, &path);
             }
         }
         if changed {
