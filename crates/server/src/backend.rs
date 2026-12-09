@@ -24,6 +24,9 @@ struct Root {
     /// get only the diagnostics that read no other file, so a name defined
     /// in a file not yet scanned doesn't warn.
     indexed: bool,
+    /// The scan it waits for: one started for an earlier root at its path,
+    /// removed since, is not its own.
+    scan: u64,
     /// The files under it read from disk while its scan is pending: newer
     /// than the scan's copy, which may predate the change that made them.
     reloaded: HashSet<Uri>,
@@ -38,6 +41,8 @@ struct State {
     roots: BTreeMap<PathBuf, Root>,
     /// The `.q-ls.json` of each directory in a root.
     configs: Configs,
+    /// How many scans have started.
+    scans: u64,
 }
 
 impl State {
@@ -68,14 +73,19 @@ impl State {
             .is_some_and(|p| self.root_of(&p).is_some())
     }
 
-    /// Record `folder` under `root`, or with `None` an opened file; whether
-    /// the root is new.
-    fn add_root(&mut self, root: PathBuf, folder: Option<PathBuf>) -> bool {
+    /// Record `folder` under `root`, or with `None` an opened file; the
+    /// scan the root waits for if it is new.
+    fn add_root(&mut self, root: PathBuf, folder: Option<PathBuf>) -> Option<u64> {
         let new = !self.roots.contains_key(&root);
         let entry = self.roots.entry(root).or_default();
         entry.opened |= folder.is_none();
         entry.folders.extend(folder);
-        new
+        if !new {
+            return None;
+        }
+        self.scans += 1;
+        entry.scan = self.scans;
+        Some(entry.scan)
     }
 
     /// Forget the workspace folder `folder`, and its root once nothing
@@ -100,17 +110,22 @@ impl State {
         }
     }
 
-    /// Add the scanned `files` and `configs` of `root` (open documents keep
-    /// the editor's text, and files read since the scan started keep
-    /// theirs) and mark it indexed; the configs' load statuses, or `None`
-    /// if `root` is no longer a root.
+    /// Add the `files` and `configs` that `scan` of `root` found (open
+    /// documents keep the editor's text, and files read since the scan
+    /// started keep theirs) and mark it indexed; the configs' load
+    /// statuses, or `None` if `root` is no longer a root waiting for `scan`
+    /// (a later scan's, or this one landed already).
     fn add_indexed(
         &mut self,
         root: &Path,
+        scan: u64,
         files: Vec<(Uri, Document)>,
         configs: &[PathBuf],
     ) -> Option<Vec<String>> {
-        let root = self.roots.get_mut(root)?;
+        let root = self
+            .roots
+            .get_mut(root)
+            .filter(|r| r.scan == scan && !r.indexed)?;
         root.indexed = true;
         let reloaded = std::mem::take(&mut root.reloaded);
         for (uri, doc) in files {
@@ -207,16 +222,17 @@ impl QLanguageServer {
     /// Track `folder` (or, for `None`, an opened file) under `root`, and
     /// index the root if it is new.
     async fn add_root(&self, root: PathBuf, folder: Option<PathBuf>) {
-        let new = self.state.write().await.add_root(root.clone(), folder);
-        if new {
-            self.index_workspace(root).await;
+        let scan = self.state.write().await.add_root(root.clone(), folder);
+        if let Some(scan) = scan {
+            self.index_workspace(root, scan).await;
         }
     }
 
     /// Index the `.q` files and `.q-ls.json` configs of `root` in the
-    /// background, then re-publish diagnostics for open documents. A scan
-    /// that finishes after its root was removed is dropped.
-    async fn index_workspace(&self, root: PathBuf) {
+    /// background, as its scan `id`, then re-publish diagnostics for open
+    /// documents. A scan that finishes after its root was removed is
+    /// dropped, even if the root was added back.
+    async fn index_workspace(&self, root: PathBuf, id: u64) {
         let msg = format!("q-ls: indexing workspace at {}", root.display());
         self.client.log_message(MessageType::INFO, msg).await;
 
@@ -231,7 +247,7 @@ impl QLanguageServer {
             let (files, configs) = scan.await.unwrap_or_default();
             let n = files.len();
             let mut st = state.write().await;
-            let Some(statuses) = st.add_indexed(&root, files, &configs) else {
+            let Some(statuses) = st.add_indexed(&root, id, files, &configs) else {
                 return;
             };
             Self::publish(&client, st, State::open_diagnostics).await;
@@ -335,9 +351,16 @@ impl LanguageServer for QLanguageServer {
 
         // With no root from the client, did_open detects it from the first
         // opened file instead.
-        let roots: Vec<PathBuf> = self.state.read().await.roots.keys().cloned().collect();
-        for root in &roots {
-            self.index_workspace(root.clone()).await;
+        let roots: Vec<(PathBuf, u64)> = self
+            .state
+            .read()
+            .await
+            .roots
+            .iter()
+            .map(|(path, root)| (path.clone(), root.scan))
+            .collect();
+        for (root, scan) in &roots {
+            self.index_workspace(root.clone(), *scan).await;
         }
         if roots.is_empty() {
             self.client
@@ -709,8 +732,8 @@ mod tests {
         let path = |p: &str| PathBuf::from(p);
         let file = |p: &str| -> Uri { format!("file://{p}").parse().unwrap() };
         let mut st = State::default();
-        assert!(st.add_root(path("/r"), Some(path("/r/a"))));
-        assert!(!st.add_root(path("/r"), Some(path("/r/b"))));
+        assert!(st.add_root(path("/r"), Some(path("/r/a"))).is_some());
+        assert!(st.add_root(path("/r"), Some(path("/r/b"))).is_none());
         st.index
             .insert(file("/r/x.q"), Document::new("x:1".into(), 0));
         st.remove_folder(&path("/r/a"));
@@ -719,8 +742,8 @@ mod tests {
         assert!(st.roots.is_empty() && st.index.get(&file("/r/x.q")).is_none());
 
         // Found from an opened file: kept when a folder in it goes.
-        assert!(st.add_root(path("/s"), None));
-        assert!(!st.add_root(path("/s"), Some(path("/s/sub"))));
+        assert!(st.add_root(path("/s"), None).is_some());
+        assert!(st.add_root(path("/s"), Some(path("/s/sub"))).is_none());
         st.remove_folder(&path("/s/sub"));
         assert!(st.rooted(&file("/s/y.q")));
         assert!(st.root_of(&path("/s-other/y.q")).is_none());
@@ -739,9 +762,9 @@ mod tests {
                 .is_empty()
         };
         let mut st = State::default();
-        st.add_root(root.clone(), Some(root.clone()));
+        let scan = st.add_root(root.clone(), Some(root.clone())).unwrap();
         let statuses = st
-            .add_indexed(&root, vec![], std::slice::from_ref(&root))
+            .add_indexed(&root, scan, vec![], std::slice::from_ref(&root))
             .unwrap();
         assert!(
             suppressed(&st) && statuses[0].contains("loaded"),
@@ -762,7 +785,7 @@ mod tests {
             diags.into_iter().map(|d| d.message).collect()
         };
         let mut st = State::default();
-        st.add_root(PathBuf::from("/r"), None);
+        let r = st.add_root(PathBuf::from("/r"), None).unwrap();
         st.open.insert(file("main.q"));
         st.index.insert(
             file("main.q"),
@@ -778,7 +801,7 @@ mod tests {
         let lib = (file("lib.q"), Document::new("helper:1".into(), 0));
         let editor = (file("main.q"), Document::new("disk".into(), 0));
         assert!(
-            st.add_indexed(Path::new("/r"), vec![lib, editor], &[])
+            st.add_indexed(Path::new("/r"), r, vec![lib, editor], &[])
                 .is_some()
         );
         let mut want = syntax;
@@ -788,13 +811,13 @@ mod tests {
             want,
             "open text kept, workspace checks added"
         );
-        assert!(st.add_indexed(Path::new("/gone"), vec![], &[]).is_none());
+        assert!(st.add_indexed(Path::new("/gone"), r, vec![], &[]).is_none());
 
         // A second root scanning holds them back again, in every root:
         // `ghost` may be defined there.
-        st.add_root(PathBuf::from("/s"), None);
+        let s = st.add_root(PathBuf::from("/s"), None).unwrap();
         assert_eq!(messages(&st), want[..want.len() - 1]);
-        assert!(st.add_indexed(Path::new("/s"), vec![], &[]).is_some());
+        assert!(st.add_indexed(Path::new("/s"), s, vec![], &[]).is_some());
         assert_eq!(messages(&st), want);
     }
 
@@ -815,25 +838,32 @@ mod tests {
 
         // Both roots scanning: the read outlives the inner scan's landing.
         let mut st = State::default();
-        st.add_root(outer.clone(), None);
-        st.add_root(inner.clone(), None);
+        let o = st.add_root(outer.clone(), None).unwrap();
+        let i = st.add_root(inner.clone(), None).unwrap();
         assert!(st.reload(uri("saved.q"), &path("saved.q"), true));
         assert!(!st.reload(uri("gone.q"), &path("gone.q"), true));
-        for root in [&inner, &outer] {
+        for (root, scan) in [(&inner, i), (&outer, o)] {
             let scanned = vec![stale("saved.q"), stale("gone.q"), stale("other.q")];
-            st.add_indexed(root, scanned, &[]).unwrap();
+            st.add_indexed(root, scan, scanned, &[]).unwrap();
             assert_eq!(text(&st, "saved.q").as_deref(), Some("new:1"));
             assert_eq!(text(&st, "gone.q"), None);
             assert_eq!(text(&st, "other.q").as_deref(), Some("old:1"));
         }
 
-        // A root removed mid-scan and added back scans afresh.
+        // A root removed mid-scan and added back scans afresh: the first
+        // scan, landing late, is not its own.
         let mut st = State::default();
-        st.add_root(inner.clone(), Some(inner.clone()));
+        let first = st.add_root(inner.clone(), Some(inner.clone())).unwrap();
         st.reload(uri("saved.q"), &path("saved.q"), true);
         st.remove_folder(&inner);
-        st.add_root(inner.clone(), Some(inner.clone()));
-        st.add_indexed(&inner, vec![stale("saved.q")], &[]).unwrap();
+        let second = st.add_root(inner.clone(), Some(inner.clone())).unwrap();
+        assert!(
+            st.add_indexed(&inner, first, vec![stale("other.q")], &[])
+                .is_none()
+        );
+        assert!(!st.roots[&inner].indexed && text(&st, "other.q").is_none());
+        st.add_indexed(&inner, second, vec![stale("saved.q")], &[])
+            .unwrap();
         assert_eq!(text(&st, "saved.q").as_deref(), Some("old:1"));
 
         // A read after the root is indexed binds no later scan.
