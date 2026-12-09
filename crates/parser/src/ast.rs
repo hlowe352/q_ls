@@ -523,16 +523,18 @@ impl Call {
     }
 
     /// The control word it calls, which runs its arguments past the first
-    /// only as the first says: `if`, `do` or `while`, or `$` with three or
-    /// more arguments (cond; with two it casts, `$[1b;2]`).
+    /// only as the first says: the name `if`, `do` or `while`, or the verb
+    /// `$` with three or more arguments (cond; with two it casts,
+    /// `$[1b;2]`). A verb derived from one (`if'`, `$'`) runs every argument
+    /// first.
     #[must_use]
     pub fn control_word(&self) -> Option<SyntaxToken> {
-        let word = crate::first_token(&self.callee()?)?;
-        match word.text() {
-            "if" | "do" | "while" => Some(word),
-            "$" if self.args().len() > 2 => Some(word),
-            _ => None,
+        if let Some(name) = self.callee_name() {
+            return matches!(name.text(), "if" | "do" | "while").then_some(name);
         }
+        let verb = self.callee().filter(|c| c.kind() == K::VerbExpr)?;
+        let word = crate::first_token(&verb)?;
+        (word.text() == "$" && self.args().len() > 2).then_some(word)
     }
 }
 

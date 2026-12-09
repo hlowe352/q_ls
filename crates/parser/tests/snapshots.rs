@@ -779,6 +779,8 @@ const RETURNS: &[(&str, &str)] = &[
     ("x:1;\n a::(:1)", ":1"), ("x:1\n ;a::(:1)", ":1"),
     ("$[0b;:1]", ":1"),                                              // `$` with two casts
     ("if[:1b;2]", ":1b"), ("$[:1b;2;3]", ":1b"), ("while[:0b;2]", ":0b"), // a condition runs
+    ("if'[0b;:3]", ":3"), ("do'[0;:3]", ":3"), ("while'[0b;:3]", ":3"), ("if/[0b;:3]", ":3"),
+    ("$'[1b;2;:3]", ":3"), ("x:1\nif'[0b;\n :3]", ":3"),         // a derived verb runs every argument
     ("select a from t where :b", ":b"),                               // q signals `'type`
     ("x:1\n:1 2 3", ":1 2 3"), ("f[1;\n :2]", ":2"),
 ];
