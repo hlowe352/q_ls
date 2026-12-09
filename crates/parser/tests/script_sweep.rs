@@ -36,8 +36,9 @@ const BASES: &[&str] = &[
 /// The multi-line building blocks, each followed by the rest of the
 /// statement at column 0 or indented: a bare line break, a bare `\r`
 /// (within a line or leading one), a line comment (trailing, at column 0,
-/// indented), a block comment, a `\` terminator line, and system command
-/// lines (`\l`, `\d .`). Inside a string, a line break makes a string
+/// indented), a block comment, a `\` terminator line, exit lines (`\\`,
+/// `\\ x` with a line joined, `k)\\`), and system command lines (`\l`,
+/// `\d .`). Inside a string, a line break makes a string
 /// holding a newline.
 const INSERTS: &[&str] = &[
     "\n",
@@ -53,6 +54,9 @@ const INSERTS: &[&str] = &[
     "\n/\nc\n\\\n",
     "\n/\nc\n\\\n ",
     "\n\\\n ",
+    "\n\\\\\n",
+    "\n\\\\ x\n ",
+    "\nk)\\\\\n",
     "\n\\l file.q\n",
     "\n\\l file.q\n ",
     "\n\\d .\n",
@@ -63,13 +67,14 @@ const INSERTS: &[&str] = &[
 /// match. Each must match one, so the list only shrinks.
 const KNOWN: &[common::Known] = &[(
     "kept: q-ls checks no system command's arguments (`\\l file.q` with a line joined is 'nyi)",
-    // q names where it signalled on its second line: `  [2]  t.q:5: \l file.q`.
+    // q names where it signalled on its second line: `  [2]  t.q:5: \l file.q`,
+    // or `k)\\` for a `k)` line.
     |_, disagreement| match disagreement {
         Disagreement::Signals(output) => output
             .lines()
             .nth(1)
             .and_then(|l| l.split_once(".q:")?.1.split_once(": "))
-            .is_some_and(|(_, code)| code.starts_with('\\')),
+            .is_some_and(|(_, code)| code.starts_with('\\') || code.starts_with("k)\\")),
         _ => false,
     },
 )];
