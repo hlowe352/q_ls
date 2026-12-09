@@ -20,13 +20,15 @@
 
 pub mod ast;
 mod grammar;
+mod lex;
 mod parser;
 mod sink;
 mod syntax_kind;
 
 pub use grammar::joins_to_vector;
 pub use grammar::keywords::RESERVED;
-pub use parser::{COMMAND_BLANKS, MAX_NESTING, ParseError};
+pub use lex::COMMAND_BLANKS;
+pub use parser::{MAX_NESTING, ParseError};
 pub use rowan::{TextRange, TextSize};
 pub use syntax_kind::{QLang, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
