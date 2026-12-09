@@ -19842,6 +19842,7 @@ upd Variable 20:1-20:13 20:1-20:4
 35:40 u quote
 38:1 d topN
 38:8 p n@703
+39:10 u n@703
 39:58 u trade
 43:1 d stats
 49:15 u trade
