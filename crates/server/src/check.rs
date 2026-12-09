@@ -29,7 +29,7 @@ pub fn check(path: &Path) -> io::Result<Vec<String>> {
     let cwd = std::env::current_dir()?.canonicalize()?;
     let dir = if path.is_file() { path.parent() } else { None };
     let root = root_for(dir.unwrap_or(&path));
-    let (found, dirs) = scan(&root);
+    let (found, dirs) = scan(&root, vec![]);
     let mut configs = Configs::default();
     for dir in dirs {
         eprintln!("{}", configs.load(&dir));
