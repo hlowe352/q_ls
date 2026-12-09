@@ -906,6 +906,47 @@ fn opening_a_file_in_another_repo_adds_its_root() {
     assert_eq!(messages(&s.last_diagnostics(&use_a)), [""; 0]);
 }
 
+/// A changed `.gitignore` rescans its root: a file it now ignores leaves
+/// the index, and comes back once it is no longer ignored.
+#[test]
+fn an_ignore_file_change_rescans_its_root() {
+    let ws = Workspace::new("rescan", &[("lib.q", "helper:1")]);
+    let (mut s, _) = Server::start(Some(&ws.0));
+    s.wait_indexed();
+    let main = ws.uri("main.q");
+    assert_eq!(messages(&s.open(&main, "helper")), [""; 0]);
+    let changed = |s: &mut Server, path: &str| {
+        s.notify(
+            "workspace/didChangeWatchedFiles",
+            json!({ "changes": [{ "uri": ws.uri(path), "type": 2 }] }),
+        );
+    };
+    // One in a directory no scan enters (hidden) starts no scan: once the
+    // next rescan lands, only it and the startup scan have started.
+    std::fs::create_dir_all(ws.0.join(".venv")).unwrap();
+    ws.write(".venv/.gitignore", "*\n");
+    changed(&mut s, ".venv/.gitignore");
+    // The last diagnostics once the rescan lands: while it runs, a file
+    // gets only those that read no other file.
+    let rescanned = |s: &mut Server, ignore: &str| {
+        ws.write(".gitignore", ignore);
+        changed(s, ".gitignore");
+        s.wait_indexed();
+        messages(&s.last_diagnostics(&main))
+    };
+    assert_eq!(
+        rescanned(&mut s, "lib.q\n"),
+        ["unresolved reference `helper`"]
+    );
+    let scans = s.notes.iter().filter(|n| {
+        n["params"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("indexing workspace"))
+    });
+    assert_eq!(scans.count(), 2, "the startup scan and one rescan");
+    assert_eq!(rescanned(&mut s, ""), [""; 0]);
+}
+
 #[test]
 fn watched_changes_reload_config_and_republish() {
     let ws = Workspace::new("reload", &[("a.q", "x:1")]);
