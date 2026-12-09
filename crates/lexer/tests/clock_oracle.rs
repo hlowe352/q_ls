@@ -183,3 +183,65 @@ fn clock_literals_match_q() {
         "{not_clocks} not clocks, {values} values, {rejected} rejected"
     );
 }
+
+/// q 4.1 as the oracle for [`q_lexer::clock::reads_digits`]: random digits
+/// with perhaps a fraction, each read by `"T"$` and `"N"$` and as a literal
+/// with the type letters `t`, `n` and `p`: q reads each to a value exactly
+/// where the model says so. Skipped without q.
+#[test]
+fn digits_against_q() {
+    let Some(q) = q_bin() else {
+        return;
+    };
+    let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+    let mut texts: Vec<String> = (0..3_000)
+        .map(|_| {
+            let whole = rng.below(8);
+            // Fields at 59 and 60 and above, as often as below.
+            let mut t = if rng.below(2) == 0 {
+                rng.digits(whole)
+            } else {
+                (0..whole)
+                    .map(|i| {
+                        if i % 2 == 0 {
+                            '5'
+                        } else {
+                            b"90"[rng.below(2)].into()
+                        }
+                    })
+                    .collect()
+            };
+            if whole == 0 || rng.below(2) == 0 {
+                let fraction = rng.below(11);
+                t.push('.');
+                t += &rng.digits(if whole == 0 { fraction + 1 } else { fraction });
+            }
+            t
+        })
+        .collect();
+    // `0n` is the float null, no timespan.
+    texts.retain(|t| t != "0");
+    texts.sort();
+    texts.dedup();
+    let list = texts.iter().map(|t| qstr(t)).collect::<Vec<_>>().join(";");
+    let script = format!(
+        "ok:{{not null x}};\n\
+         lit:{{@[{{not null value x}};x;0b]}};\n\
+         -1 {{raze string (ok \"T\"$x;ok \"N\"$x;lit x,\"t\";lit x,\"n\";lit x,\"p\")}} each ({list});"
+    );
+    let out = run_q(&q, &script).expect("q runs the script");
+    let (mut values, mut rejected) = (0, 0);
+    for (text, line) in texts.iter().zip(out.lines()) {
+        let Some(reads) = q_lexer::clock::reads_digits(text) else {
+            continue;
+        };
+        let want = if reads { "11111" } else { "00000" };
+        assert_eq!(line, want, "{text:?}: casts T, N, literals t, n, p");
+        values += usize::from(reads);
+        rejected += usize::from(!reads);
+    }
+    assert!(
+        values > 500 && rejected > 500,
+        "{values} values, {rejected} rejected"
+    );
+}

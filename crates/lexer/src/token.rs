@@ -11,6 +11,10 @@ use logos::Logos;
 #[derive(Logos, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[logos(skip r"[ \t]+")] // skip horizontal whitespace only
 #[logos(subpattern ymd = r"[0-9]{4}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])")]
+// Digits with perhaps a fraction, which q reads by count with the type
+// letter `t`, `n` or `p` (`1234t` is 12:34, `1.5n` an hour and a half
+// second; see `crate::clock::reads_digits`).
+#[logos(subpattern digits = r"[0-9]+(\.[0-9]*)?|\.[0-9]+")]
 // Time after `D` (nanoseconds) or `T` (milliseconds): a bare hour (`D0`),
 // or `hh:mm:ss.fff` cut short (`D12:30`). q reads fixed-width fields, so a
 // trailing `:` may follow only a whole field: the hour, the seconds, or a
@@ -61,7 +65,7 @@ pub enum Token {
 
     /// Timestamp literal: `2024.01.15D12:30:00.000000000`, `2024.01.15D`,
     /// `2024.01.15p`, `0p`, `0Np`
-    #[regex(r"(?&ymd)D(?&hmsn)|(?&ymd)p|[0-9]+p|0[NWnw]p")]
+    #[regex(r"(?&ymd)D(?&hmsn)|(?&ymd)p|(?&digits)p|0[NWnw]p")]
     Timestamp,
 
     /// Date literal: `2024.01.15`, `2024.01.15d`, `0Nd`
@@ -82,7 +86,7 @@ pub enum Token {
     /// and a date read as the time since 2000.01.01, `2024.01.15n` (its
     /// range, about 1708 to 2291, is not checked); a timespan written as a
     /// clock is a [`Token::Clock`]
-    #[regex(r"[0-9]+D(?&hmsn)|(?&ymd)n|[0-9]+n|0[NWnw]n")]
+    #[regex(r"[0-9]+D(?&hmsn)|(?&ymd)n|(?&digits)n|0[NWnw]n")]
     Timespan,
 
     /// Datetime literal: `2024.01.15T12:30:00.000`, `2024.01.15z`, `0Nz`
@@ -106,8 +110,8 @@ pub enum Token {
     #[regex(r"[0-9]+v|0[NWnw]v")]
     Second,
 
-    /// Time literal not written as a clock: `5t`, `0Nt`
-    #[regex(r"[0-9]+t|0[NWnw]t")]
+    /// Time literal not written as a clock: `5t`, `1.5t`, `0Nt`
+    #[regex(r"(?&digits)t|0[NWnw]t")]
     Time,
 
     /// Byte atom: one or two hex digits, `0x2A`, `0x0`
@@ -662,6 +666,16 @@ mod tests {
     ("2000.01.01D0", "Timestamp"),
     ("0D1:30", "Error"),
     ("5n", "Timespan"),
+    ("1.5n", "Timespan"),
+    (".5n", "Timespan"),
+    ("120.n", "Timespan"),
+    (".5t", "Time"),
+    ("1.5t", "Time"),
+    ("0.p", "Timestamp"),
+    ("12.5p", "Timestamp"),
+    ("1.5u", "Error"),
+    ("1.5v", "Error"),
+    ("1.5.5n", "Error"),
     ("0wu", "Minute"),
     ("12:30u", "Clock"),
     ("99:59", "Clock"),
