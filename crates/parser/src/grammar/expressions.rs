@@ -173,7 +173,7 @@ fn atom(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
         // qSQL keywords in expression position: select/exec/update/delete
         Ident if super::qsql::at_qsql_keyword(p) => return noun(super::qsql::parse_qsql(p)),
         // Adjacent scalar literals on one line form a vector (`1 2 3`).
-        k if is_scalar_literal(k) && joins_vector(p, 1) && !p.has_newline_after_current() => {
+        _ if is_vector_item(p, 0) && joins_vector(p, 1) && !p.has_newline_after_current() => {
             return noun(parse_vector(p));
         }
         // Symbols with nothing between them form one (`` `a`b ``); a space
@@ -238,11 +238,19 @@ fn atom(p: &mut Parser) -> Option<(CompletedMarker, bool)> {
 /// The error on a clock word q can't read (`12:60`, `12:30:v`).
 const UNREAD: &str = "q can't read this clock";
 
-/// Can the `n`th token continue a vector? A scalar literal, unless it ends
-/// in `:` (`12:`, `0D12:`): as in q, such an item only starts one, so
-/// `1 12:` applies `1` to `12:`.
+/// Can the `n`th token be an item of a vector? A scalar literal, or a
+/// number-like word q reads as text in a char or symbol vector (`1a` in
+/// `1a 1c`; [`q_lexer::is_text_word`]), which fits no other.
+fn is_vector_item(p: &Parser, n: usize) -> bool {
+    p.nth(n)
+        .is_some_and(|k| k == TextWord || is_scalar_literal(k))
+}
+
+/// Can the `n`th token continue a vector? A [vector item](is_vector_item),
+/// unless it ends in `:` (`12:`, `0D12:`, `1.5:`): as in q, such an item
+/// only starts one, so `1 12:` applies `1` to `12:`.
 fn joins_vector(p: &Parser, n: usize) -> bool {
-    p.nth(n).is_some_and(is_scalar_literal) && !p.nth_text(n).is_some_and(|t| t.ends_with(':'))
+    is_vector_item(p, n) && !p.nth_text(n).is_some_and(|t| t.ends_with(':'))
 }
 
 /// `1 2 3`: a scalar literal and the same-line items that [join](joins_vector)
@@ -265,7 +273,9 @@ fn parse_vector(p: &mut Parser) -> CompletedMarker {
     }
     let (ty, misfits) = vectors::misfits(&items);
     for i in misfits {
-        let msg = if items[i].is_unread() {
+        let msg = if items[i].is_text() {
+            "only a char or symbol vector can hold this word".to_owned()
+        } else if items[i].is_unread() {
             UNREAD.to_owned()
         } else if items[i].has_type_letter() {
             "only a vector's last item may have a type letter".to_owned()

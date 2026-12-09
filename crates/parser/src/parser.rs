@@ -175,10 +175,11 @@ fn clock_kind(word: &str) -> SyntaxKind {
 /// (`-0Nc`, `-1s`). Any other word takes no sign, and is one bad word with
 /// it: a boolean or byte (`x -1b`, `-0x01`), a file verb (`x -0:`), or a
 /// word that is no literal (`x -1a`, `x -9:`). A clock word takes the kind
-/// q types it as ([`clock_kind`]), and a time written as digits is an
-/// error where q rejects it ([`rejects_digits`]).
+/// q types it as ([`clock_kind`]), a time written as digits is an error
+/// where q rejects it ([`rejects_digits`]), and a bad word q reads as text
+/// in a char or symbol vector is a [`SyntaxKind::TextWord`] (`1a`).
 fn word_kind(kind: SyntaxKind, text: &str, sign: bool, word: &str) -> SyntaxKind {
-    match text {
+    let kind = match text {
         _ if kind == SyntaxKind::Clock => clock_kind(word),
         _ if matches!(kind, SyntaxKind::NumChar | SyntaxKind::NumSymbol) => kind,
         _ if sign && !is_scalar_literal(kind) => SyntaxKind::Error,
@@ -190,6 +191,11 @@ fn word_kind(kind: SyntaxKind, text: &str, sign: bool, word: &str) -> SyntaxKind
         }
         t if rejects_digits(kind, t) => SyntaxKind::Error,
         _ => kind,
+    };
+    if kind == SyntaxKind::Error && q_lexer::is_text_word(word) {
+        SyntaxKind::TextWord
+    } else {
+        kind
     }
 }
 

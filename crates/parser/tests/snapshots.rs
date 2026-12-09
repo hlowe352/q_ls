@@ -686,6 +686,9 @@ const BAD_VECTORS: &[(&str, &str)] = &[
     ("12:00 1", "12:00"), ("0D 1", "0D"), ("2000.01.01 1", "2000.01.01"), ("1 2020.01.02", "1"),
     ("1.5 12:00", "1.5"), ("1 2.5 12:00", "2.5"), ("0D10:23 2020.01.02", "0D10:23"),
     ("12:30u 12:00:00", "12:30u"), ("1e5 0D", "1e5"), ("2020.01.13 2020.01m", "2020.01.13"),
+    // A word that is no literal fits only a char or symbol vector (#159).
+    ("1a 1", "1a"), ("1 1a", "1a"), ("-.5be 2", "-.5be"), ("1a 0N", "1a"), ("1a 0n", "1a"),
+    ("1 1a 0N", "1a"), ("1a 1.5: 1c", "1a"),
 ];
 
 /// A query inside a column list needs parentheses: q ends the list at the

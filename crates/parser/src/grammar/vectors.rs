@@ -170,6 +170,9 @@ enum Form {
     Hour,
     /// A date whose day isn't a month (`2020.01.13`).
     LateDay,
+    /// A number-like word that is no literal alone (`1a`), which q reads
+    /// as text in a char or symbol vector ([`q_lexer::is_text_word`]).
+    Text,
 }
 
 /// One item of a vector: its type, its type letter (if any) and its form.
@@ -188,6 +191,11 @@ impl Item {
         self.letter.is_some() && !matches!(self.form, Form::Clock(_))
     }
 
+    /// A word q reads only as text ([`Form::Text`]).
+    pub(super) fn is_text(self) -> bool {
+        self.form == Form::Text
+    }
+
     /// A clock word its own reader doesn't read, as q does a literal alone
     /// or a vector's last item: `12:60`, `12:30:v`, `-12:30:45.6:`.
     pub(super) fn is_unread(self) -> bool {
@@ -198,6 +206,13 @@ impl Item {
 /// The item a literal token makes.
 pub(super) fn item(kind: SyntaxKind, text: &str) -> Item {
     use SyntaxKind as K;
+    if kind == K::TextWord {
+        return Item {
+            ty: Ty::Char,
+            letter: None,
+            form: Form::Text,
+        };
+    }
     if is_clock_word(kind, text) {
         let letter = Reader::of_word(text)
             .filter(|(_, t)| t.len() < text.len())
@@ -264,9 +279,18 @@ pub(super) fn item(kind: SyntaxKind, text: &str) -> Item {
 /// The vector's type and the indices of the items that don't fit it,
 /// clock words q can't read included ([`Reads`]).
 pub(super) fn misfits(items: &[Item]) -> (Ty, Vec<usize>) {
-    // Untyped nulls decide nothing: the last other item decides.
-    let Some(d) = items.iter().rposition(|i| i.form != Form::Null) else {
-        return (widen(items, Ty::Long), Vec::new());
+    // Untyped nulls and text decide nothing: the last other item decides.
+    // Text fits only a char or symbol vector.
+    let text = |ty: Ty| {
+        (0..items.len())
+            .filter(move |&i| items[i].is_text() && !matches!(ty, Ty::Char | Ty::Symbol))
+    };
+    let Some(d) = items
+        .iter()
+        .rposition(|i| !matches!(i.form, Form::Null | Form::Text))
+    else {
+        let ty = widen(items, Ty::Long);
+        return (ty, text(ty).collect());
     };
     let decider = items[d];
     let ty = match decider.letter {
@@ -282,6 +306,7 @@ pub(super) fn misfits(items: &[Item]) -> (Ty, Vec<usize>) {
     let misfit = |i: usize| {
         let item = items[i];
         match item.form {
+            Form::Text => !matches!(ty, Ty::Char | Ty::Symbol),
             Form::Clock(_) if i + 1 == items.len() && item.letter.is_some() => item.is_unread(),
             Form::Clock(reads) if i + 1 == items.len() => !reads.whole_in(ty),
             _ if i + 1 == items.len() => false,
@@ -309,7 +334,8 @@ fn widen(items: &[Item], ty: Ty) -> Ty {
     clocks.map(|i| i.ty).max().unwrap_or(ty)
 }
 
-/// Does `item`, unless a lettered last clock, fit a vector of type `ty`?
+/// Does `item`, unless a lettered last clock or text ([`misfits`] decides
+/// those), fit a vector of type `ty`?
 fn fits(ty: Ty, item: Item) -> bool {
     use Ty::{Date, Datetime, Float, Long, Month, Real, Timespan, Timestamp};
     match item.form {
