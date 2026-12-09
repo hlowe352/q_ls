@@ -127,6 +127,15 @@ const CLEAN: &[&str] = &[
     // ...and a date with the type letter `p` or `n` is no count of hours (#158).
     "1960.01.01p",
     "2099.12.31n",
+    // ...and a date is a day of the Gregorian calendar (#343).
+    "2000.02.29",
+    "2004.02.29d",
+    "1709.01.01n",
+    "2290.12.31n",
+    "1709.01.01D",
+    "2290.12.31D23:59:59.999999999",
+    "1709.01.01p",
+    "2020.02.29 2020.02.30c",
     // A return outside a lambda on a path q may skip: a branch of `if`,
     // `do`, `while` or `$[...]`, or a view's body (see `RETURNS`).
     "if[0b;:2]",
