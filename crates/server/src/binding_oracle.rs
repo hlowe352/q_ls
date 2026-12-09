@@ -60,6 +60,8 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("", "`p`q set 3 4", &["p", "q"]),
     ("", "system \"d\";g:1", &["g"]),
     ("", "select {g::x} each a from ([]a:1 2)", &["g"]),
+    ("b:5;.ns.b:5", "select a:b:c from ([]c:1 2)", &["a", "b"]),
+    ("", "select[k:1] from ([]c:1 2)", &["k"]),
     ("", "(set)[`u;1]", &["u"]),
     ("", "f:{[(a;b);c] a+b+c}; f[(1;2);3]", &["f", "a", "b", "c"]),
     ("", "f:{[a:`j] a}; f 1", &["f", "a"]),

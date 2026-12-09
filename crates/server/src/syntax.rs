@@ -21,15 +21,22 @@ fn is_qsql_stmt(kind: SyntaxKind) -> bool {
 }
 
 /// Is `node` in qSQL row context, where bare names are column names? True
-/// when the nearest enclosing qSQL statement, `FromClause` or lambda is the
-/// statement: `from f[x]` is ordinary code, a query nested inside that
-/// `from` has its own columns, and a lambda is compiled on its own, so in
-/// `` select {a+x} each b from t `` its `a` is a global, not the column.
+/// when the nearest enclosing qSQL statement, `FromClause`, `LimitClause`,
+/// `OrderClause` or lambda is the statement or the order: `from f[x]` and
+/// the count of `select[n]` are ordinary code, the `>c` of `select[n;>c]`
+/// reads a column, a query nested inside that `from` has its own columns,
+/// and a lambda is compiled on its own, so in `` select {a+x} each b from t ``
+/// its `a` is a global, not the column.
 pub fn in_row_context(node: &SyntaxNode) -> bool {
     node.ancestors()
         .find(|n| {
-            matches!(n.kind(), SyntaxKind::FromClause | SyntaxKind::Lambda)
-                || is_qsql_stmt(n.kind())
+            matches!(
+                n.kind(),
+                SyntaxKind::FromClause
+                    | SyntaxKind::LimitClause
+                    | SyntaxKind::OrderClause
+                    | SyntaxKind::Lambda
+            ) || is_qsql_stmt(n.kind())
         })
-        .is_some_and(|n| is_qsql_stmt(n.kind()))
+        .is_some_and(|n| n.kind() == SyntaxKind::OrderClause || is_qsql_stmt(n.kind()))
 }

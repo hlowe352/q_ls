@@ -415,9 +415,11 @@ impl Builder {
     fn assignment(&mut self, bin: &SyntaxNode, lambda: Option<usize>) {
         // In a signature `:` applies a check to the argument (a type, or any
         // function): `{[f:{x}] f}` binds `f` to `{x}[argument]`, an unknown
-        // value, not to the lambda.
-        let Some(assign) =
-            Assign::cast(bin.clone()).filter(|a| !a.is_entry() && !ast::in_signature(bin))
+        // value, not to the lambda. In qSQL row context it assigns nothing:
+        // the outermost names a column, and q reads an inner `b:c` as `b`
+        // (a column or global) and `c`.
+        let Some(assign) = Assign::cast(bin.clone())
+            .filter(|a| !a.is_entry() && !ast::in_signature(bin) && !in_row_context(bin))
         else {
             return;
         };
