@@ -68,7 +68,7 @@ impl Document {
     }
 
     pub fn position_of(&self, offset: usize) -> Position {
-        self.line_index.position(&self.text, offset)
+        self.line_index.position(offset)
     }
 
     /// The editor range of the byte range `range`.
