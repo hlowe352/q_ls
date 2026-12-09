@@ -63,6 +63,11 @@ impl Configs {
         status
     }
 
+    /// Forget `dir`'s config.
+    pub fn forget(&mut self, dir: &Path) {
+        self.0.remove(dir);
+    }
+
     /// Keep only the configs of the directories `keep` accepts.
     pub fn retain(&mut self, mut keep: impl FnMut(&Path) -> bool) {
         self.0.retain(|dir, _| keep(dir));

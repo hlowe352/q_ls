@@ -961,4 +961,35 @@ fn watched_changes_reload_config_and_republish() {
     ws.write("lib.q", "helper:{x}");
     changed(&mut s, "lib.q", 1);
     assert_eq!(next(&mut s), unresolved(&["dynName"]));
+
+    // A file or config a scan skips (ignored, hidden) is skipped on a
+    // change too: `dynName` stays unresolved, in an open file beside the
+    // config as well.
+    ws.write(".gitignore", "ignored/\n");
+    for dir in ["ignored", ".hidden"] {
+        std::fs::create_dir_all(ws.0.join(dir)).unwrap();
+        let near = ws.uri(&format!("{dir}/near.q"));
+        assert_eq!(
+            messages(&s.open(&near, "dynName")),
+            unresolved(&["dynName"])
+        );
+        ws.write(&format!("{dir}/defs.q"), "dynName:1");
+        ws.write(
+            &format!("{dir}/.q-ls.json"),
+            r#"{"suppress_unresolved": ["dynName"]}"#,
+        );
+        changed(&mut s, &format!("{dir}/defs.q"), 1);
+        changed(&mut s, &format!("{dir}/.q-ls.json"), 1);
+        assert_eq!(messages(&s.diagnostics(&near)), unresolved(&["dynName"]));
+        assert_eq!(next(&mut s), unresolved(&["dynName"]));
+        // ...and on closing it, a file there is dropped, not read from disk.
+        let defs = ws.uri(&format!("{dir}/defs.q"));
+        s.open(&defs, "dynName:1");
+        wait_unresolved(&mut s, &main, &[]);
+        s.notify(
+            "textDocument/didClose",
+            json!({ "textDocument": { "uri": defs } }),
+        );
+        wait_unresolved(&mut s, &main, &["dynName"]);
+    }
 }
