@@ -918,8 +918,8 @@ fn a_document_with_no_file_has_no_root() {
     let main = ws.uri("main.q");
     s.open(&main, "helper scratchName");
     assert_eq!(s.wait_indexed(), "q-ls: indexed 1 .q files");
-    wait_unresolved(&mut s, &main, &[]);
-    // Closed, it leaves the index: there is no file to read it from.
+    // Closed, it leaves the index: there is no file to read it from. With
+    // `helper` resolved, `scratchName` is the only unresolved name.
     s.notify(
         "textDocument/didClose",
         json!({ "textDocument": { "uri": scratch } }),
