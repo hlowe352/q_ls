@@ -394,6 +394,30 @@ mod tests {
         assert_eq!(run("exec sleep 5", past), None);
     }
 
+    /// `Session` where there is no q, as in CI: `fake_q.sh` in q's place
+    /// answers as the driver does, running each script with sh. A verdict
+    /// from the driver, its error cut at the driver's `\l` frame, a dirty
+    /// driver's script rerun alone, a driver that ends, a script naming
+    /// `setenv` (never sent to the driver), and one past the limit.
+    #[test]
+    fn session_without_q() {
+        let fake = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fake_q.sh");
+        let mut session = super::Session::new(&fake);
+        let limit = std::time::Duration::from_secs(30);
+        let mut run = |script| session.run(script, limit);
+        let signals = |output: &str| Some(Err(output.to_owned()));
+        assert_eq!(run("exit 0"), Some(Ok(())));
+        let frames = r#"printf "'boom\n  [2]  x\n  [1]  \\l %s\n  [0]  y\n" "$0"; exit 1"#;
+        assert_eq!(run(frames), signals("'boom\n  [2]  x\n"));
+        assert_eq!(run("echo alone >&2; exit 2"), signals("alone\n"));
+        assert_eq!(run("echo alone >&2; exit 3"), signals("alone\n"));
+        assert_eq!(run("# setenv\necho alone >&2; exit 1"), signals("alone\n"));
+        assert_eq!(run("# setenv\nexit 0"), Some(Ok(())));
+        let past = std::time::Duration::from_millis(200);
+        assert_eq!(session.run("sleep 5", past), None);
+        assert_eq!(session.run("exit 0", limit), Some(Ok(())));
+    }
+
     /// What `run_script` relies on q to do with stdin closed: exit at the
     /// script's end, with status 1 where it signals.
     #[test]
