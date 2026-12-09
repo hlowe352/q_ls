@@ -443,6 +443,45 @@ fn diagnostics_follow_edits() {
     assert_eq!(d["version"], 3);
 }
 
+/// Opening or editing one file re-publishes every open file's
+/// diagnostics, as a global it defines or removes, or a lambda's rank,
+/// changes theirs.
+#[test]
+fn diagnostics_follow_other_files() {
+    let ws = Workspace::new("follow", &[]);
+    let (mut s, _) = Server::start(Some(&ws.0));
+    s.wait_indexed();
+    let (a, b) = (ws.uri("a.q"), ws.uri("b.q"));
+    let d = s.open(&b, "foo[1;2]");
+    assert_eq!(messages(&d), ["unresolved reference `foo`"]);
+
+    // `b.q`'s diagnostics after each text of `a.q`.
+    let unresolved = "unresolved reference `foo`";
+    let rank = "takes 1 argument, given 2: q signals 'rank";
+    let steps: [(&str, &[&str]); 4] = [
+        ("foo:{x+y}", &[]),
+        ("bar:1", &[unresolved]),
+        ("foo:{x}", &[rank]),
+        ("foo:{x+y}", &[]),
+    ];
+    for (version, (text, want)) in steps.into_iter().enumerate() {
+        if version == 0 {
+            s.open(&a, text);
+        } else {
+            s.notify(
+                "textDocument/didChange",
+                json!({
+                    "textDocument": { "uri": a, "version": version + 1 },
+                    "contentChanges": [{ "text": text }],
+                }),
+            );
+        }
+        s.wait_for("textDocument/publishDiagnostics", |p| {
+            p["uri"] == b && messages(p) == want
+        });
+    }
+}
+
 /// LSP lines end at a lone `\r` too, so diagnostics and edits after one
 /// land where the editor shows them.
 #[test]
