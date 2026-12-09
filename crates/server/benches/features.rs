@@ -12,7 +12,7 @@ fn features(c: &mut Criterion) {
         .map(|s| &s[..s.floor_char_boundary(4096)])
         .collect();
     let mut group = c.benchmark_group("exercise");
-    group.sample_size(20); // ~160 ms per iteration
+    group.sample_size(20); // ~1.5 s per iteration
     group.bench_function("real_q 4 KiB", |b| {
         b.iter(|| {
             for s in &prefixes {

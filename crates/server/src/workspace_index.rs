@@ -6,11 +6,14 @@ use crate::document::Document;
 use q_parser::{TextRange, TextSize};
 use smol_str::SmolStr;
 use std::collections::HashMap;
+use std::sync::Arc;
 use tower_lsp_server::ls_types::Uri;
 
-#[derive(Default)]
+/// Cloned cheaply, sharing its documents: a rename checks a copy with
+/// only its edited files re-parsed (`rename::check`).
+#[derive(Default, Clone)]
 pub struct WorkspaceIndex {
-    files: HashMap<Uri, Document>,
+    files: HashMap<Uri, Arc<Document>>,
     globals: HashMap<SmolStr, Vec<(Uri, u32)>>,
 }
 
@@ -22,12 +25,14 @@ impl WorkspaceIndex {
             let sites = self.globals.entry(SmolStr::new(name)).or_default();
             sites.extend(offsets.iter().map(|&off| (uri.clone(), off)));
         }
-        self.files.insert(uri, doc);
+        self.files.insert(uri, Arc::new(doc));
     }
 
-    /// Remove `uri` and its globals, returning the document if present.
-    pub fn remove(&mut self, uri: &Uri) -> Option<Document> {
-        let doc = self.files.remove(uri)?;
+    /// Remove `uri` and its globals, returning whether it was there.
+    pub fn remove(&mut self, uri: &Uri) -> bool {
+        let Some(doc) = self.files.remove(uri) else {
+            return false;
+        };
         for (name, _) in doc.bindings().globals() {
             if let Some(sites) = self.globals.get_mut(name) {
                 sites.retain(|(u, _)| u != uri);
@@ -36,11 +41,11 @@ impl WorkspaceIndex {
                 }
             }
         }
-        Some(doc)
+        true
     }
 
     pub fn get(&self, uri: &Uri) -> Option<&Document> {
-        self.files.get(uri)
+        self.files.get(uri).map(Arc::as_ref)
     }
 
     pub fn resolve_global(&self, name: &str) -> Option<&Vec<(Uri, u32)>> {
@@ -56,7 +61,7 @@ impl WorkspaceIndex {
     }
 
     pub fn files(&self) -> impl Iterator<Item = (&Uri, &Document)> {
-        self.files.iter()
+        self.files.iter().map(|(u, d)| (u, d.as_ref()))
     }
 
     pub fn all_idents(&self) -> impl Iterator<Item = &str> {
@@ -169,9 +174,9 @@ pub mod tests {
         assert!(idx.resolve_global("foo").is_none(), "stale global evicted");
         assert_eq!(idx.files().count(), 1);
 
-        assert!(idx.remove(&uri("a.q")).is_some());
+        assert!(idx.remove(&uri("a.q")));
         assert!(idx.resolve_global("new").is_none());
-        assert!(idx.remove(&uri("a.q")).is_none());
+        assert!(!idx.remove(&uri("a.q")));
     }
 
     #[test]

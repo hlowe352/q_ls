@@ -124,6 +124,8 @@ pub struct Bindings {
     values: HashMap<u32, Value>,
     /// The rank of each lambda, by its start offset.
     ranks: HashMap<u32, usize>,
+    /// Each implicit parameter's position ([`Bindings::implicit`]).
+    implicit: HashMap<Symbol, usize>,
     /// Each lambda a global definition makes a function from, sorted by
     /// position.
     functions: Vec<Function>,
@@ -215,6 +217,13 @@ impl Bindings {
     /// `{1}` and `{{y}x}` take 1).
     pub fn rank(&self, lambda: u32) -> Option<usize> {
         self.ranks.get(&lambda).copied()
+    }
+
+    /// The argument an implicit parameter is (`x` 1, `y` 2, `z` 3, in a
+    /// lambda with no signature): named by its position, so another name
+    /// is another argument. `None` for any other symbol.
+    pub fn implicit(&self, symbol: &Symbol) -> Option<usize> {
+        self.implicit.get(symbol).copied()
     }
 
     /// The rank of the lambda the definition at `offset` assigns
@@ -464,9 +473,8 @@ impl Builder {
                 p.role == Role::Param
                     || (!p.symbol && !text.contains('.') && self.lambdas[l].has_local(text))
             });
-            if let Some(l) = local
-                && let Some(n) = self.lambdas[l].implicit(text)
-            {
+            let implicit = local.and_then(|l| self.lambdas[l].implicit(text));
+            if let (Some(l), Some(n)) = (local, implicit) {
                 let rank = out.ranks.entry(self.lambdas[l].start).or_default();
                 *rank = (*rank).max(n);
             }
@@ -477,6 +485,9 @@ impl Builder {
                 },
                 None => Symbol::Global(qualify(text, &p.ns)),
             };
+            if let Some(n) = implicit {
+                out.implicit.insert(symbol.clone(), n);
+            }
             if let Some(&value) = self.values.get(&start).filter(|_| p.role != Role::Use) {
                 out.values.insert(range.start().into(), value);
             }
