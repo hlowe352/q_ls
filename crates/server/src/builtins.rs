@@ -221,6 +221,194 @@ pub const OPERATORS: &[(&str, &str)] = &[
     (":", "Assign (dyadic) / Identity (monadic)"),
 ];
 
+/// The documented members of q's built-in namespaces `.Q`, `.h`, `.j` and
+/// `.z`, which completion offers. `.Q`'s HDB members (`.Q.pf`, `.Q.pv`)
+/// exist once a database is loaded, and `.z`'s callbacks (`.z.pg`) once a
+/// script sets them. Sorted.
+pub const BUILTIN_MEMBERS: &[&str] = &[
+    ".Q.A",
+    ".Q.D",
+    ".Q.K",
+    ".Q.M",
+    ".Q.MAP",
+    ".Q.P",
+    ".Q.PD",
+    ".Q.PV",
+    ".Q.V",
+    ".Q.a",
+    ".Q.addmonths",
+    ".Q.addr",
+    ".Q.an",
+    ".Q.atob",
+    ".Q.b6",
+    ".Q.bt",
+    ".Q.btoa",
+    ".Q.bv",
+    ".Q.bvi",
+    ".Q.chk",
+    ".Q.cn",
+    ".Q.dd",
+    ".Q.def",
+    ".Q.dpft",
+    ".Q.dpfts",
+    ".Q.dpt",
+    ".Q.dpts",
+    ".Q.dsftg",
+    ".Q.en",
+    ".Q.ens",
+    ".Q.f",
+    ".Q.fc",
+    ".Q.ff",
+    ".Q.fk",
+    ".Q.fmt",
+    ".Q.fpn",
+    ".Q.fps",
+    ".Q.fs",
+    ".Q.fsn",
+    ".Q.ft",
+    ".Q.fu",
+    ".Q.gc",
+    ".Q.gz",
+    ".Q.hdpf",
+    ".Q.hg",
+    ".Q.host",
+    ".Q.hp",
+    ".Q.id",
+    ".Q.ind",
+    ".Q.j10",
+    ".Q.j12",
+    ".Q.k",
+    ".Q.l",
+    ".Q.ld",
+    ".Q.lo",
+    ".Q.n",
+    ".Q.nA",
+    ".Q.opt",
+    ".Q.par",
+    ".Q.pd",
+    ".Q.pf",
+    ".Q.pn",
+    ".Q.prf0",
+    ".Q.pt",
+    ".Q.pv",
+    ".Q.qp",
+    ".Q.qt",
+    ".Q.res",
+    ".Q.s",
+    ".Q.s1",
+    ".Q.sbt",
+    ".Q.sha1",
+    ".Q.trp",
+    ".Q.ts",
+    ".Q.ty",
+    ".Q.u",
+    ".Q.v",
+    ".Q.view",
+    ".Q.vp",
+    ".Q.w",
+    ".Q.x10",
+    ".Q.x12",
+    ".h.HOME",
+    ".h.br",
+    ".h.c0",
+    ".h.c1",
+    ".h.cd",
+    ".h.code",
+    ".h.d",
+    ".h.ed",
+    ".h.edsn",
+    ".h.fram",
+    ".h.ha",
+    ".h.hb",
+    ".h.hc",
+    ".h.he",
+    ".h.hn",
+    ".h.hp",
+    ".h.hr",
+    ".h.ht",
+    ".h.hta",
+    ".h.htac",
+    ".h.htc",
+    ".h.html",
+    ".h.http",
+    ".h.hu",
+    ".h.hug",
+    ".h.hy",
+    ".h.iso8601",
+    ".h.jx",
+    ".h.logo",
+    ".h.nbr",
+    ".h.pre",
+    ".h.sa",
+    ".h.sb",
+    ".h.sc",
+    ".h.td",
+    ".h.text",
+    ".h.tx",
+    ".h.ty",
+    ".h.uh",
+    ".h.val",
+    ".h.xd",
+    ".h.xmp",
+    ".h.xs",
+    ".h.xt",
+    ".j.j",
+    ".j.jd",
+    ".j.k",
+    ".z.D",
+    ".z.H",
+    ".z.K",
+    ".z.N",
+    ".z.P",
+    ".z.T",
+    ".z.W",
+    ".z.X",
+    ".z.Z",
+    ".z.a",
+    ".z.ac",
+    ".z.b",
+    ".z.bm",
+    ".z.c",
+    ".z.d",
+    ".z.e",
+    ".z.ex",
+    ".z.exit",
+    ".z.ey",
+    ".z.f",
+    ".z.h",
+    ".z.i",
+    ".z.k",
+    ".z.l",
+    ".z.n",
+    ".z.o",
+    ".z.p",
+    ".z.pc",
+    ".z.pd",
+    ".z.pg",
+    ".z.ph",
+    ".z.pi",
+    ".z.pm",
+    ".z.po",
+    ".z.pp",
+    ".z.pq",
+    ".z.ps",
+    ".z.pw",
+    ".z.q",
+    ".z.r",
+    ".z.s",
+    ".z.t",
+    ".z.ts",
+    ".z.u",
+    ".z.vs",
+    ".z.w",
+    ".z.wc",
+    ".z.wo",
+    ".z.ws",
+    ".z.x",
+    ".z.z",
+    ".z.zd",
+];
+
 /// Top-level namespace prefixes that are q built-ins. A reference like
 /// `.q.foo`, `.Q.dd`, `.z.s` etc is always treated as resolved.
 const BUILTIN_NS: &[&str] = &[".q", ".Q", ".h", ".j", ".z", ".m"];
@@ -260,6 +448,11 @@ mod tests {
         expected.sort_unstable();
         let names: Vec<_> = BUILTINS.iter().map(|(n, _)| *n).collect();
         assert_eq!(names, expected);
+        assert!(
+            BUILTIN_MEMBERS.is_sorted(),
+            "BUILTIN_MEMBERS must stay sorted"
+        );
+        assert!(BUILTIN_MEMBERS.iter().all(|m| in_builtin_namespace(m)));
     }
 
     #[test]
@@ -296,6 +489,27 @@ mod tests {
         for n in ["foo", "year", "ic", "ij3", ".app.cfg", ".myns.x", "x", ""] {
             assert!(!is_builtin(n), "{n} should not be builtin");
         }
+    }
+
+    /// q oracle: q defines each listed `.Q`, `.h` and `.j` member, except
+    /// `.Q`'s, which loading a database defines.
+    #[test]
+    fn q_defines_the_members() {
+        const HDB: &[&str] = &[
+            ".Q.D", ".Q.P", ".Q.PD", ".Q.PV", ".Q.pd", ".Q.pf", ".Q.pn", ".Q.pv", ".Q.u", ".Q.vp",
+        ];
+        let Some(q) = q_test_support::q_bin() else {
+            return;
+        };
+        let members: Vec<_> = BUILTIN_MEMBERS
+            .iter()
+            .filter(|m| !m.starts_with(".z.") && !HDB.contains(m))
+            .copied()
+            .collect();
+        let members = format!("`{}", members.join("`"));
+        let script = format!("-1 each string m where not @[{{get x;1b}};;0b] each m:{members};");
+        let undefined = q_test_support::run_q(&q, &script).unwrap();
+        assert!(undefined.is_empty(), "{undefined}");
     }
 
     #[test]
