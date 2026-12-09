@@ -204,7 +204,7 @@ fn pattern_parts(
             let parts = patterns.into_iter().enumerate();
             parts.filter_map(|(i, p)| Some((p?, item(i)))).collect()
         }
-        K::DictExpr => unvalued(entry_values(&arg_list(node))),
+        K::DictExpr => unvalued(entry_values(&bracket_slots(node))),
         K::TableExpr => {
             let table = Table(node.clone());
             unvalued(entry_values(&[table.keys(), table.columns()].concat()))
@@ -256,9 +256,18 @@ fn is_pattern(node: &SyntaxNode) -> bool {
 }
 
 /// The [`slots`] of `node`'s `[…]`, empty without one.
-fn arg_list(node: &SyntaxNode) -> Vec<Option<SyntaxNode>> {
-    let list = node.children().find(|c| c.kind() == K::ArgList);
-    list.map_or_else(Vec::new, |l| slots(&l))
+fn bracket_slots(node: &SyntaxNode) -> Vec<Option<SyntaxNode>> {
+    bracket(node).map_or_else(Vec::new, |l| slots(&l))
+}
+
+/// `node`'s `[…]`, if it has one.
+fn bracket(node: &SyntaxNode) -> Option<SyntaxNode> {
+    node.children().find(|c| c.kind() == K::ArgList)
+}
+
+/// The name a callee is, if it is one: `f`, not `f'` or `{x}`.
+fn name_of(callee: Option<SyntaxNode>) -> Option<SyntaxToken> {
+    crate::first_token(&callee.filter(|c| c.kind() == K::IdentExpr)?)
 }
 
 macro_rules! views {
@@ -495,10 +504,22 @@ impl Call {
         Some((call, i))
     }
 
+    /// The name it calls, if its callee is one: `f` of `f[1]` or `(f)[1]`.
+    #[must_use]
+    pub fn callee_name(&self) -> Option<SyntaxToken> {
+        name_of(self.callee())
+    }
+
     /// The arguments ([`slots`]); empty with no argument list.
     #[must_use]
     pub fn args(&self) -> Vec<Option<SyntaxNode>> {
-        arg_list(&self.0)
+        bracket_slots(&self.0)
+    }
+
+    /// The argument list, `[a;b]`, if it has one.
+    #[must_use]
+    pub fn arg_list(&self) -> Option<SyntaxNode> {
+        bracket(&self.0)
     }
 
     /// The control word it calls, which runs its arguments past the first
@@ -714,6 +735,12 @@ impl Apply {
         self.0.first_child().map(|c| unparen(&c))
     }
 
+    /// The name it applies, if its callee is one: `f` of `f x` or `(f) x`.
+    #[must_use]
+    pub fn callee_name(&self) -> Option<SyntaxToken> {
+        name_of(self.callee())
+    }
+
     /// Its argument, without parentheses: `x` of `f (x)`.
     #[must_use]
     pub fn arg(&self) -> Option<SyntaxNode> {
@@ -831,7 +858,7 @@ impl Dict {
     /// Its entries (`a:1`), `None` where one is empty.
     #[must_use]
     pub fn entries(&self) -> Vec<Option<SyntaxNode>> {
-        arg_list(&self.0)
+        bracket_slots(&self.0)
     }
 }
 
@@ -845,7 +872,7 @@ impl Table {
     #[must_use]
     pub fn keys(&self) -> Vec<Option<SyntaxNode>> {
         let keys = self.0.children().find(|c| c.kind() == K::TableKeys);
-        keys.map_or_else(Vec::new, |k| arg_list(&k))
+        keys.map_or_else(Vec::new, |k| bracket_slots(&k))
     }
 
     /// Its value columns ([`slots`]), after any keys.
@@ -1224,6 +1251,14 @@ mod tests {
         let call = first("(f)[1;2]", Call::cast);
         assert_eq!(text(call.callee()), "f");
         assert_eq!(call.args().len(), 2);
+        assert_eq!(call.callee_name().map(|t| t.to_string()), Some("f".into()));
+        assert_eq!(text(call.arg_list()), "[1;2]");
+        let call = first("{x}[1]", Call::cast);
+        assert_eq!(call.callee_name(), None);
+        assert_eq!(first("f'[1]", Call::cast).callee_name(), None);
+        let name = |src| first(src, Apply::cast).callee_name().map(|t| t.to_string());
+        assert_eq!(name("(f) x"), Some("f".into()));
+        assert_eq!(name("f' x"), None);
         // Each name, whether its slot is the name alone, and whether an item.
         let names = |src| {
             first(src, Lambda::cast).params().map(|p| {

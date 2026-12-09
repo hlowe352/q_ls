@@ -301,12 +301,7 @@ fn unbindable(slot: &SyntaxNode) -> Option<SyntaxNode> {
             .collect()
     };
     // An item of a name with no value of its own: `a b`, `a[0]`, `do a`.
-    let of_name = |callee: Option<SyntaxNode>| {
-        callee
-            .filter(|c| c.kind() == K::IdentExpr)
-            .and_then(|c| first_token(&c))
-            .is_some_and(|n| !keywords::has_value(n.text()))
-    };
+    let of_name = |name: Option<SyntaxToken>| name.is_some_and(|n| !keywords::has_value(n.text()));
     match slot.kind() {
         K::ListExpr => first_bad(slots(&slot)),
         K::DictExpr => first_bad(values(Dict::cast(slot)?.entries())),
@@ -333,8 +328,8 @@ fn unbindable(slot: &SyntaxNode) -> Option<SyntaxNode> {
                 Some(slot)
             }
         }
-        K::ApplyExpr => (!of_name(Apply::cast(slot.clone())?.callee())).then_some(slot),
-        K::IndexExpr => (!of_name(Call::cast(slot.clone())?.callee())).then_some(slot),
+        K::ApplyExpr => (!of_name(Apply::cast(slot.clone())?.callee_name())).then_some(slot),
+        K::IndexExpr => (!of_name(Call::cast(slot.clone())?.callee_name())).then_some(slot),
         K::IdentExpr
         | K::Namespace
         | K::LiteralExpr

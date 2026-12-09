@@ -698,11 +698,8 @@ fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
             let (call, 0) = Call::of_arg(lit)? else {
                 return None;
             };
-            let callee = call
-                .callee()
-                .filter(|c| c.kind() == SyntaxKind::IdentExpr)?;
             (
-                first_token(&callee)?,
+                call.callee_name()?,
                 call.args().into_iter().nth(1).flatten(),
             )
         }
@@ -833,7 +830,7 @@ fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
         }
         SyntaxKind::ApplyExpr => {
             let apply = Apply::cast(node.clone())?;
-            let f = first_token(&apply.callee()?)?;
+            let f = apply.callee_name()?;
             if f.text() != "system" {
                 return None;
             }

@@ -121,6 +121,7 @@ pub mod tests {
         "»a:1\n\\d.ns\n«a",                                     // `\d.ns` is a shell command
         "\\d\t.ns\n»a:1\n\\d .\n«.ns.a",                        // a tab is a blank too
         "»a:1\nsystem \"d.ns\"\n«a",
+        "»a:1\nsystem[1] \"d .ns\"\n«a",                      // only `system` itself runs a command
         "system \"d .foo\\t\"\n»a:1\n\\d .\n«.foo.a",           // a string's escapes are decoded
         "\\d .ns x\n»a:1\n\\d .\n«.ns.a",                       // `\d` takes only the first word
         "\\d .ns /c\n»a:1\n\\d .\n«.ns.a",
