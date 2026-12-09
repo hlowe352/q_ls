@@ -3,8 +3,7 @@ use crate::builtins::in_builtin_namespace;
 use crate::config::Config;
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
-use q_parser::SyntaxKind;
-use q_parser::ast::Call;
+use q_parser::ast::{Call, Lambda, slots};
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, Range};
 
 /// Every diagnostic on `doc`, reading the other files of `workspace`.
@@ -150,12 +149,10 @@ fn rank_warnings<'a>(
     root.descendants()
         .filter_map(Call::cast)
         .filter_map(move |call| {
-            let callee = call.callee()?;
-            let rank = if callee.kind() == SyntaxKind::Lambda {
-                bindings.rank(callee.text_range().start().into())?
+            let rank = if let Some(lambda) = call.callee().and_then(Lambda::cast) {
+                bindings.rank(lambda.syntax().text_range().start().into())?
             } else {
-                let token = q_parser::first_token(&callee)
-                    .filter(|_| callee.kind() == SyntaxKind::IdentExpr)?;
+                let token = call.callee_name()?;
                 let name = bindings
                     .name_at(token.text_range().start().into())
                     .filter(|n| n.range == token.text_range() && !n.is_def())?;
@@ -167,11 +164,8 @@ fn rank_warnings<'a>(
                     .collect();
                 ranks?.into_iter().max()?
             };
-            let args = call.args().len();
-            let list = call
-                .syntax()
-                .children()
-                .find(|c| c.kind() == SyntaxKind::ArgList)?;
+            let list = call.arg_list()?;
+            let args = slots(&list).len();
             (args > rank).then(|| {
                 let s = if rank == 1 { "" } else { "s" };
                 diagnostic(
