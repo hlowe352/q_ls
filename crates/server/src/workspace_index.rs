@@ -6,6 +6,7 @@ use crate::document::Document;
 use q_parser::{TextRange, TextSize};
 use smol_str::SmolStr;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tower_lsp_server::ls_types::Uri;
 
@@ -131,6 +132,18 @@ impl WorkspaceIndex {
     }
 }
 
+/// The file `uri` names: only a `file` URI with an absolute path names one.
+/// Other schemes (an editor's `untitled:` buffer, a notebook cell) have a
+/// path too, which `to_file_path` would read as a file, and a relative path
+/// would resolve against the server's working directory.
+pub(crate) fn file_path(uri: &Uri) -> Option<PathBuf> {
+    if !uri.scheme().as_str().eq_ignore_ascii_case("file") {
+        return None;
+    }
+    let path = uri.to_file_path()?.into_owned();
+    path.is_absolute().then_some(path)
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -165,6 +178,16 @@ pub mod tests {
             idx.insert(uri(name), doc(src));
         }
         idx
+    }
+
+    #[test]
+    fn only_a_file_uri_names_a_file() {
+        let path = |s: &str| file_path(&s.parse().unwrap());
+        assert_eq!(path("file:///a/b.q"), Some(PathBuf::from("/a/b.q")));
+        assert_eq!(path("FILE:///a/b.q"), Some(PathBuf::from("/a/b.q")));
+        assert_eq!(path("file:a.q"), None);
+        assert_eq!(path("untitled:Untitled-1"), None);
+        assert_eq!(path("vscode-notebook-cell:/a/b.q#c1"), None);
     }
 
     #[test]

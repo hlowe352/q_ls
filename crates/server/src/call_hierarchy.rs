@@ -21,7 +21,7 @@ use tower_lsp_server::ls_types::{
 
 use crate::binder::{Name, Symbol};
 use crate::document::Document;
-use crate::workspace_index::WorkspaceIndex;
+use crate::workspace_index::{WorkspaceIndex, file_path};
 
 /// The function the name under the cursor defines, if it gives a whole
 /// value; else each definition that makes a function of the global it
@@ -176,9 +176,7 @@ fn function_item(uri: &Uri, doc: &Document, def: u32) -> Option<CallHierarchyIte
 
 /// The top level of the script `uri`, named by its file name.
 fn script_item(uri: &Uri, doc: &Document) -> CallHierarchyItem {
-    let file = uri
-        .to_file_path()
-        .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()));
+    let file = file_path(uri).and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()));
     let all = TextRange::up_to(TextSize::of(doc.text()));
     CallHierarchyItem {
         name: file.unwrap_or_else(|| uri.to_string()),

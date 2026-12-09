@@ -10,7 +10,7 @@ use tower_lsp_server::{Client, LanguageServer};
 
 use crate::config::Configs;
 use crate::document::Document;
-use crate::workspace_index::WorkspaceIndex;
+use crate::workspace_index::{WorkspaceIndex, file_path};
 
 /// An indexed root: a workspace folder's git root (or the folder, outside
 /// git). A closed file stays indexed only while a root contains it.
@@ -155,7 +155,7 @@ impl State {
         let own = |path: &Path| innermost(roots, path) == Some(root) && !read.contains(path);
         let files: Vec<(PathBuf, Uri, Document)> = files
             .into_iter()
-            .filter_map(|(uri, doc)| Some((uri.to_file_path()?.into_owned(), uri, doc)))
+            .filter_map(|(uri, doc)| Some((file_path(&uri)?, uri, doc)))
             .filter(|(path, ..)| own(path))
             .collect();
         let configs: Vec<&PathBuf> = configs.iter().filter(|dir| own(dir)).collect();
@@ -181,7 +181,7 @@ impl State {
     fn diagnostics(&self, uri: &Uri) -> Option<(Uri, Vec<Diagnostic>, Option<i32>)> {
         let doc = self.index.get(uri)?;
         let diags = if self.roots.values().all(|r| r.indexed) {
-            let path = uri.to_file_path().unwrap_or_default();
+            let path = file_path(uri).unwrap_or_default();
             crate::diagnostics::compute_diagnostics(doc, &self.index, self.configs.of(&path))
         } else {
             crate::diagnostics::syntax_diagnostics(doc).collect()
@@ -690,10 +690,6 @@ impl LanguageServer for QLanguageServer {
     }
 }
 
-fn file_path(uri: &Uri) -> Option<PathBuf> {
-    uri.to_file_path().map(std::borrow::Cow::into_owned)
-}
-
 /// The root indexed for workspace folder `folder`: its git root, else
 /// itself.
 pub(crate) fn root_for(folder: &Path) -> PathBuf {
@@ -712,7 +708,7 @@ fn drop_closed(
         .files()
         .map(|(uri, _)| uri)
         .filter(|uri| !open.contains(*uri))
-        .filter(|uri| uri.to_file_path().is_some_and(|p| !keep(&p)))
+        .filter(|uri| file_path(uri).is_some_and(|p| !keep(&p)))
         .cloned()
         .collect();
     for uri in gone {

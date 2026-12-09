@@ -60,7 +60,18 @@ impl Server {
     /// Start the server and complete the `initialize` handshake.
     fn start(root: Option<&Path>) -> (Self, Value) {
         let root_uri = root.map_or(Value::Null, |r| json!(uri(r)));
-        Self::start_with(json!({ "processId": null, "rootUri": root_uri, "capabilities": {} }))
+        Self::start_with(
+            json!({ "processId": null, "rootUri": root_uri, "capabilities": {} }),
+            None,
+        )
+    }
+
+    /// A server with no root, whose working directory is `cwd`.
+    fn start_in(cwd: &Path) -> (Self, Value) {
+        Self::start_with(
+            json!({ "processId": null, "rootUri": null, "capabilities": {} }),
+            Some(cwd),
+        )
     }
 
     /// Start the server with workspace folders `roots`.
@@ -71,11 +82,16 @@ impl Server {
             .collect();
         Self::start_with(
             json!({ "processId": null, "workspaceFolders": folders, "capabilities": {} }),
+            None,
         )
     }
 
-    fn start_with(init_params: Value) -> (Self, Value) {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_q-ls"))
+    fn start_with(init_params: Value, cwd: Option<&Path>) -> (Self, Value) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_q-ls"));
+        if let Some(cwd) = cwd {
+            command.current_dir(cwd);
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -888,6 +904,27 @@ fn workspace_folders_can_be_added_and_removed() {
         json!({ "textDocument": { "uri": ws_b.uri("open.q") } }),
     );
     wait_unresolved(&mut s, &use_a, &["helperB", "openB"]);
+}
+
+#[test]
+fn a_document_with_no_file_has_no_root() {
+    // Read as the relative path `Untitled-1`, the buffer would make the
+    // server's working directory a root, and every file in it.
+    let cwd = Workspace::new("untitled-cwd", &[]);
+    let ws = Workspace::new("untitled", &[("a.q", "helper:1")]);
+    let (mut s, _) = Server::start_in(&cwd.0);
+    let scratch = "untitled:Untitled-1";
+    s.open(scratch, "scratchName:1");
+    let main = ws.uri("main.q");
+    s.open(&main, "helper scratchName");
+    assert_eq!(s.wait_indexed(), "q-ls: indexed 1 .q files");
+    // Closed, it leaves the index: there is no file to read it from. With
+    // `helper` resolved, `scratchName` is the only unresolved name.
+    s.notify(
+        "textDocument/didClose",
+        json!({ "textDocument": { "uri": scratch } }),
+    );
+    wait_unresolved(&mut s, &main, &["scratchName"]);
 }
 
 #[test]
