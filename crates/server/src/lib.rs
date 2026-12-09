@@ -19,6 +19,7 @@ mod line_index;
 mod paren_invariance;
 mod references;
 mod rename;
+mod scan;
 mod semantic;
 #[cfg(test)]
 mod snapshots;

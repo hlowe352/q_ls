@@ -9,9 +9,9 @@ use std::path::Path;
 
 use tower_lsp_server::ls_types::DiagnosticSeverity;
 
-use crate::backend::{root_for, scan};
 use crate::config::Configs;
 use crate::diagnostics::compute_diagnostics;
+use crate::scan::{root_for, scan};
 use crate::workspace_index::{WorkspaceIndex, file_path};
 
 /// Each diagnostic of the `.q` files under `path`, as
