@@ -315,7 +315,8 @@ fn lex(source: &str) -> Vec<LexedToken> {
             // q reads `-0N` as no literal, and `-0n` as the timespan `-0`,
             // which takes no type letter: `-0Nd`, `-0Ng` and `-0nh` are
             // errors. It signs a date infinity (`-0Wd`) but no written date
-            // (`-2020.01.01`, one bad literal; `-2020.01m` is a month). A
+            // without its type letter (`-2020.01.01`, one bad literal;
+            // `-2020.01.01d` is a date, `-2020.01m` a month). A
             // char or a symbol reads its word as text, sign and all (`-0Nc`,
             // `-1s`). Any other
             // word takes no sign, and is one bad word with it: a boolean or
@@ -330,7 +331,9 @@ fn lex(source: &str) -> Vec<LexedToken> {
                 t if sign && t.starts_with("0N") => SyntaxKind::Error,
                 "0n" if sign => SyntaxKind::Timespan,
                 t if sign && t.starts_with("0n") => SyntaxKind::Error,
-                t if sign && kind == SyntaxKind::Date && t.contains('.') => SyntaxKind::Error,
+                t if sign && kind == SyntaxKind::Date && t.contains('.') && !t.ends_with('d') => {
+                    SyntaxKind::Error
+                }
                 _ => kind,
             };
             tokens.push(LexedToken::new(
