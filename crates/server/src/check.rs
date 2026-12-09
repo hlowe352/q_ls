@@ -12,7 +12,7 @@ use tower_lsp_server::ls_types::DiagnosticSeverity;
 use crate::backend::{root_for, scan};
 use crate::config::Configs;
 use crate::diagnostics::compute_diagnostics;
-use crate::workspace_index::WorkspaceIndex;
+use crate::workspace_index::{WorkspaceIndex, file_path};
 
 /// Each diagnostic of the `.q` files under `path`, as
 /// `file:line:column: severity: message` in file and line order: the
@@ -40,7 +40,7 @@ pub fn check(path: &Path) -> io::Result<Vec<String>> {
     }
     let mut files: Vec<_> = index
         .files()
-        .filter_map(|(uri, doc)| Some((uri.to_file_path()?.into_owned(), doc)))
+        .filter_map(|(uri, doc)| Some((file_path(uri)?, doc)))
         .filter(|(file, _)| file.starts_with(&path))
         .collect();
     if files.is_empty() {
