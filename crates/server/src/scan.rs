@@ -28,11 +28,12 @@ pub(crate) fn find_git_root(path: &Path) -> Option<PathBuf> {
 /// holding a `.q-ls.json`. A file named by two paths is two files, so a
 /// symlink below `root` is skipped: it names a file or directory again.
 /// Honours `.gitignore`/`.ignore` files and skips hidden directories, the
-/// same way ripgrep does.
-pub(crate) fn scan(root: &Path) -> (Vec<(Uri, Document)>, Vec<PathBuf>) {
+/// same way ripgrep does, and the directories `skip` (roots scanned on
+/// their own).
+pub(crate) fn scan(root: &Path, skip: Vec<PathBuf>) -> (Vec<(Uri, Document)>, Vec<PathBuf>) {
     let mut files = Vec::new();
     let mut configs = Vec::new();
-    for entry in walk(root, |_| true) {
+    for entry in walk(root, move |dir| !skip.iter().any(|s| s == dir)) {
         let (path, top) = (entry.path(), entry.depth() == 0);
         let dir = top || entry.file_type().is_some_and(|t| t.is_dir());
         if dir && path.join(".q-ls.json").is_file() {
@@ -114,7 +115,7 @@ mod tests {
             std::fs::write(path, text).unwrap();
         }
 
-        let (files, configs) = scan(&root);
+        let (files, configs) = scan(&root, vec![]);
         assert_eq!(configs, [root.join("my dir")]);
         let uris: Vec<&str> = files.iter().map(|(u, _)| u.as_str()).collect();
         assert_eq!(uris.len(), 1, "only my dir/a.q expected: {uris:?}");
@@ -122,6 +123,9 @@ mod tests {
             uris[0].ends_with("my%20dir/a.q"),
             "spaces percent-encoded: {uris:?}"
         );
+        // A skipped directory (a root scanned on its own) is not entered.
+        let (files, configs) = scan(&root, vec![root.join("my dir")]);
+        assert!(files.is_empty() && configs.is_empty());
 
         // A path is found exactly when the whole scan finds it: not through
         // a symlink below the root.
