@@ -13,36 +13,41 @@
 //!    letter of any clock but the last ([`Reader::of_length`]: `12:30:45t
 //!    12:00` is a second vector, `12:00 12:00:00.12345` a timespan one).
 //! 2. **Every other item must fit that type.** A type letter fits only on
-//!    the last item (`1j 2` is an error), but a clock's. The untyped nulls
-//!    `0N` and `0n` fit every vector and decide nothing (`0n` still widens
-//!    a long vector, as a float); the infinities `0W` and `0w` fit every
-//!    vector but a guid's. A char vector (`1 2c`) holds any scalar item,
-//!    typed or not (`1h 2c` is `" 2"`), as q reads each item's text as a
-//!    char: a lone digit is that digit, anything else a blank. So does a
-//!    vector ending in a word with the type letter `s` (`1h 2s` is
-//!    `` `1h`2 ``), as q takes each item's text as a symbol. Otherwise
-//!    [`fits`] says, by type.
-//! 3. **q reads each clock word as the vector's type** ([`Reads`]): whole,
-//!    letter and all, by that type's reader (a timestamp vector's is the
-//!    timespan reader), but for a lettered last item, which its own reader
-//!    reads without its letter, as alone. So `100:30:45t 0N` is a time
-//!    vector though `100:30:45t` alone is an error, `12:30:v 00:00u` a
-//!    minute vector (the minute reader ignores what follows `12:30`), and
-//!    `12:v 12:00` and `12:60 12:00` errors. A lettered clock that decides
-//!    with untyped nulls after it types the vector by a `D` or `T` in it,
-//!    a timespan or a datetime, which can't hold it (`11:40:53Dv 0N`;
-//!    `12:30:45 11:40:53Tv 0N` fails at its first item).
+//!    the last item (`1j 2` is an error), but a clock's, or one that a
+//!    month or date vector reads (rule 3). The untyped nulls `0N` and `0n`
+//!    fit every vector and decide nothing (`0n` still widens a long
+//!    vector, as a float); the infinities `0W` and `0w` fit every vector
+//!    but a guid's. A char vector (`1 2c`) holds any scalar item, typed or
+//!    not (`1h 2c` is `" 2"`), as q reads each item's text as a char: a
+//!    lone digit is that digit, anything else a blank. So does a vector
+//!    ending in a word with the type letter `s` (`1h 2s` is `` `1h`2 ``),
+//!    as q takes each item's text as a symbol. Otherwise [`fits`] says, by
+//!    type.
+//! 3. **q reads each item of a month or date vector, and each clock word,
+//!    as the vector's type** ([`reads_whole`]): whole, letter and all, by
+//!    that type's reader (a timestamp vector's is the timespan reader, for
+//!    a clock), but for a lettered last item, which its own reader reads
+//!    without its letter, as alone. So `100:30:45t 0N` is a time vector
+//!    though `100:30:45t` alone is an error, `12:30:v 00:00u` a minute
+//!    vector (the minute reader ignores what follows `12:30`), and
+//!    `12:v 12:00` and `12:60 12:00` errors. `2020.13.01 2020.01m` is a
+//!    month vector (the month reader reads the last two chars), and
+//!    `2020.01.01d 2020.01.02` and `20200101 2020.01.02` date vectors, but
+//!    `2020.01.13 2020.01m` and `1 2020.01.02` are errors. A lettered
+//!    clock that decides with untyped nulls after it types the vector by a
+//!    `D` or `T` in it, a timespan or a datetime, which can't hold it
+//!    (`11:40:53Dv 0N`; `12:30:45 11:40:53Tv 0N` fails at its first item).
 //!
 //! Some other forms only fit narrowly, as q reads each item with the
 //! vector type's own parser: an exponent float (`1e5`) fits only a real or
-//! float vector, a datetime with only an hour (`2020.01.02T12`) only a
-//! month, date or datetime vector, and a date fits a month vector only if
-//! its day could be a month (q reads `2020.01.02` there as `2020.02`). A
-//! sign changes nothing.
+//! float vector, and a datetime with only an hour (`2020.01.02T12`) only a
+//! month, date or datetime vector. A sign changes nothing.
 
 use crate::ast::{Dict, Literal, entry_value, runs_as_names, slots, unparen};
 use crate::{SyntaxKind, SyntaxNode, SyntaxToken};
-use q_lexer::clock::{Reader, Reading};
+use q_lexer::clock::Reader;
+use q_lexer::date;
+use smol_str::SmolStr;
 
 /// The types of q's atoms, numbered as q numbers them (`type 1b` is
 /// `-1h`). The clock types are last, in order of width.
@@ -74,14 +79,9 @@ impl Ty {
     }
 }
 
-/// What q's clock readers make of a clock word (`12:30`, `123:45v`): whether
-/// its own reads it ([`Reader::of_word`]), as q reads a literal alone or a
-/// vector's lettered last item; and whether each reads the whole word,
-/// letter and all, as q reads any other vector item, by the vector's type
-/// (`100:30:45t 0N` is a time vector, though `100:30:45t` alone is no
-/// time; `2020.01.02D12:00 12:00.4` is a timespan vector, though `12:00.4`
-/// alone is no second). A reader reads a word only to a value: q rejects
-/// nearly all text the readers don't model.
+/// Whether a clock word's own reader reads it ([`Reader::of_word`]), as q
+/// reads a literal alone or a vector's lettered last item (`12:30`,
+/// `123:45v`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Reads {
     own: bool,
@@ -89,18 +89,10 @@ struct Reads {
     /// vector that untyped nulls end ([`misfits`]): a timespan for a `D`,
     /// else a datetime for a `T`.
     marked: Option<Ty>,
-    /// By the minute, second, time and timespan readers.
-    whole: [bool; 4],
 }
 
 impl Reads {
     fn of(word: &str) -> Self {
-        let readers = [
-            Reader::Minute,
-            Reader::Second,
-            Reader::Time,
-            Reader::Timespan,
-        ];
         Self {
             own: reads_own(word),
             marked: if word.contains('D') {
@@ -108,34 +100,45 @@ impl Reads {
             } else {
                 word.contains('T').then_some(Ty::Datetime)
             },
-            whole: readers.map(|reader| reads(reader, word)),
-        }
-    }
-
-    /// Does q read the whole word as an item of a `ty` vector? By `ty`'s
-    /// reader; a timestamp vector reads it as a timespan, its time of day,
-    /// and no other type takes a clock (but a char vector, see [`fits`]).
-    fn whole_in(self, ty: Ty) -> bool {
-        match ty {
-            Ty::Minute => self.whole[0],
-            Ty::Second => self.whole[1],
-            Ty::Time => self.whole[2],
-            Ty::Timespan | Ty::Timestamp => self.whole[3],
-            _ => false,
         }
     }
 }
 
-/// Does `reader` read `text` to a value?
-fn reads(reader: Reader, text: &str) -> bool {
-    matches!(reader.read(text), Reading::Value(_))
+/// The vector types whose readers are modelled ([`reads_whole`]).
+const READ: [Ty; 6] = [
+    Ty::Month,
+    Ty::Date,
+    Ty::Minute,
+    Ty::Second,
+    Ty::Time,
+    Ty::Timespan,
+];
+
+/// Does q read `word` whole, letter and all, to a value as an item of a
+/// `ty` vector, as it reads an item before the last? By `ty`'s reader
+/// ([`q_lexer::date`], [`q_lexer::clock`]; a timestamp vector reads a
+/// clock as a timespan, its time of day), where modelled: `100:30:45t 0N`
+/// is a time vector, though `100:30:45t` alone is no time, and
+/// `2020.01.01a 2020.01.02` a date vector, though `2020.01.01a` alone is no
+/// date. q rejects nearly all text the readers don't model.
+fn reads_whole(ty: Ty, word: &str) -> bool {
+    let reading = match ty {
+        Ty::Month => date::Reader::Month.read(word),
+        Ty::Date => date::Reader::Date.read(word),
+        Ty::Minute => Reader::Minute.read(word),
+        Ty::Second => Reader::Second.read(word),
+        Ty::Time => Reader::Time.read(word),
+        Ty::Timespan | Ty::Timestamp => Reader::Timespan.read(word),
+        _ => return false,
+    };
+    reading.is_value()
 }
 
 /// Does a clock word's own reader, which its type letter or length picks
 /// ([`Reader::of_word`]), read it? `lex` types as clocks only words that
 /// have one.
 fn reads_own(word: &str) -> bool {
-    Reader::of_word(word).is_some_and(|(reader, text)| reads(reader, text))
+    Reader::of_word(word).is_some_and(|(reader, text)| reader.read(text).is_value())
 }
 
 /// Is a literal token a clock word (`12:30`, `12:30D45v`; not `5u` or the
@@ -180,72 +183,69 @@ enum Form {
     Instant,
     /// A datetime with only an hour: `2020.01.02T12`.
     Hour,
-    /// A date whose day isn't a month (`2020.01.13`).
-    LateDay,
     /// A number-like word that is no literal alone (`1a`), which q reads
     /// as text in a char or symbol vector ([`q_lexer::is_text_word`]).
     Text,
 }
 
-/// One item of a vector: its type, its type letter (if any) and its form.
-/// A clock word's type is its length's ([`Reader::of_length`]), which it
-/// widens a vector to; its letter decides only as the last item.
-#[derive(Clone, Copy, Debug)]
+/// One item of a vector: its type, its type letter (if any), its form, and
+/// its word. A clock word's type is its length's ([`Reader::of_length`]),
+/// which it widens a vector to; its letter decides only as the last item.
+#[derive(Clone, Debug)]
 pub(super) struct Item {
     ty: Ty,
     letter: Option<Ty>,
     form: Form,
+    word: SmolStr,
 }
 
 impl Item {
     /// An item with a type letter that fits only last: `2j`, `0Nd`, `5p`.
-    pub(super) fn has_type_letter(self) -> bool {
+    pub(super) fn has_type_letter(&self) -> bool {
         self.letter.is_some() && !matches!(self.form, Form::Clock(_))
     }
 
-    /// A word q reads only as text ([`Form::Text`]).
-    pub(super) fn is_text(self) -> bool {
-        self.form == Form::Text
+    /// A word only a char or symbol vector holds: text ([`Form::Text`])
+    /// that no reader reads whole (`1a`; a date vector holds `2020.01.1`
+    /// before the item that decides it).
+    pub(super) fn is_text(&self) -> bool {
+        self.form == Form::Text && !READ.iter().any(|&ty| self.reads(ty))
     }
 
     /// A clock word its own reader doesn't read, as q does a literal alone
     /// or a vector's last item: `12:60`, `12:30:v`, `-12:30:45.6:`.
-    pub(super) fn is_unread(self) -> bool {
+    pub(super) fn is_unread(&self) -> bool {
         matches!(self.form, Form::Clock(reads) if !reads.own)
+    }
+
+    /// Does q read the whole word as an item of a `ty` vector?
+    fn reads(&self, ty: Ty) -> bool {
+        reads_whole(ty, &self.word)
     }
 }
 
 /// The item a literal token makes.
-pub(super) fn item(kind: SyntaxKind, text: &str) -> Item {
+pub(super) fn item(kind: SyntaxKind, word: &str) -> Item {
     use SyntaxKind as K;
-    if kind == K::TextWord {
-        return Item {
-            ty: Ty::Char,
-            letter: None,
-            form: Form::Text,
-        };
-    }
-    if is_clock_word(kind, text) {
-        let letter = Reader::of_word(text)
-            .filter(|(_, t)| t.len() < text.len())
-            .map(|(reader, _)| ty_of(reader));
-        return Item {
-            ty: ty_of(Reader::of_length(text)),
-            letter,
-            form: Form::Clock(Reads::of(text)),
-        };
-    }
-    let text = text.trim_start_matches('-');
-    let plain = |ty, form| Item {
+    let item = |ty, letter, form| Item {
         ty,
-        letter: None,
+        letter,
         form,
+        word: SmolStr::new(word),
     };
-    let typed = |ty| Item {
-        ty,
-        letter: Some(ty),
-        form: Form::Plain,
-    };
+    if kind == K::TextWord {
+        return item(Ty::Char, None, Form::Text);
+    }
+    if is_clock_word(kind, word) {
+        let letter = Reader::of_word(word)
+            .filter(|(_, t)| t.len() < word.len())
+            .map(|(reader, _)| ty_of(reader));
+        let form = Form::Clock(Reads::of(word));
+        return item(ty_of(Reader::of_length(word)), letter, form);
+    }
+    let text = word.trim_start_matches('-');
+    let plain = |ty, form| item(ty, None, form);
+    let typed = |ty| item(ty, Some(ty), Form::Plain);
     match kind {
         K::Integer => match text {
             "0N" => plain(Ty::Long, Form::Null),
@@ -265,7 +265,6 @@ pub(super) fn item(kind: SyntaxKind, text: &str) -> Item {
         },
         // `0Nd`, `2020.01.02d`
         K::Date if text.ends_with('d') => typed(Ty::Date),
-        K::Date if text[8..] > *"12" => plain(Ty::Date, Form::LateDay),
         K::Date => plain(Ty::Date, Form::Plain),
         K::Month => typed(Ty::Month),
         K::NumChar => typed(Ty::Char),
@@ -291,20 +290,16 @@ pub(super) fn item(kind: SyntaxKind, text: &str) -> Item {
 /// The vector's type and the indices of the items that don't fit it,
 /// clock words q can't read included ([`Reads`]).
 pub(super) fn misfits(items: &[Item]) -> (Ty, Vec<usize>) {
-    // Untyped nulls and text decide nothing: the last other item decides.
-    // Text fits only a char or symbol vector.
-    let text = |ty: Ty| {
-        (0..items.len())
-            .filter(move |&i| items[i].is_text() && !matches!(ty, Ty::Char | Ty::Symbol))
-    };
+    // Untyped nulls and text decide nothing: the last other item decides,
+    // or the vector is of longs or floats, which hold no text.
     let Some(d) = items
         .iter()
         .rposition(|i| !matches!(i.form, Form::Null | Form::Text))
     else {
-        let ty = widen(items, Ty::Long);
-        return (ty, text(ty).collect());
+        let text = (0..items.len()).filter(|&i| items[i].form == Form::Text);
+        return (widen(items, Ty::Long), text.collect());
     };
-    let decider = items[d];
+    let decider = &items[d];
     let ty = match (decider.letter, decider.form) {
         (Some(letter), _) if d + 1 == items.len() => letter,
         // A type letter fits only last (`1j 0N` is an error), but a clock's,
@@ -323,11 +318,14 @@ pub(super) fn misfits(items: &[Item]) -> (Ty, Vec<usize>) {
     // without its letter, as alone; a decider that nulls follow has its
     // type letter short of last.
     let misfit = |i: usize| {
-        let item = items[i];
+        let item = &items[i];
         match item.form {
-            Form::Text => !matches!(ty, Ty::Char | Ty::Symbol),
+            // Text after the decider decides nothing, and q reads it by no
+            // reader: only a char or symbol vector holds it.
+            Form::Text if i > d => !matches!(ty, Ty::Char | Ty::Symbol),
+            Form::Text => !fits(ty, item),
             Form::Clock(_) if i + 1 == items.len() && item.letter.is_some() => item.is_unread(),
-            Form::Clock(reads) if i + 1 == items.len() => !reads.whole_in(ty),
+            Form::Clock(_) if i + 1 == items.len() => !item.reads(ty),
             _ if i + 1 == items.len() => false,
             _ => (i == d && item.has_type_letter()) || (i <= d && !fits(ty, item)),
         }
@@ -353,32 +351,27 @@ fn widen(items: &[Item], ty: Ty) -> Ty {
     clocks.map(|i| i.ty).max().unwrap_or(ty)
 }
 
-/// Does `item`, unless a lettered last clock or text ([`misfits`] decides
-/// those), fit a vector of type `ty`?
-fn fits(ty: Ty, item: Item) -> bool {
-    use Ty::{Date, Datetime, Float, Long, Month, Real, Timespan, Timestamp};
-    match item.form {
+/// Does `item`, unless a lettered last clock ([`misfits`] decides that),
+/// fit a vector of type `ty`?
+fn fits(ty: Ty, item: &Item) -> bool {
+    use Ty::{Date, Datetime, Float, Long, Month, Real, Time, Timespan, Timestamp};
+    match (ty, item.form) {
         // q reads each item's text as a char or a symbol.
-        _ if matches!(ty, Ty::Char | Ty::Symbol) => true,
-        Form::Null => true,
-        Form::Infinity => ty != Ty::Guid,
-        Form::Clock(reads) => reads.whole_in(ty),
+        (Ty::Char | Ty::Symbol, _) | (_, Form::Null) => true,
+        (_, Form::Infinity) => ty != Ty::Guid,
+        // q reads any item of a month or date vector, and a clock word or
+        // text in any vector, letter and all, by the vector type's reader.
+        (Month | Date, _) | (_, Form::Clock(_) | Form::Text) => item.reads(ty),
         _ if item.letter.is_some() => false,
-        Form::Exponent => matches!(ty, Real | Float),
-        Form::Hour => matches!(ty, Month | Date | Datetime),
-        Form::LateDay if ty == Month => false,
-        _ => match ty {
-            Ty::Guid | Ty::Bool | Ty::Byte => false,
-            // A long's text reads as a short, int or long, or a clock's
-            // hour: `1 12:00` is a minute vector.
-            Ty::Short | Ty::Int | Long | Ty::Minute | Ty::Second => item.ty == Long,
-            Real | Float => matches!(item.ty, Long | Float),
-            // Every item fits these; a char or symbol vector, by the guard above.
-            Timestamp | Timespan | Ty::Char | Ty::Symbol => true,
-            Month => item.ty == Date,
-            Date | Datetime => matches!(item.ty, Timestamp | Date | Datetime),
-            Ty::Time => matches!(item.ty, Long | Float),
-        },
+        (_, Form::Exponent) => matches!(ty, Real | Float),
+        (_, Form::Hour) => ty == Datetime,
+        (Ty::Guid | Ty::Bool | Ty::Byte, _) => false,
+        // A long's text reads as a short, int or long, or a clock's hour:
+        // `1 12:00` is a minute vector.
+        (Ty::Short | Ty::Int | Long | Ty::Minute | Ty::Second, _) => item.ty == Long,
+        (Real | Float | Time, _) => matches!(item.ty, Long | Float),
+        (Timestamp | Timespan, _) => true,
+        (Datetime, _) => matches!(item.ty, Timestamp | Date | Datetime),
     }
 }
 
@@ -453,7 +446,7 @@ mod tests {
     const CASES: &[(&str, Option<Ty>)] = &[
         ("1 2j", Some(Ty::Long)),
         ("1j 2", None),
-        ("2020.01.01d 2020.01.02", None),
+        ("2020.01.01d 2020.01.02", Some(Ty::Date)),     // read whole: a day q zeroes
         ("2020.01.13 2020.01.02d", Some(Ty::Date)),
         ("1 2i", Some(Ty::Int)),
         ("1 2h", Some(Ty::Short)),
@@ -465,6 +458,13 @@ mod tests {
         ("1e5 0D", None),
         ("2020.01.02 2020.01m", Some(Ty::Month)),
         ("2020.01.13 2020.01m", None),
+        ("2020.13.01 2020.01m", Some(Ty::Month)),       // the month reader's last two chars
+        ("2020.01.1 2020.01m", None),
+        ("2020.01.01a 2020.01.02", Some(Ty::Date)),     // text a reader reads
+        ("20200101 2020.01.02", Some(Ty::Date)),
+        ("2020.01.01a 0N", None),
+        ("2020.01.02 2020.01.1", None),                 // text after the decider
+        ("2020.01.13 0n 2020.01.01a", None),
         ("2020.01.02 2020.01.02D12:00", Some(Ty::Timestamp)),
         ("2020.01.02D12:00 2020.01.02", Some(Ty::Date)),
         ("0D 5n", Some(Ty::Timespan)),

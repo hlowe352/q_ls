@@ -29,6 +29,29 @@ pub fn qstr(s: &str) -> String {
     out
 }
 
+/// A small deterministic generator (xorshift) for the oracles' random
+/// inputs, so a failure reproduces.
+pub struct Rng(pub u64);
+
+impl Rng {
+    /// A number below `n`.
+    // The remainder is below `n`, a `usize`.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+
+    /// `n` random digits.
+    pub fn digits(&mut self, n: usize) -> String {
+        (0..n)
+            .map(|_| char::from(b"0123456789"[self.below(10)]))
+            .collect()
+    }
+}
+
 /// The error q names on the first line of its error output: `nyi` for q
 /// 4.1's `'nyi`, and for q 5's `'2026.12.06T22:24:21.535 nyi`, which
 /// stamps it with the time.
@@ -352,6 +375,21 @@ pub fn real_q() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::Rng;
+
+    /// The generator stays below its bound, makes the digits asked for, and
+    /// repeats from a seed, so an oracle's failure reproduces.
+    #[test]
+    fn rng() {
+        let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+        assert!((0..1000).all(|_| rng.below(7) < 7));
+        let digits = rng.digits(12);
+        assert!(digits.len() == 12 && digits.bytes().all(|b| b.is_ascii_digit()));
+        let again = |seed| Rng(seed).digits(8);
+        assert_eq!(again(1), again(1));
+        assert_ne!(again(1), again(2));
+    }
+
     /// Text, and the q string literal that reads back as it.
     const CASES: &[(&str, &str)] = &[
         ("", r#""""#),

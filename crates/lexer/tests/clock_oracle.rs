@@ -3,103 +3,86 @@
 //! against the literal q's `parse` makes of each, and each word's text read
 //! by every reader against q's casts (`"U"$` and so on). Skipped without q.
 
-use q_lexer::clock::{Reader, Reading};
-use q_test_support::{q_bin, qstr, run_q};
+use q_lexer::clock::Reader;
+use q_lexer::reading::Reading;
+use q_test_support::{Rng, q_bin, qstr, run_q};
 
-/// A small deterministic generator (xorshift), so a failure reproduces.
-struct Rng(u64);
-
-impl Rng {
-    fn below(&mut self, n: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        usize::try_from(self.0 % n as u64).unwrap()
+/// A clock word: `H:`, `H:MM` (perhaps followed by anything), `H:MM:` or
+/// `H:MM:SS` and a tail, with fields out of range too, perhaps signed and
+/// with a type letter. A one-digit hour is signed: unsigned, `1:` is a
+/// file verb.
+fn word(rng: &mut Rng) -> String {
+    let hour_len = match rng.below(5) {
+        0 => 1,
+        1 => 2,
+        // The time reader reads these by count.
+        2 => [5, 8][rng.below(2)],
+        _ => 3 + rng.below(22),
+    };
+    let signed = hour_len == 1 || rng.below(4) == 0;
+    let mut w = if signed { "-" } else { "" }.to_string();
+    // Hours where a 32-bit stage of the reading wraps near the null.
+    let wrapping = ["596523", "35791394", "116322030", "100812426"];
+    if rng.below(8) == 0 {
+        w += wrapping[rng.below(wrapping.len())];
+    } else {
+        w += &rng.digits(hour_len);
     }
-
-    fn digits(&mut self, n: usize) -> String {
-        (0..n)
-            .map(|_| char::from(b'0' + u8::try_from(self.below(10)).unwrap()))
-            .collect()
-    }
-
-    /// A clock word: `H:`, `H:MM` (perhaps followed by anything), `H:MM:` or
-    /// `H:MM:SS` and a tail, with fields out of range too, perhaps signed and
-    /// with a type letter. A one-digit hour is signed: unsigned, `1:` is a
-    /// file verb.
-    fn word(&mut self) -> String {
-        let hour_len = match self.below(5) {
-            0 => 1,
-            1 => 2,
-            // The time reader reads these by count.
-            2 => [5, 8][self.below(2)],
-            _ => 3 + self.below(22),
-        };
-        let signed = hour_len == 1 || self.below(4) == 0;
-        let mut w = if signed { "-" } else { "" }.to_string();
-        // Hours where a 32-bit stage of the reading wraps near the null.
-        let wrapping = ["596523", "35791394", "116322030", "100812426"];
-        if self.below(8) == 0 {
-            w += wrapping[self.below(wrapping.len())];
-        } else {
-            w += &self.digits(hour_len);
-        }
-        w.push(':');
-        match self.below(10) {
-            0 => {}
-            1 | 2 => {
-                w += &self.digits(2);
-                match self.below(3) {
-                    0 => w.push(':'),
-                    // Anything after the minutes, which the minute reader ignores.
-                    1 => {
-                        let tail = b"0123456789.:abexDTEZnu";
-                        for _ in 0..=self.below(5) {
-                            w.push(tail[self.below(tail.len())].into());
-                        }
+    w.push(':');
+    match rng.below(10) {
+        0 => {}
+        1 | 2 => {
+            w += &rng.digits(2);
+            match rng.below(3) {
+                0 => w.push(':'),
+                // Anything after the minutes, which the minute reader ignores.
+                1 => {
+                    let tail = b"0123456789.:abexDTEZnu";
+                    for _ in 0..=rng.below(5) {
+                        w.push(tail[rng.below(tail.len())].into());
                     }
-                    _ => {}
                 }
-            }
-            _ => {
-                w += &self.digits(2);
-                // The separator before the seconds: any char but a digit.
-                let seps = b":::.aDnuxZ";
-                w.push(seps[self.below(seps.len())].into());
-                w += &self.digits(2);
-                // Text after the seconds: starting with a letter, which may
-                // end a clock, or with a digit or `:`, which a time reads by
-                // position.
-                let letters = [
-                    "a", "D", "T", "Z", "u", "x1", "a:", "a.5", "ab", "a:5", "a.5:", "1", "12",
-                    "1.5", ":5", "::", ":.5", ":5a", "t:",
-                ];
-                match self.below(6) {
-                    0 => w.push(':'),
-                    1 => w += letters[self.below(letters.len())],
-                    2..=4 => {
-                        let n = self.below(11);
-                        w.push('.');
-                        w += &self.digits(n);
-                        // ...then perhaps a `:` or such text.
-                        match self.below(4) {
-                            0 => w.push(':'),
-                            1 => w += letters[self.below(letters.len())],
-                            _ => {}
-                        }
-                    }
-                    _ => {}
-                }
+                _ => {}
             }
         }
-        if self.below(3) == 0 {
-            // The clock letters, the other types' letters, `D`, `T`, and
-            // letters that are none of these.
-            let letters = b"uvtnbcdefghijmpszDTaZ";
-            w.push(letters[self.below(letters.len())].into());
+        _ => {
+            w += &rng.digits(2);
+            // The separator before the seconds: any char but a digit.
+            let seps = b":::.aDnuxZ";
+            w.push(seps[rng.below(seps.len())].into());
+            w += &rng.digits(2);
+            // Text after the seconds: starting with a letter, which may
+            // end a clock, or with a digit or `:`, which a time reads by
+            // position.
+            let letters = [
+                "a", "D", "T", "Z", "u", "x1", "a:", "a.5", "ab", "a:5", "a.5:", "1", "12", "1.5",
+                ":5", "::", ":.5", ":5a", "t:",
+            ];
+            match rng.below(6) {
+                0 => w.push(':'),
+                1 => w += letters[rng.below(letters.len())],
+                2..=4 => {
+                    let n = rng.below(11);
+                    w.push('.');
+                    w += &rng.digits(n);
+                    // ...then perhaps a `:` or such text.
+                    match rng.below(4) {
+                        0 => w.push(':'),
+                        1 => w += letters[rng.below(letters.len())],
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
         }
-        w
     }
+    if rng.below(3) == 0 {
+        // The clock letters, the other types' letters, `D`, `T`, and
+        // letters that are none of these.
+        let letters = b"uvtnbcdefghijmpszDTaZ";
+        w.push(letters[rng.below(letters.len())].into());
+    }
+    w
 }
 
 const READERS: [(Reader, &str, i64); 4] = [
@@ -126,7 +109,7 @@ fn clock_literals_match_q() {
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     // Whole words only: q's word ends at `e.` or `e:` (#157), so text with
     // either is no one word.
-    let words: Vec<String> = std::iter::repeat_with(|| rng.word())
+    let words: Vec<String> = std::iter::repeat_with(|| word(&mut rng))
         .filter(|w| !w.contains("e.") && !w.contains("e:"))
         .take(20_000)
         .collect();

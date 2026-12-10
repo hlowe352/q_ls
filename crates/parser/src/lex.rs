@@ -55,9 +55,9 @@ fn clock_kind(word: &str) -> SyntaxKind {
 /// it: a boolean or byte (`x -1b`, `-0x01`), or a word that is no literal
 /// (`x -1a`); after a sign, a file verb reads on ([`signed_word`]). A
 /// clock word takes the kind q types it as ([`clock_kind`]), a time written
-/// as digits is an error where q rejects it ([`rejects_digits`]), and a bad
-/// word q reads as text in a char or symbol vector is a
-/// [`SyntaxKind::TextWord`] (`1a`).
+/// as digits or a date or month is an error where q rejects it
+/// ([`rejects_digits`], [`rejects_date`]), and a bad word q reads as text
+/// in a char or symbol vector is a [`SyntaxKind::TextWord`] (`1a`).
 fn word_kind(kind: SyntaxKind, text: &str, sign: bool, word: &str) -> SyntaxKind {
     let kind = match text {
         _ if kind == SyntaxKind::Clock => clock_kind(word),
@@ -70,7 +70,7 @@ fn word_kind(kind: SyntaxKind, text: &str, sign: bool, word: &str) -> SyntaxKind
             SyntaxKind::Error
         }
         t if rejects_digits(kind, t) => SyntaxKind::Error,
-        t if lacks_day(kind, t) => SyntaxKind::Error,
+        t if rejects_date(kind, t) => SyntaxKind::Error,
         _ => kind,
     };
     if kind == SyntaxKind::Error && q_lexer::is_text_word(word) {
@@ -80,34 +80,35 @@ fn word_kind(kind: SyntaxKind, text: &str, sign: bool, word: &str) -> SyntaxKind
     }
 }
 
-/// Whether `word`, a date, timestamp, datetime or timespan written from a
-/// date (`2020.02.30`, `2021.02.29D12:00`, `1708.01.01n`), names a day q's
-/// calendar lacks: in year 0, past its month's end (with Gregorian leap
-/// years: `2000.02.29` is a day, `1900.02.29` none), or, for a timestamp or
-/// timespan, in a year outside 1709 to 2290 (its nanoseconds since
+/// Whether q's date or month reader rejects `word` ([`q_lexer::date`]): a
+/// date or a month, by the text before its type letter (`2020.1.01d` is a
+/// date, `2020.02.30`, `5d` and `2020.01.13m` none), but a null or an
+/// infinity (`0Nd`, `0Wm`); or the date a timestamp, datetime or timespan
+/// is written from (`2021.02.29D12:00`), whose year, for a timestamp or
+/// timespan, must also lie in 1709 to 2290 (its nanoseconds since
 /// 2000.01.01 must fit).
-fn lacks_day(kind: SyntaxKind, word: &str) -> bool {
+fn rejects_date(kind: SyntaxKind, word: &str) -> bool {
     use SyntaxKind as K;
-    // The lexer's dates are `yyyy.mm.dd`, then anything.
-    let field = |range: std::ops::Range<usize>| word.get(range)?.parse::<u32>().ok();
-    let date = || {
-        let dotted = word.get(4..5) == Some(".") && word.get(7..8) == Some(".");
-        dotted.then_some((field(0..4)?, field(5..7)?, field(8..10)?))
+    use q_lexer::date::Reader;
+    let (reader, text) = match kind {
+        K::Date => (Reader::Date, word.strip_suffix('d').unwrap_or(word)),
+        K::Month => (Reader::Month, &word[..word.len() - 1]),
+        K::Timestamp | K::Datetime | K::Timespan
+            if word.get(4..5) == Some(".") && word.get(7..8) == Some(".") =>
+        {
+            (Reader::Date, &word[..10])
+        }
+        _ => return false,
     };
-    let dated = matches!(kind, K::Date | K::Timestamp | K::Datetime | K::Timespan);
-    let Some((year, month, day)) = dated.then(date).flatten() else {
+    if matches!(text, "0N" | "0W" | "0n" | "0w") {
         return false;
-    };
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = match month {
-        2 if leap => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    };
-    year == 0
-        || day > days
-        || (matches!(kind, K::Timestamp | K::Timespan) && !(1709..=2290).contains(&year))
+    }
+    let ranged = matches!(kind, K::Timestamp | K::Timespan);
+    !reader.read(text).is_value()
+        || (ranged
+            && !text[..4]
+                .parse()
+                .is_ok_and(|y: u32| (1709..=2290).contains(&y)))
 }
 
 /// Whether q rejects `word`, a time, timespan or timestamp written as
