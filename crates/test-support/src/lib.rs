@@ -375,6 +375,21 @@ pub fn real_q() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::Rng;
+
+    /// The generator stays below its bound, makes the digits asked for, and
+    /// repeats from a seed, so an oracle's failure reproduces.
+    #[test]
+    fn rng() {
+        let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+        assert!((0..1000).all(|_| rng.below(7) < 7));
+        let digits = rng.digits(12);
+        assert!(digits.len() == 12 && digits.bytes().all(|b| b.is_ascii_digit()));
+        let again = |seed| Rng(seed).digits(8);
+        assert_eq!(again(1), again(1));
+        assert_ne!(again(1), again(2));
+    }
+
     /// Text, and the q string literal that reads back as it.
     const CASES: &[(&str, &str)] = &[
         ("", r#""""#),
