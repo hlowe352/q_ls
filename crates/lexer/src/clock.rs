@@ -667,6 +667,7 @@ mod tests {
             (Reader::Second, "12:30 "),         // a cast trims spaces
             (Reader::Time, "12:30:45 "),
             (Reader::Minute, " 12:30"),
+            (Reader::Minute, "1230"), // q reads 12:30 by position
         ] {
             assert_eq!(reader.read(text), Reading::Unknown, "{reader:?} {text:?}");
         }
