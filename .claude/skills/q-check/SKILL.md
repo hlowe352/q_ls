@@ -76,6 +76,6 @@ hand cases and fuzzing missed.
 ## Recording what q does
 
 A checked behaviour belongs in a test, not just a reply: the error tables or
-`SNAPSHOTS` in `crates/parser/tests/snapshots.rs`, a line in
+`SNAPSHOTS` in `crates/parser/tests/snapshots/`, a line in
 `crates/parser/tests/data/q_oracle.q`, or a `binding_oracle` case (see
 CLAUDE.md, Tests). Quote the q output that settled it.

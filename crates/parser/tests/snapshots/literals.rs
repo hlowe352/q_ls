@@ -1,0 +1,80 @@
+//! Literals and vectors: which words are literals, which take a sign, and
+//! which literals join a vector.
+
+use q_parser::parse;
+
+/// Each input of the error tables has one error, spanning its listed text;
+/// each invalid literal is one error spanning it whole.
+#[test]
+fn error_spans() {
+    crate::one_error_each(SIGNED_WORDS);
+    crate::one_error_each(BAD_VECTORS);
+    for src in INVALID_LITERALS {
+        let p = parse(src);
+        let spans: Vec<_> = p
+            .errors
+            .iter()
+            .map(|e| &src[e.offset..e.offset + e.len])
+            .collect();
+        assert_eq!(spans, [*src], "{src:?}: {:?}", p.errors);
+    }
+    crate::clean(CLEAN);
+}
+
+/// Vectors q joins that look like `BAD_VECTORS`.
+const CLEAN: &[&str] = &[
+    "1 2j",
+    "0n 1",
+    "0W 1",
+    "1 0Ni",
+    "1 2 3 0D",
+    "12:00 12:00:00",
+    "1.5 2",
+];
+
+/// A word that starts like a number but is no literal that takes a sign
+/// (a boolean, a byte, a file verb, a bad word) takes the `-` where it
+/// would be a sign, after a noun too (`x -1b`, `x -0:`, `x -1a`): q reads
+/// the two as one word and rejects it. `INVALID_LITERALS` has some alone,
+/// and `SHAPES` and `q_oracle.q` a `-` that subtracts.
+#[rustfmt::skip]
+pub(crate) const SIGNED_WORDS: &[(&str, &str)] = &[
+    ("x -1b", "-1b"), ("1 -11b", "-11b"), ("b -0x01", "-0x01"), ("1 -0x0102", "-0x0102"),
+    ("x*-1b", "-1b"), ("f[-0x01]", "-0x01"), ("(-1b)", "-1b"), ("x -01b", "-01b"),
+    ("1 -0x", "-0x"), ("(x) -1b", "-1b"), ("\"ab\" -1b", "-1b"), ("`a -1b", "-1b"),
+    ("x -0:", "-0:"), ("x -2:", "-2:"), ("x -0::", "-0::"), ("x -1::", "-1::"),
+    ("x -0:/", "-0:"), ("f[-2:]", "-2:"), ("x*-0:", "-0:"), ("x -1: y", "-1:"),
+    ("x -1a", "-1a"), ("x -9:", "-9:"), ("x -1.5:", "-1.5:"), ("x -1N", "-1N"),
+    ("x -0Wg", "-0Wg"), ("x -.0a", "-.0a"), ("(-1.a)", "-1.a"),
+];
+
+/// Vectors q rejects, with the item the error spans.
+#[rustfmt::skip]
+pub(crate) const BAD_VECTORS: &[(&str, &str)] = &[
+    ("1j 2", "1j"), ("0Ni 1", "0Ni"), ("1e 2", "1e"), ("1.5 2f 3", "2f"),
+    ("1 -1 -344.11f 5999", "-344.11f"), ("2020.01m 1", "2020.01m"), ("5p 2020.01.02", "5p"),
+    ("0Ng 1", "0Ng"), ("-0Wd 1", "-0Wd"), ("-0Wd 0Wd", "-0Wd"), ("1 -0Wd", "1"),
+    ("12:v 12:00", "12:v"), ("12:30:45:u 12:00", "12:30:45:u"), ("12:30:45.6t 0N", "12:30:45.6t"),
+    ("1 2c 3", "2c"), ("1c 0N", "1c"), ("2c 1", "2c"),
+    ("1 2s 3", "2s"), ("1s 0N", "1s"), ("2s 1", "2s"),
+    // The last item sets the type; an earlier item that doesn't fit it is the error.
+    ("12:00 1", "12:00"), ("0D 1", "0D"), ("2000.01.01 1", "2000.01.01"), ("1 2020.01.02", "1"),
+    ("1.5 12:00", "1.5"), ("1 2.5 12:00", "2.5"), ("0D10:23 2020.01.02", "0D10:23"),
+    ("12:30u 12:00:00", "12:30u"), ("1e5 0D", "1e5"), ("2020.01.13 2020.01m", "2020.01.13"),
+    // A word that is no literal fits only a char or symbol vector (#159).
+    ("1a 1", "1a"), ("1 1a", "1a"), ("-.5be 2", "-.5be"), ("1a 0N", "1a"), ("1a 0n", "1a"),
+    ("1 1a 0N", "1a"), ("1a 1.5: 1c", "1a"), ("2020.01.01 2020.02.30", "2020.02.30"),
+];
+
+/// Number-like words q rejects as literals: each is one error token.
+#[rustfmt::skip]
+pub(crate) const INVALID_LITERALS: &[&str] = &[
+    "1.22b", "1.22h", "1.22i", "1.22j", "1e22i", "1e2h", "12e12.33", "1.1.2.3.4",
+    "3b", "2032.12.511", "12:42:62346.123", "32D12:3", "0Wg", "1E5", "12:60",
+    "0D12:30:", "2000.01.01D12:30:", "0D12:30:45.5:", "1.5:", "2000.01.01:", "1b:", "3:",
+    "-0N", "-0Ni", "-0Nd", "-0Ng", "-0nh", "-0nj", "-0nf", "-0np", "-0nd", "-0nt",
+    "-2020.01.01", "2020.01.01t", "2020.01.01u", "2020.01.01e", "2020.01.13m", "2360t", "12345678n", "99999999t", "9999.n", "1234567p", "2020.02.30", "1900.02.29", "-2021.02.29d", "2021.02.29D12:00",
+    "2021.02.29T12:00", "0000.01.01", "1708.01.01n", "2291.01.01n", "1708.12.31p", "2291.01.01D", "0001.01.01D", "1e-", "1.5e-", "1e-x", "1xc", "1cd", "1xs", "1sx", "0xs", "0Wcd", "3::", "00::", "11::", "12:30::",
+    "-1b", "-0x01", "-11b", "-0x0102", "-0b", "-0x2A3", "-0:", "-1::", "-2:", "-1a", "-9:",
+    r#""\a""#, r#""\400""#, r#""a\qb""#, "\"a\u{1}b\"",
+];

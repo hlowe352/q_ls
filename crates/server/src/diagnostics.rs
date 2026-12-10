@@ -412,7 +412,7 @@ mod tests {
 
     /// `(source, the text of each return warning)`: a return outside a
     /// lambda on a path q may skip. One q always runs is a parse error
-    /// (`RETURNS` in q-parser's `snapshots.rs`).
+    /// (`RETURNS` in q-parser's `tests/snapshots/expressions.rs`).
     #[rustfmt::skip]
     const RETURN_WARNINGS: &[(&str, &[&str])] = &[
         ("if[0b;:2]", &[":2"]), ("$[0b;:2;3]", &[":2"]), ("$[1b;3;:2]", &[":2"]),
