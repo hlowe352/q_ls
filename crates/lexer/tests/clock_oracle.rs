@@ -200,7 +200,7 @@ fn digits_against_q() {
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
     let mut texts: Vec<String> = (0..3_000)
         .map(|_| {
-            let whole = rng.below(8);
+            let whole = rng.below(9);
             // Fields at 59 and 60 and above, as often as below.
             let mut t = if rng.below(2) == 0 {
                 rng.digits(whole)
