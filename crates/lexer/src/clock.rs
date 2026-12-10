@@ -32,9 +32,13 @@
 //! - The time reader reads a long hour as the second reader does, but by
 //!   position elsewhere: it reads a 9-character unsigned text without a
 //!   `.` as digits, rejecting a clock there, whatever its hour, unless it
-//!   ends in `:` (`123:30:45`, `12:30:45a`); other text with a 5- or
-//!   8-digit hour, or a long hour with a separator other than `:` after its
-//!   minutes, it reads in ways not modelled.
+//!   ends in `:` (`123:30:45`, `12:30:45a`). It reads a 5- or 8-digit
+//!   hour's digits by count, as it reads digits alone: `hhhmm` then the
+//!   seconds (`00227:43` is 02:27:43), or `hhhhmmss` (`00044249:`), then a
+//!   fraction after a `:` or `.` (`00227:43:42`, `00044249:42`); but a
+//!   5-digit hour as a long one where another char follows its first field
+//!   (`00227:30a45`). A long hour's `.` after its minutes it reads in ways
+//!   not modelled.
 //! - A timespan reads a long hour, of 4 to 9 digits, as days, a char it
 //!   skips (the day mark's place), and two hour digits (`1010:` is 34
 //!   hours, `1D10:`); it rejects one of 3 or 10 digits. It is computed in
@@ -153,6 +157,8 @@ impl Reader {
                 return Reading::Unknown;
             };
             minutes(hour, rest).map_or(Reading::Rejected, Reading::Value)
+        } else if let Some(reading) = self.read_packed(text) {
+            reading
         } else {
             let Some(clock) = Clock::scan(text) else {
                 return Reading::Unknown;
@@ -200,13 +206,7 @@ impl Reader {
                 let (h, m) = clock.hour.split_at(clock.hour.len() - 2);
                 (Clock::hours(h), number(m), minute)
             };
-            return match h.filter(|_| m < 60 && s < 60) {
-                Some(h) => self
-                    .in_minutes(h, m)
-                    .and_then(|m| self.in_seconds(m, s))
-                    .map_or(Reading::Rejected, |secs| self.value(secs, 0)),
-                None => Reading::Rejected,
-            };
+            return h.map_or(Reading::Rejected, |h| self.hms(h, m, s, 0));
         };
         let Some(hours) = self.hours(clock.hour).filter(|_| minute < 60) else {
             return Reading::Rejected;
@@ -266,13 +266,12 @@ impl Reader {
     /// does. The time reader reads a 9-character unsigned text with no `.`
     /// as digits (`"T"$"123456789"` is 12:34:56.789), so it rejects a clock
     /// there not ending in `:` (`123:30:45`, `001904:30`, `12:30:45a`).
-    /// Otherwise a 5- or 8-digit hour holds packed fields (`"T"$"00227:43:42"`
-    /// is 02:27:43.420), and a long hour with a separator other than `:`
-    /// after its minutes is read otherwise too (`"T"$"123:30.45"` is
-    /// 01:23:30.450): neither is modelled. Other long hours it reads as the
-    /// second reader does. The timespan reader reads a `.` one char after a
-    /// one-digit hour's seconds in ways not modelled (`"N"$"1:30a45a.5"` is
-    /// null, `"N"$"1:30a45b.5"` 01:30:45.5).
+    /// A long hour's `.` after its minutes it reads in ways not modelled
+    /// (`"T"$"123:30.45"` is 01:23:30.450), and other long hours as the
+    /// second reader does (but see [`Reader::read_packed`]). The timespan
+    /// reader reads a `.` one char after a one-digit hour's seconds in ways
+    /// not modelled (`"N"$"1:30a45a.5"` is null, `"N"$"1:30a45b.5"`
+    /// 01:30:45.5).
     fn by_position(self, text: &str, clock: &Clock) -> Option<Reading> {
         match (self, clock.hour.len(), clock.after_minute) {
             (Reader::Time, ..)
@@ -280,8 +279,7 @@ impl Reader {
             {
                 Some(Reading::Rejected)
             }
-            (Reader::Time, 5 | 8, _) => Some(Reading::Unknown),
-            (Reader::Time, 3.., Some((sep, _))) if sep != ':' => Some(Reading::Unknown),
+            (Reader::Time, 3.., Some(('.', _))) => Some(Reading::Unknown),
             (Reader::Timespan, 1, _)
                 if text
                     .get(7..9)
@@ -291,6 +289,44 @@ impl Reader {
             }
             _ => None,
         }
+    }
+
+    /// The time reader's reading of `text` with a 5- or 8-digit hour, whose
+    /// digits it reads [by count](by_count): `hhhmm`, then two seconds digits
+    /// after its `:` (`00227:43` is 02:27:43), or `hhhhmmss` (`00044249:`
+    /// is 04:42:49); then a fraction of the second: after a 5-digit hour's
+    /// seconds, which end at the text's index 8 as a two-digit hour's do,
+    /// [as after those](time_fraction), so a `:` straight after them is a
+    /// point; after an 8-digit hour's `:`, to the end (`00227:43:42` and
+    /// `00044249:42` are 420 milliseconds past the second).
+    /// None for other text, and for a 5-digit hour with another char than
+    /// `:` or `.` after its first field, read as a long hour
+    /// (`00227:30a45`).
+    fn read_packed(self, text: &str) -> Option<Reading> {
+        let (hour, rest) = split_hour(text).filter(|_| self == Reader::Time)?;
+        let ((h, m, s), f) = match (hour.len(), rest.as_bytes().get(2)) {
+            (8, _) => (by_count(hour), fraction(rest, 3)),
+            (5, None | Some(b':' | b'.')) => {
+                let Some((s, after)) = two_digits(rest) else {
+                    return Some(Reading::Rejected);
+                };
+                let (h, m, _) = by_count(hour);
+                ((h, m, s), time_fraction(after, Some(0)))
+            }
+            _ => return None,
+        };
+        Some(f.map_or(Reading::Rejected, |f| self.hms(h, m, s, f)))
+    }
+
+    /// `h:m:s` and a `fraction` in this reader's unit, or rejected where the
+    /// minutes or seconds are past 59 or a stage is a null.
+    fn hms(self, h: i64, m: i64, s: i64, fraction: i64) -> Reading {
+        if m >= 60 || s >= 60 {
+            return Reading::Rejected;
+        }
+        self.in_minutes(h, m)
+            .and_then(|m| self.in_seconds(m, s))
+            .map_or(Reading::Rejected, |secs| self.value(secs, fraction))
     }
 
     /// `h:m` in minutes, or None where this stage is a null (see the module
@@ -378,23 +414,35 @@ impl Reader {
 pub fn reads_digits(text: &str) -> Option<bool> {
     let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
     let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    if !digits(whole) || !digits(fraction) {
+    if !digits(whole) || !digits(fraction) || whole.len() > 8 {
         return None;
     }
-    let below_60 = |field: &str| field < "60";
-    let n = whole.len();
+    let (h, m, s) = by_count(whole);
+    if m >= 60 || s >= 60 {
+        return Some(false);
+    }
+    if whole.len() < 8 {
+        return Some(true);
+    }
+    let ms = ((h * 60 + m) * 60 + s) * 1000 + padded(fraction, 3);
+    (wrap(ms) != i32::MIN).then_some(true)
+}
+
+/// The hours, minutes and seconds q reads from `digits` by count, as its
+/// time and timespan readers read digits alone and its time reader a 5- or
+/// 8-digit hour: up to two are hours, the last two of three to five
+/// minutes, and the last four of six or more minutes and seconds (`123` is
+/// 01:23, `0123456` 12:34:56).
+fn by_count(digits: &str) -> (i64, i64, i64) {
+    let n = digits.len();
     match n {
-        ..=2 => Some(true),
-        3..=5 => Some(below_60(&whole[n - 2..])),
-        6 | 7 => Some(below_60(&whole[n - 4..n - 2]) && below_60(&whole[n - 2..])),
-        8 if !(below_60(&whole[4..6]) && below_60(&whole[6..])) => Some(false),
-        8 => {
-            let seconds =
-                (number(&whole[..4]) * 60 + number(&whole[4..6])) * 60 + number(&whole[6..]);
-            let ms = seconds * 1000 + number(&format!("{fraction:0<3}")[..3]);
-            (wrap(ms) != i32::MIN).then_some(true)
-        }
-        _ => None,
+        ..=2 => (number(digits), 0, 0),
+        3..=5 => (number(&digits[..n - 2]), number(&digits[n - 2..]), 0),
+        _ => (
+            number(&digits[..n - 4]),
+            number(&digits[n - 4..n - 2]),
+            number(&digits[n - 2..]),
+        ),
     }
 }
 
@@ -663,6 +711,22 @@ mod tests {
         (Reader::Time, "12:30a", None),
         (Reader::Time, "12:30.1", Some(45_000_100)),     // a fraction of the minute
         (Reader::Time, "12:30D45.5", Some(45_045_500)),
+        (Reader::Time, "1234:30a45", Some(149_277_704)),  // a long hour's letter
+        (Reader::Time, "00227:43", Some(8_863_000)),      // 002:27, then seconds
+        (Reader::Time, "00227:43:42", Some(8_863_420)),   // ...then a fraction
+        (Reader::Time, "00227:43.4", Some(8_863_400)),
+        (Reader::Time, "00227:43:42:", None),
+        (Reader::Time, "00227:", None),
+        (Reader::Time, "00260:43", None),
+        (Reader::Time, "00227:30a45.5", Some(819_045_500)), // read as a long hour
+        (Reader::Time, "00044249:", Some(16_969_000)),    // 0004:42:49
+        (Reader::Time, "00044249:987", Some(16_969_987)),
+        (Reader::Time, "00044249:12a", None),
+        (Reader::Time, "00044249:123a", Some(16_969_123)), // 3 digits, then anything
+        (Reader::Time, "00044249:.", None),
+        (Reader::Time, "00227:4", None),
+        (Reader::Time, "59631:23:647", Some(2_147_483_647)),
+        (Reader::Time, "59631:23:648", None),             // wraps to the null
         (Reader::Timespan, "12:30:45", Some(45_045_000_000_000)),
         (Reader::Timespan, "12:30:45.5", Some(45_045_500_000_000)),
         (Reader::Timespan, "12:30:45.123456789", Some(45_045_123_456_789)),
@@ -729,8 +793,7 @@ mod tests {
         for (reader, text) in [
             (Reader::Timespan, "1:30a45a.5"), // null; `1:30a45b.5` is 01:30:45.5
             (Reader::Second, "12:345"),       // q reads 12:00:45
-            (Reader::Time, "00227:43:42"),    // a 5- or 8-digit hour
-            (Reader::Time, "00044249:"),
+            (Reader::Time, "00227:4312"),     // digits after a 5-digit hour's field
             (Reader::Time, "1234:30.45"),
             (Reader::Time, "123:30.45"),        // q reads 01:23:30.450
             (Reader::Timespan, "12345678901:"), // a timespan's 11-digit hour
