@@ -61,18 +61,16 @@ jobs:
         with:
           os: ubuntu-latest
 
-  # macOS runners are scarce (five at once on the free plan), so macOS runs
-  # only on main and on PRs into main: a stacked PR skips it (a skipped job
-  # passes its required check), and runs it on its first push once its base
-  # is main, which the strict ruleset forces before merging (retargeting
-  # alone starts no run). A stacked PR's `base_ref` is its stack's root,
-  # main; `pull_request.base.ref` is its own base.
+  # macOS runners are scarce (five at once on the free plan) and a PR could
+  # wait minutes for one, so macOS runs only on pushes to main: a PR skips
+  # it (a skipped job passes its required check). Only filesystem code (file
+  # watching, symlinked paths, case) behaves differently there.
   test-macos:
     name: test (macos-latest)
     needs: changes
     if: >-
       ${{ !cancelled() && needs.changes.outputs.docs_only != 'true'
-      && (github.event_name == 'push' || github.event.pull_request.base.ref == 'main') }}
+      && github.event_name == 'push' }}
     runs-on: macos-latest
     permissions:
       contents: read
