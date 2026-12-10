@@ -339,10 +339,13 @@ impl Reader {
 /// They read the digits before the `.` by count: up to two are hours,
 /// three to five hours and two minute digits (`123` is 01:23, `12345`
 /// 123:45), six or seven hours, minutes and seconds (`0123456` is
-/// 12:34:56), each field after the hours below 60; the fraction is of a
-/// second. Eight or more digits they read in ways not modelled (as a count
-/// of seconds, wrapping), so the reading is `None`, as it is for text of
-/// another form (`2020.01.01`). A literal of the type
+/// 12:34:56), eight are four hour digits, then minutes and seconds
+/// (`00010000` is 01:00:00), each field after the hours below 60; the
+/// fraction is of a second. Where eight digits make the time reader's
+/// milliseconds wrap to its null in 32 bits (`05963123.648`), the timespan
+/// reader still reads them, so the reading is `None`; so it is for nine or
+/// more digits, which the readers read differently, in ways not modelled,
+/// and for text of another form (`2020.01.01`). A literal of the type
 /// letter `t`, `n` or `p` is that reading (`1.5n`, `2360t` an error), the
 /// timestamp's a time of 2000.01.01.
 #[must_use]
@@ -358,6 +361,13 @@ pub fn reads_digits(text: &str) -> Option<bool> {
         ..=2 => Some(true),
         3..=5 => Some(below_60(&whole[n - 2..])),
         6 | 7 => Some(below_60(&whole[n - 4..n - 2]) && below_60(&whole[n - 2..])),
+        8 if !(below_60(&whole[4..6]) && below_60(&whole[6..])) => Some(false),
+        8 => {
+            let seconds =
+                (number(&whole[..4]) * 60 + number(&whole[4..6])) * 60 + number(&whole[6..]);
+            let ms = seconds * 1000 + number(&format!("{fraction:0<3}")[..3]);
+            (wrap(ms) != i32::MIN).then_some(true)
+        }
         _ => None,
     }
 }
@@ -512,7 +522,7 @@ mod tests {
     use super::{Reader, Reading, reads_digits};
 
     /// `(text, whether q's time and timespan readers read it)`, from q 4.1's
-    /// casts (`"T"$`, `"N"$`); `None` past seven digits.
+    /// casts (`"T"$`, `"N"$`); `None` past eight digits.
     #[test]
     fn digits_by_count() {
         for (text, reads) in [
@@ -525,7 +535,15 @@ mod tests {
             ("0000005", Some(true)),
             ("235960", Some(false)),
             ("1234567.5", Some(false)),
-            ("12345678", None),
+            ("00010000", Some(true)),      // 01:00:00
+            ("24000000.5", Some(true)),    // 2400 hours, wrapping in a time
+            ("12345678", Some(false)),     // 78 seconds
+            ("00006000", Some(false)),     // 60 minutes
+            ("05963123.648", None),        // a time's null, a timespan's value
+            ("17893410.944", None),        // ...at every 2^32 milliseconds
+            ("05963123.6479", Some(true)), // a time truncates to milliseconds
+            ("05963123.6481", None),
+            ("123456789", None),
             ("1960.01.01", None),
             ("1a", None),
         ] {
