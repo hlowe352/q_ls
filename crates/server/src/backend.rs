@@ -359,13 +359,6 @@ impl QLanguageServer {
         Ok(st.index.get(uri).and_then(|doc| f(doc, &st.index)))
     }
 
-    /// Track `folder` (or, for `None`, an opened file) under `root`, and
-    /// index the root if it is new.
-    async fn add_root(&self, root: PathBuf, folder: Option<PathBuf>) {
-        let scan = self.state.write().await.add_root(root, folder);
-        self.index_roots(scan).await;
-    }
-
     /// Run each of `scans` ([`Self::index_root`]).
     async fn index_roots(&self, scans: impl IntoIterator<Item = Scan>) {
         for scan in scans {
@@ -520,28 +513,27 @@ impl LanguageServer for QLanguageServer {
         let doc = params.text_document;
         let uri = doc.uri;
 
-        // A file outside every root adds its git root.
-        match file_path(&uri) {
-            Some(path) if self.state.read().await.root_of(&path).is_none() => {
-                if let Some(git_root) = find_git_root(&path) {
-                    self.add_root(git_root, None).await;
-                } else {
-                    let msg = format!(
-                        "q-ls: no .git root found for {}: it is indexed only while open",
-                        path.display()
-                    );
-                    self.client.log_message(MessageType::INFO, msg).await;
-                }
-            }
-            _ => {}
-        }
-
+        // The document goes in first, so an edit sent meanwhile finds it.
         let mut st = self.state.write().await;
         st.open.insert(uri.clone());
-        st.index.insert(uri, Document::new(doc.text, doc.version));
+        st.index
+            .insert(uri.clone(), Document::new(doc.text, doc.version));
+        // A file outside every root adds its git root.
+        let outside = file_path(&uri).filter(|path| st.root_of(path).is_none());
+        let git_root = outside.as_deref().map(find_git_root);
+        let scan = git_root
+            .clone()
+            .flatten()
+            .and_then(|root| st.add_root(root, None));
         Self::publish(&self.client, st, State::open_diagnostics).await;
-        // Once the document is in: an edit may arrive while the client
-        // answers.
+        if let (Some(path), Some(None)) = (outside, git_root) {
+            let msg = format!(
+                "q-ls: no .git root found for {}: it is indexed only while open",
+                path.display()
+            );
+            self.client.log_message(MessageType::INFO, msg).await;
+        }
+        self.index_roots(scan).await;
         self.watch().await;
     }
 
