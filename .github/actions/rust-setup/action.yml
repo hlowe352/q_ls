@@ -34,9 +34,13 @@ runs:
         rustup toolchain install
         if [ -n "$COMPONENTS" ]; then rustup component add $COMPONENTS; fi
 
+    # rust-cache's key hashes the members' manifests but not the workspace
+    # root's, where the profiles live: without its hash, a profile change
+    # keeps the key, so every run rebuilds the dependencies and an exact
+    # hit never saves them again.
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
-        key: ${{ inputs.cache-key }}
+        key: ${{ inputs.cache-key }}-${{ hashFiles(format('{0}/Cargo.toml', inputs.directory)) }}
         workspaces: ${{ inputs.directory }}
 
     - if: inputs.tools != ''
