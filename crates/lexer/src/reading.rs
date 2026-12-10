@@ -25,11 +25,24 @@ impl Reading {
     /// reader reads a sign so.
     pub(crate) fn signed(text: &str, read: impl Fn(&str) -> Reading) -> Reading {
         match text.strip_prefix('-') {
-            Some(text) => match read(text) {
-                Reading::Value(v) => Reading::Value(-v),
-                reading => reading,
-            },
+            Some(text) => read(text).map(|v| -v),
             None => read(text),
+        }
+    }
+
+    /// The value `f` makes of this reading's value.
+    pub(crate) fn map(self, f: impl FnOnce(i64) -> i64) -> Reading {
+        match self {
+            Reading::Value(v) => Reading::Value(f(v)),
+            reading => reading,
+        }
+    }
+
+    /// This reading, rejected where its value fails `keep`.
+    pub(crate) fn filter(self, keep: impl FnOnce(i64) -> bool) -> Reading {
+        match self {
+            Reading::Value(v) if !keep(v) => Reading::Rejected,
+            reading => reading,
         }
     }
 }
