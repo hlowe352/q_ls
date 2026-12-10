@@ -28,9 +28,11 @@ impl Rng {
     /// with a type letter. A one-digit hour is signed: unsigned, `1:` is a
     /// file verb.
     fn word(&mut self) -> String {
-        let hour_len = match self.below(4) {
+        let hour_len = match self.below(5) {
             0 => 1,
             1 => 2,
+            // The time reader reads these by count.
+            2 => [5, 8][self.below(2)],
             _ => 3 + self.below(22),
         };
         let signed = hour_len == 1 || self.below(4) == 0;

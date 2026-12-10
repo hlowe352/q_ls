@@ -450,6 +450,8 @@ mod tests {
         ("-1:30t", K::Time),
         ("-1:30n", K::Timespan),
         ("-1:30:00.5", K::Time),
+        ("00227:43:42", K::Time),        // 002:27, :43, then .42
+        ("00260:43:42", K::Error),       // ...its minutes past 59
     ];
 
     #[test]
