@@ -139,8 +139,9 @@ impl State {
 
     /// Forget the workspace folder `folder`, and its root once nothing
     /// keeps it, with the closed files and configs no root contains any
-    /// more. A root gone before its scan landed may have been skipped by a
-    /// root around it, which scans again for its files: those scans.
+    /// more. A root gone before its scan landed has the root now holding
+    /// it scan again for its files, unless that root's pending scan walked
+    /// them: those scans.
     fn remove_folder(&mut self, folder: &Path) -> Vec<Scan> {
         let mut pending = Vec::new();
         self.roots.retain(|path, root| {
@@ -154,11 +155,15 @@ impl State {
         drop_closed(&mut self.index, &self.open, &mut self.configs, |path| {
             innermost(roots, path).is_some()
         });
-        let skipped: Vec<PathBuf> = (self.roots.iter())
-            .filter(|(_, root)| root.skip.iter().any(|s| pending.contains(s)))
-            .map(|(path, _)| path.clone())
+        // Its holder's pending scan walked its files unless it skipped them.
+        let holders: Vec<PathBuf> = (pending.iter())
+            .filter_map(|gone| {
+                let holder = innermost(&self.roots, gone)?;
+                let root = &self.roots[holder];
+                (root.indexed || root.skip.contains(gone)).then(|| holder.to_path_buf())
+            })
             .collect();
-        self.start_scans(|path| skipped.iter().any(|s| s == path))
+        self.start_scans(|path| holders.iter().any(|h| h == path))
     }
 
     /// Add the `files` and `configs` of `root` (not of a root inside it,
@@ -809,11 +814,32 @@ mod tests {
             st.add_indexed(&path("/r"), outer, landing, &[]).unwrap();
             assert!(st.index.get(&file("/r/in/a.q")).is_some());
         }
-        // An outer scan started first walked the inner root: no rescan.
+        // An outer scan started first walked the inner root: no rescan while
+        // it is pending, but once landed it dropped the inner root's files.
+        for outer_lands in [false, true] {
+            let mut st = State::default();
+            let outer = st.add_root(path("/r"), Some(path("/r"))).unwrap();
+            st.add_root(path("/r/in"), Some(path("/r/in"))).unwrap();
+            if outer_lands {
+                st.add_indexed(&path("/r"), outer.id, vec![], &[]).unwrap();
+            }
+            let rescans = st.remove_folder(&path("/r/in"));
+            let roots: Vec<&PathBuf> = rescans.iter().map(|scan| &scan.root).collect();
+            let want = if outer_lands {
+                vec![path("/r")]
+            } else {
+                vec![]
+            };
+            assert_eq!(roots, want.iter().collect::<Vec<_>>());
+        }
+        // Only the innermost root now holding it scans again.
         let mut st = State::default();
-        st.add_root(path("/r"), Some(path("/r"))).unwrap();
-        st.add_root(path("/r/in"), Some(path("/r/in"))).unwrap();
-        assert_eq!(st.remove_folder(&path("/r/in")), []);
+        for root in ["/r/a/b", "/r/a", "/r"] {
+            st.add_root(path(root), Some(path(root))).unwrap();
+        }
+        let rescans = st.remove_folder(&path("/r/a/b"));
+        let roots: Vec<&PathBuf> = rescans.iter().map(|scan| &scan.root).collect();
+        assert_eq!(roots, [&path("/r/a")]);
     }
 
     /// A root stays while a folder or an opened file keeps it; closed files
