@@ -28,7 +28,10 @@
 //!    reads without its letter, as alone. So `100:30:45t 0N` is a time
 //!    vector though `100:30:45t` alone is an error, `12:30:v 00:00u` a
 //!    minute vector (the minute reader ignores what follows `12:30`), and
-//!    `12:v 12:00` and `12:60 12:00` errors.
+//!    `12:v 12:00` and `12:60 12:00` errors. A lettered clock that decides
+//!    with untyped nulls after it types the vector by a `D` or `T` in it,
+//!    a timespan or a datetime, which can't hold it (`11:40:53Dv 0N`;
+//!    `12:30:45 11:40:53Tv 0N` fails at its first item).
 //!
 //! Some other forms only fit narrowly, as q reads each item with the
 //! vector type's own parser: an exponent float (`1e5`) fits only a real or
@@ -82,6 +85,10 @@ impl Ty {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Reads {
     own: bool,
+    /// The type q gives the word by a `D` or `T` in it where it decides a
+    /// vector that untyped nulls end ([`misfits`]): a timespan for a `D`,
+    /// else a datetime for a `T`.
+    marked: Option<Ty>,
     /// By the minute, second, time and timespan readers.
     whole: [bool; 4],
 }
@@ -96,6 +103,11 @@ impl Reads {
         ];
         Self {
             own: reads_own(word),
+            marked: if word.contains('D') {
+                Some(Ty::Timespan)
+            } else {
+                word.contains('T').then_some(Ty::Datetime)
+            },
             whole: readers.map(|reader| reads(reader, word)),
         }
     }
@@ -293,11 +305,18 @@ pub(super) fn misfits(items: &[Item]) -> (Ty, Vec<usize>) {
         return (ty, text(ty).collect());
     };
     let decider = items[d];
-    let ty = match decider.letter {
-        Some(letter) if d + 1 == items.len() => letter,
+    let ty = match (decider.letter, decider.form) {
+        (Some(letter), _) if d + 1 == items.len() => letter,
         // A type letter fits only last (`1j 0N` is an error), but a clock's,
-        // which q ignores earlier on.
-        Some(letter) if !matches!(decider.form, Form::Clock(_)) => letter,
+        // which q ignores earlier on; but a clock that nulls follow types
+        // the vector by its `D` or `T`.
+        (Some(letter), form) if !matches!(form, Form::Clock(_)) => letter,
+        (
+            _,
+            Form::Clock(Reads {
+                marked: Some(ty), ..
+            }),
+        ) => ty,
         _ => widen(items, decider.ty),
     };
     // q reads each item as the vector's type, but a lettered last clock

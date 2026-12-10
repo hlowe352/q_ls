@@ -30,6 +30,12 @@ const CLEAN: &[&str] = &[
     "1 2 3 0D",
     "12:00 12:00:00",
     "1.5 2",
+    "11:40:53Dv 0Nv",
+    "11:40:53Dv 12:00 0N",
+    "11:40:53Dv 0N 11:40:53Dv",
+    "12:30:45bv 0N",
+    "11:40:53pu 0N",
+    "11:40:53 12:30:45bv 0N",
 ];
 
 /// A word that starts like a number but is no literal that takes a sign
@@ -64,6 +70,12 @@ pub(crate) const BAD_VECTORS: &[(&str, &str)] = &[
     // A word that is no literal fits only a char or symbol vector (#159).
     ("1a 1", "1a"), ("1 1a", "1a"), ("-.5be 2", "-.5be"), ("1a 0N", "1a"), ("1a 0n", "1a"),
     ("1 1a 0N", "1a"), ("1a 1.5: 1c", "1a"), ("2020.01.01 2020.02.30", "2020.02.30"),
+    // A clock that decides, nulls after it, types the vector by its `D` or
+    // `T`: a timespan or a datetime (#379).
+    ("11:40:53Dv 0N", "11:40:53Dv"), ("11:40:53Tv 0N 0N", "11:40:53Tv"),
+    ("12:00 11:40:53Dv 0n", "11:40:53Dv"), ("0N 11:40:53Dt 0N", "11:40:53Dt"),
+    ("11:40:53Dvv 0N", "11:40:53Dvv"), ("2020.01.01 11:40:53Tv 0N", "11:40:53Tv"),
+    ("12:00 11:40:53TDv 0N", "11:40:53TDv"),
 ];
 
 /// Number-like words q rejects as literals: each is one error token.
