@@ -1071,3 +1071,93 @@ fn watched_changes_reload_config_and_republish() {
         wait_unresolved(&mut s, &main, &["dynName"]);
     }
 }
+
+/// A client that takes relative patterns watches what each root's scan
+/// reads below it, wherever the root lies: its files outside the
+/// workspace folder, and its repository's excludes, whose change rescans
+/// it. A new root replaces the watchers, registered before the old ones
+/// go.
+#[test]
+fn relative_watchers_cover_each_roots_scan() {
+    let ws = Workspace::new("relwatch", &[]);
+    for dir in [
+        "repo/.git/info",
+        "repo/sub",
+        "repo/vendor/.git/info",
+        "other/.git",
+    ] {
+        std::fs::create_dir_all(ws.0.join(dir)).unwrap();
+    }
+    let repo = ws.0.join("repo");
+    let caps =
+        json!({ "workspace": { "didChangeWatchedFiles": { "relativePatternSupport": true } } });
+    let folder = json!([{ "uri": uri(&repo.join("sub")), "name": "f" }]);
+    let init = json!({ "processId": null, "workspaceFolders": folder, "capabilities": caps });
+    let (mut s, _) = Server::start_with(init, None);
+    s.wait_indexed();
+    let watchers = s.wait_for("client/registerCapability", |_| true);
+    let watched: Vec<(String, String)> =
+        watchers["registrations"][0]["registerOptions"]["watchers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| {
+                let glob = &w["globPattern"];
+                (
+                    glob["baseUri"].as_str().unwrap().into(),
+                    glob["pattern"].as_str().unwrap().into(),
+                )
+            })
+            .collect();
+    for glob in ["**/*.q", "**/.git/info/exclude"] {
+        let want = (uri(&repo), glob.to_string());
+        assert!(watched.contains(&want), "{want:?} not in {watched:?}");
+    }
+
+    // A file in the root outside the folder, then the excludes hiding it.
+    let main = uri(&repo.join("sub/main.q"));
+    assert_eq!(
+        messages(&s.open(&main, "helper")),
+        ["unresolved reference `helper`"]
+    );
+    let changed = |s: &mut Server, path: &str, text: &str| {
+        std::fs::write(repo.join(path), text).unwrap();
+        s.notify(
+            "workspace/didChangeWatchedFiles",
+            json!({ "changes": [{ "uri": uri(&repo.join(path)), "type": 2 }] }),
+        );
+    };
+    changed(&mut s, "lib.q", "helper:1");
+    assert_eq!(messages(&s.diagnostics(&main)), [""; 0]);
+    changed(&mut s, ".git/info/exclude", "lib.q\n");
+    s.wait_indexed();
+    assert_eq!(
+        messages(&s.last_diagnostics(&main)),
+        ["unresolved reference `helper`"]
+    );
+    // A nested repository's excludes apply below it.
+    changed(&mut s, ".git/info/exclude", "");
+    s.wait_indexed();
+    std::fs::remove_file(repo.join("lib.q")).unwrap();
+    changed(&mut s, "vendor/lib.q", "helper:1");
+    s.wait_for("textDocument/publishDiagnostics", |p| p["uri"] == main);
+    changed(&mut s, "vendor/.git/info/exclude", "lib.q\n");
+    s.wait_indexed();
+    assert_eq!(
+        messages(&s.last_diagnostics(&main)),
+        ["unresolved reference `helper`"]
+    );
+
+    // A new root replaces the watchers: the new registered, the old gone.
+    s.notify(
+        "workspace/didChangeWorkspaceFolders",
+        json!({ "event": { "added": [{ "uri": uri(&ws.0.join("other")), "name": "o" }], "removed": [] } }),
+    );
+    let new = s.wait_for("client/registerCapability", |_| true);
+    assert!(new.to_string().contains(&uri(&ws.0.join("other"))), "{new}");
+    let old = s.wait_for("client/unregisterCapability", |_| true);
+    assert_eq!(
+        old["unregisterations"][0]["id"],
+        watchers["registrations"][0]["id"]
+    );
+}

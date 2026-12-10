@@ -10,7 +10,7 @@ use tower_lsp_server::{Client, LanguageServer};
 
 use crate::config::Configs;
 use crate::document::Document;
-use crate::scan::{find_git_root, read_q_file, root_for, scan, scanned};
+use crate::scan::{SCANNED, find_git_root, read_q_file, root_for, scan, scanned};
 use crate::workspace_index::{WorkspaceIndex, file_path};
 
 /// An indexed root: a workspace folder's git root (or the folder, outside
@@ -250,6 +250,22 @@ impl State {
 pub struct QLanguageServer {
     client: Client,
     state: Arc<RwLock<State>>,
+    /// The file watchers registered with the client, replaced one update
+    /// at a time.
+    watch: tokio::sync::Mutex<Watch>,
+}
+
+/// The client's file watchers.
+#[derive(Default)]
+struct Watch {
+    /// The client takes patterns relative to a directory, so each root's
+    /// scan can be watched whole, wherever it lies.
+    relative: bool,
+    /// Those registered, and their registration's id.
+    watchers: Vec<FileSystemWatcher>,
+    id: Option<String>,
+    /// How many registrations have been sent, for fresh ids.
+    sent: u64,
 }
 
 impl QLanguageServer {
@@ -258,7 +274,62 @@ impl QLanguageServer {
         Self {
             client,
             state: Arc::default(),
+            watch: tokio::sync::Mutex::default(),
         }
+    }
+
+    /// Have the client watch what each root's scan reads below it
+    /// ([`SCANNED`]), wherever the root lies, if it takes relative
+    /// patterns; else those files in its workspace folders. New watchers
+    /// are registered before the old ones go, so no change slips between.
+    async fn watch(&self) {
+        let mut watch = self.watch.lock().await;
+        let globs: Vec<GlobPattern> = if watch.relative {
+            let st = self.state.read().await;
+            (st.roots.keys())
+                .filter_map(Uri::from_file_path)
+                .flat_map(|root| {
+                    SCANNED.map(|glob| {
+                        GlobPattern::Relative(RelativePattern {
+                            base_uri: OneOf::Right(root.clone()),
+                            pattern: glob.to_string(),
+                        })
+                    })
+                })
+                .collect()
+        } else {
+            SCANNED
+                .map(|glob| GlobPattern::String(glob.to_string()))
+                .into()
+        };
+        let watchers: Vec<FileSystemWatcher> = (globs.into_iter())
+            .map(|glob_pattern| FileSystemWatcher {
+                glob_pattern,
+                kind: None,
+            })
+            .collect();
+        if watchers == watch.watchers {
+            return;
+        }
+        let method = "workspace/didChangeWatchedFiles".to_string();
+        watch.sent += 1;
+        let id = format!("watch-files-{}", watch.sent);
+        let options = DidChangeWatchedFilesRegistrationOptions {
+            watchers: watchers.clone(),
+        };
+        let new = Registration {
+            id: id.clone(),
+            method: method.clone(),
+            register_options: serde_json::to_value(options).ok(),
+        };
+        let _ = self.client.register_capability(vec![new]).await;
+        if let Some(id) = watch.id.replace(id) {
+            let _ = self
+                .client
+                .unregister_capability(vec![Unregistration { id, method }])
+                .await;
+        }
+        watch.watchers = watchers;
     }
 
     /// Publish the diagnostics `batch` picks from `st`, holding `st` (as a
@@ -344,6 +415,12 @@ impl LanguageServer for QLanguageServer {
             Some(folders) if !folders.is_empty() => folders.into_iter().map(|f| f.uri).collect(),
             _ => params.root_uri.into_iter().collect(),
         };
+        let watch = params
+            .capabilities
+            .workspace
+            .and_then(|w| w.did_change_watched_files);
+        self.watch.lock().await.relative =
+            watch.and_then(|w| w.relative_pattern_support) == Some(true);
         let mut st = self.state.write().await;
         for folder in folders.iter().filter_map(file_path) {
             st.add_root(root_for(&folder), Some(folder));
@@ -408,20 +485,7 @@ impl LanguageServer for QLanguageServer {
         let msg = format!("q-ls {} initialized", crate::VERSION);
         self.client.log_message(MessageType::INFO, msg).await;
 
-        let watchers = DidChangeWatchedFilesRegistrationOptions {
-            watchers: ["**/*.q", "**/.q-ls.json", "**/.gitignore", "**/.ignore"]
-                .map(|glob| FileSystemWatcher {
-                    glob_pattern: GlobPattern::String(glob.to_string()),
-                    kind: None,
-                })
-                .into(),
-        };
-        let registration = Registration {
-            id: "watch-files".to_string(),
-            method: "workspace/didChangeWatchedFiles".to_string(),
-            register_options: serde_json::to_value(watchers).ok(),
-        };
-        let _ = self.client.register_capability(vec![registration]).await;
+        self.watch().await;
 
         // With no root from the client, did_open detects it from the first
         // opened file instead.
@@ -476,6 +540,9 @@ impl LanguageServer for QLanguageServer {
         st.open.insert(uri.clone());
         st.index.insert(uri, Document::new(doc.text, doc.version));
         Self::publish(&self.client, st, State::open_diagnostics).await;
+        // Once the document is in: an edit may arrive while the client
+        // answers.
+        self.watch().await;
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
@@ -515,18 +582,21 @@ impl LanguageServer for QLanguageServer {
         // Removals first, so a folder both removed and added stays. An
         // added root re-publishes once it is indexed.
         let event = params.event;
-        let mut rescans = Vec::new();
-        if !event.removed.is_empty() {
-            let mut st = self.state.write().await;
-            for folder in event.removed.iter().filter_map(|f| file_path(&f.uri)) {
-                rescans.extend(st.remove_folder(&folder));
-            }
+        let mut st = self.state.write().await;
+        let mut scans = Vec::new();
+        for folder in event.removed.iter().filter_map(|f| file_path(&f.uri)) {
+            scans.extend(st.remove_folder(&folder));
+        }
+        for folder in event.added.iter().filter_map(|f| file_path(&f.uri)) {
+            scans.extend(st.add_root(root_for(&folder), Some(folder)));
+        }
+        if event.removed.is_empty() {
+            drop(st);
+        } else {
             Self::publish(&self.client, st, State::open_diagnostics).await;
         }
-        self.index_roots(rescans).await;
-        for folder in event.added.iter().filter_map(|f| file_path(&f.uri)) {
-            self.add_root(root_for(&folder), Some(folder)).await;
-        }
+        self.index_roots(scans).await;
+        self.watch().await;
     }
 
     /// Disk changes: a `.q-ls.json` in a root reloads that config, or is
@@ -548,6 +618,10 @@ impl LanguageServer for QLanguageServer {
                 }
                 Some(path) if path.ends_with(".gitignore") || path.ends_with(".ignore") => {
                     ignores.extend(path.parent().map(Path::to_path_buf));
+                }
+                // A repository's excludes apply from its root.
+                Some(path) if path.ends_with(".git/info/exclude") => {
+                    ignores.extend(path.ancestors().nth(3).map(Path::to_path_buf));
                 }
                 Some(path) => {
                     files.insert(uri, path);

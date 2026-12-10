@@ -79,6 +79,18 @@ pub(crate) fn scanned(groups: BTreeMap<PathBuf, Vec<PathBuf>>) -> HashSet<PathBu
     found
 }
 
+/// What a [`scan`] reads below its root, as glob patterns: `.q` files,
+/// configs, ignore files and repositories' excludes. (It also reads
+/// `.ignore` files above the root and git's global excludes, left
+/// unwatched: a client watches each pattern's base directory whole.)
+pub(crate) const SCANNED: [&str; 5] = [
+    "**/*.q",
+    "**/.q-ls.json",
+    "**/.gitignore",
+    "**/.ignore",
+    "**/.git/info/exclude",
+];
+
 /// The `.q` file at `path`, keyed by its URI, if it is one and readable.
 pub(crate) fn read_q_file(path: &Path) -> Option<(Uri, Document)> {
     if path.extension().is_none_or(|x| x != "q") {
@@ -154,6 +166,7 @@ mod tests {
         }
 
         assert_eq!(find_git_root(&root.join("my dir/a.q")), Some(root.clone()));
+
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
