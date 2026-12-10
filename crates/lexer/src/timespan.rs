@@ -155,6 +155,7 @@ mod tests {
         ("0D25", Some(90_000_000_000_000)),              // any hours
         ("0D1260", None),                                // minutes past 59
         ("0D21474836480000", None),                      // hours past an int
+        ("0D5965231408", None),                          // seconds wrapping to the null
         ("0D009058425946", Some(-1_033_932_510_000_000_000)), // 32-bit seconds
         ("0D12:30", Some(45_000_000_000_000)),           // a two-digit hour's clock
         ("0D12:30:45.123456789", Some(45_045_123_456_789)),
@@ -190,8 +191,10 @@ mod tests {
         ("123456789.5", Some(-823_228_010_500_000_000)),
         ("9223372036854775807", Some(-946_684_801_000_000_000)), // wrapping
         ("12345678901234567890", None),                  // past a long
+        ("-18014399456166784", None),                    // ...or its null, signed
         ("12.123456789a.5", Some(43_200_123_456_789)),   // nine fraction digits, then any tail
         ("12.12345678a", None),
+        ("1a", None),                                    // no digits, clock or date
         ("0D12.123456789a:", None),                      // ...but a `:`
         ("2020.1.01", None),                             // alone, `yyyy.mm.dd` only
         ("2020.01.1D", None),                            // ten chars: a date

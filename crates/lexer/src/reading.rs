@@ -25,7 +25,7 @@ impl Reading {
     /// reader reads a sign so.
     pub(crate) fn signed(text: &str, read: impl Fn(&str) -> Reading) -> Reading {
         match text.strip_prefix('-') {
-            Some(text) => read(text).map(|v| -v),
+            Some(text) => read(text).map(i64::wrapping_neg),
             None => read(text),
         }
     }

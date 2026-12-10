@@ -34,6 +34,9 @@ use logos::Logos;
 // A step before a word's day mark `D`: no `.`, `:`, `D` or `T`, which q
 // reads as its date and time separators.
 #[logos(subpattern dayunit = r"[0-9A-CE-SU-Za-df-z]|e([0-9A-CE-SU-Za-z-]|\+[0-9])")]
+// The last step of a word with a `D`: a type letter there types the word
+// (`1D12h` is a short's).
+#[logos(subpattern daylast = r"([0-9A-Zakloqrwxy]|e([0-9A-Zakloqrwxy-]|[+.][0-9]))[.:]*")]
 // A number-like word a type letter can end: any but one q reads as a byte,
 // whose second char is `x` (`1xc` and `1xs` are errors, `0xc` the byte
 // `0x0c`).
@@ -73,10 +76,12 @@ pub enum Token {
     /// or any with the type letter `p` (`2024.01.15p`, `5p`, `0Np`), which is
     /// the timestamp q's timestamp reader makes of the word, or of the text
     /// before its letter ([`crate::timespan`]). The parser checks that it
-    /// reads one (`2024.01.15D1:30` is an error). A `D` word with a `:`
-    /// before its `D` is a [`Token::Clock`] or an error.
+    /// reads one (`2024.01.15D1:30` is an error). A `D` word ending in
+    /// another type's letter is no timestamp (`2024.01.15D12h`), and one
+    /// with a `:` before its `D`, or a clock with the letter `p` (`12:30p`),
+    /// a [`Token::Clock`] or an error.
     #[regex(
-        r"([0-9](?&dayunit)*(\.|e\.[0-9])|\.[0-9])(\.|(?&dayunit)|e\.[0-9])*D[.:]*(?&step)*e?",
+        r"([0-9](?&dayunit)*(\.|e\.[0-9])|\.[0-9])(\.|(?&dayunit)|e\.[0-9])*D[.:]*((?&step)*(?&daylast))?",
         priority = 1
     )]
     #[regex(r"((?&textword))p", priority = 2)]
@@ -108,7 +113,7 @@ pub enum Token {
     /// its letter ([`crate::timespan`]). The parser checks that it reads one
     /// (`1D1:30` is an error). A timespan written as a clock is a
     /// [`Token::Clock`] (`12:30n`).
-    #[regex(r"[0-9](?&dayunit)*D[.:]*(?&step)*e?", priority = 1)]
+    #[regex(r"[0-9](?&dayunit)*D[.:]*((?&step)*(?&daylast))?", priority = 1)]
     #[regex(r"((?&textword))n", priority = 2)]
     Timespan,
 
@@ -123,8 +128,9 @@ pub enum Token {
     /// none. The parser retypes it so (it never reaches the tree), and
     /// checks where it stands whether q reads it (`12:60` is no minute).
     #[regex(r"[0-9]{2,}:[.:]*(?&step)*e?", priority = 1)]
-    // A clock's `n` makes it a timespan clock, not a textword's.
-    #[regex(r"[0-9]{2,}:[.:]*(?&step)*n", priority = 3)]
+    // A clock's `n` or `p` makes it a timespan or timestamp clock, not a
+    // textword's.
+    #[regex(r"[0-9]{2,}:[.:]*(?&step)*[np]", priority = 3)]
     Clock,
 
     /// Minute literal not written as a clock: `5u`, `0Nu`
@@ -757,7 +763,9 @@ mod tests {
     ("12:30:45u:", "Clock"),
     ("12:30v", "Clock"),
     ("12:30n", "Clock"),
-    ("12:30p", "Timestamp"),
+    ("12:30p", "Clock"),
+    ("1D12h", "Error"),        // a short's letter
+    ("2020.01.01D12:30:45t", "Error"),
     ("1D12:30n", "Timespan"),
     ("12:30t", "Clock"),
     ("12:v", "Clock"),

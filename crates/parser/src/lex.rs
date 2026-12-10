@@ -422,7 +422,7 @@ mod tests {
         ("-12:30:45.678", K::Time),      // 13 characters, sign and all
         ("-12:30:45.6789", K::Timespan), // 14
         ("-999:45v", K::Error),          // 9:99:45
-        ("12:30p", K::Timestamp),        // a timestamp, read by the timespan reader
+        ("12:30p", K::Error),            // a timestamp clock: not yet read
         ("-1:23", K::Minute),            // after a sign, one hour digit
         ("-0:12u", K::Minute),
         ("-1:2", K::Error),
