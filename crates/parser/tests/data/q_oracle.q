@@ -5132,3 +5132,12 @@ x:2020.01.01d
 -1: 1c
 -1x 1c
 -0x01 1c
+/ No file verb takes a sign: a digit and `:` read on as a clock word (#352).
+-1:23
+-0:12 12:30
+x -1:23
+x-1:23
+(x)-1:23
+-1:2c
+-1:2 1c
+-9:2 1c

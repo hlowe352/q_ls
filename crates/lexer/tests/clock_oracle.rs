@@ -25,14 +25,16 @@ impl Rng {
 
     /// A clock word: `H:`, `H:MM` (perhaps followed by anything), `H:MM:` or
     /// `H:MM:SS` and a tail, with fields out of range too, perhaps signed and
-    /// with a type letter.
+    /// with a type letter. A one-digit hour is signed: unsigned, `1:` is a
+    /// file verb.
     fn word(&mut self) -> String {
-        let hour_len = if self.below(2) == 0 {
-            2
-        } else {
-            3 + self.below(22)
+        let hour_len = match self.below(4) {
+            0 => 1,
+            1 => 2,
+            _ => 3 + self.below(22),
         };
-        let mut w = if self.below(4) == 0 { "-" } else { "" }.to_string();
+        let signed = hour_len == 1 || self.below(4) == 0;
+        let mut w = if signed { "-" } else { "" }.to_string();
         // Hours where a 32-bit stage of the reading wraps near the null.
         let wrapping = ["596523", "35791394", "116322030", "100812426"];
         if self.below(8) == 0 {
@@ -150,7 +152,7 @@ fn clock_literals_match_q() {
     );
     // How many words were no clock, and how many readings were values or
     // rejections, to show each kind of check ran.
-    let (mut not_clocks, mut values, mut rejected) = (0, 0, 0);
+    let (mut not_clocks, mut values, mut rejected, mut one_digit) = (0, 0, 0, 0);
     for ((word, text), line) in words.iter().zip(&texts).zip(out.lines()) {
         let fields: Vec<&str> = line.split('|').collect();
         assert_eq!(fields.len(), 5, "{line:?}");
@@ -170,6 +172,7 @@ fn clock_literals_match_q() {
             assert_eq!(show(reading, ty), literal, "literal {word:?}");
             values += usize::from(matches!(reading, Reading::Value(_)));
             rejected += usize::from(reading == Reading::Rejected);
+            one_digit += usize::from(text.trim_start_matches('-').find(':') == Some(1));
         }
         for ((reader, name, ty), cast) in READERS.iter().zip(casts) {
             let reading = reader.read(text);
@@ -179,8 +182,9 @@ fn clock_literals_match_q() {
         }
     }
     assert!(
-        not_clocks > 2_000 && values > 1_500 && rejected > 2_000,
-        "{not_clocks} not clocks, {values} values, {rejected} rejected"
+        not_clocks > 2_000 && values > 1_500 && rejected > 2_000 && one_digit > 500,
+        "{not_clocks} not clocks, {values} values, {rejected} rejected, \
+         {one_digit} with a one-digit hour"
     );
 }
 

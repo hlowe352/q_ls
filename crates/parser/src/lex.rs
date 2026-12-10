@@ -52,11 +52,12 @@ fn clock_kind(word: &str) -> SyntaxKind {
 /// (`-2020.01.01`, one bad literal; `-2020.01.01d` is a date, `-2020.01m` a
 /// month). A char or a symbol reads its word as text, sign and all
 /// (`-0Nc`, `-1s`). Any other word takes no sign, and is one bad word with
-/// it: a boolean or byte (`x -1b`, `-0x01`), a file verb (`x -0:`), or a
-/// word that is no literal (`x -1a`, `x -9:`). A clock word takes the kind
-/// q types it as ([`clock_kind`]), a time written as digits is an error
-/// where q rejects it ([`rejects_digits`]), and a bad word q reads as text
-/// in a char or symbol vector is a [`SyntaxKind::TextWord`] (`1a`).
+/// it: a boolean or byte (`x -1b`, `-0x01`), or a word that is no literal
+/// (`x -1a`); after a sign, a file verb reads on ([`signed_word`]). A
+/// clock word takes the kind q types it as ([`clock_kind`]), a time written
+/// as digits is an error where q rejects it ([`rejects_digits`]), and a bad
+/// word q reads as text in a char or symbol vector is a
+/// [`SyntaxKind::TextWord`] (`1a`).
 fn word_kind(kind: SyntaxKind, text: &str, sign: bool, word: &str) -> SyntaxKind {
     let kind = match text {
         _ if kind == SyntaxKind::Clock => clock_kind(word),
@@ -255,8 +256,8 @@ pub(crate) fn lex(source: &str) -> Vec<LexedToken> {
             code |= !kind.is_trivia();
             lexer.bump(start - pos + len);
         } else if let Some(result) = lexer.next() {
-            let kind = result.map_or(SyntaxKind::Error, SyntaxKind::from_token);
-            let span = lexer.span();
+            let mut kind = result.map_or(SyntaxKind::Error, SyntaxKind::from_token);
+            let mut span = lexer.span();
             // `-` right before a word that starts like a number is its sign
             // unless it follows a noun (`x-1`, `f[a]-1` subtract; `x -1`,
             // `x*-1` are literals).
@@ -270,7 +271,12 @@ pub(crate) fn lex(source: &str) -> Vec<LexedToken> {
                     .is_some_and(|t| ends_noun(t.kind));
             if sign {
                 tokens.pop();
+                if let Some((word, len)) = signed_word(&source[span.start..]) {
+                    lexer.bump(len - span.len());
+                    (kind, span) = (word, lexer.span());
+                }
             }
+            let text = &source[span.clone()];
             let kind = word_kind(
                 kind,
                 text,
@@ -286,6 +292,22 @@ pub(crate) fn lex(source: &str) -> Vec<LexedToken> {
             return tokens;
         }
     }
+}
+
+/// The kind and length of the word q reads at `rest`, a word after its
+/// sign, if it starts with a digit then `:`: no file verb takes a sign, so
+/// q reads on, as through a clock word's two hour digits (`-1:23` is the
+/// minute `-01:23`, `-1:2c` a char; unsigned, `1:` is a file verb, `3:`
+/// an error).
+fn signed_word(rest: &str) -> Option<(SyntaxKind, usize)> {
+    if rest.as_bytes().get(1) != Some(&b':') {
+        return None;
+    }
+    let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
+    let padded = format!("0{line}");
+    let mut lexer = q_lexer::Token::lexer(&padded);
+    let kind = SyntaxKind::from_token(lexer.next()?.ok()?);
+    Some((kind, lexer.span().len() - 1))
 }
 
 /// Length of the block comment opening `rest`: through the first later line
@@ -417,6 +439,12 @@ mod tests {
         ("-12:30:45.6789", K::Timespan), // 14
         ("-999:45v", K::Error),          // 9:99:45
         ("12:30p", K::Error),            // a timestamp: not yet read
+        ("-1:23", K::Minute),            // after a sign, one hour digit
+        ("-0:12u", K::Minute),
+        ("-1:2", K::Error),
+        ("-1:", K::Error),
+        ("-3:2", K::Error),
+        ("-1:2c", K::NumChar),           // a char word, not a clock
     ];
 
     #[test]
