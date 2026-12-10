@@ -38,15 +38,12 @@ struct Root {
     skip: Vec<PathBuf>,
 }
 
-impl Root {
-    /// Wait for `scan`, skipping the roots `skip`, not indexed till it
-    /// lands.
-    fn wait_for(&mut self, scan: u64, skip: Vec<PathBuf>) {
-        self.scan = scan;
-        self.indexed = false;
-        self.read.clear();
-        self.skip = skip;
-    }
+/// A scan to run: of `root`, numbered `id`, skipping the roots `skip`.
+#[derive(Debug, PartialEq)]
+struct Scan {
+    root: PathBuf,
+    id: u64,
+    skip: Vec<PathBuf>,
 }
 
 #[derive(Default)]
@@ -83,25 +80,35 @@ impl State {
 
     /// Record `folder` under `root`, or with `None` an opened file; the
     /// scan the root waits for if it is new.
-    fn add_root(&mut self, root: PathBuf, folder: Option<PathBuf>) -> Option<u64> {
+    fn add_root(&mut self, root: PathBuf, folder: Option<PathBuf>) -> Option<Scan> {
         let new = !self.roots.contains_key(&root);
-        let skip = inside(&self.roots, &root);
-        let entry = self.roots.entry(root).or_default();
+        let entry = self.roots.entry(root.clone()).or_default();
         entry.opened |= folder.is_none();
         entry.folders.extend(folder);
-        if !new {
-            return None;
-        }
+        new.then(|| self.start_scan(root))
+    }
+
+    /// Start another scan of the root `root`, skipping the roots inside it,
+    /// not indexed till it lands.
+    fn start_scan(&mut self, root: PathBuf) -> Scan {
+        let skip = inside(&self.roots, &root);
         self.scans += 1;
-        entry.wait_for(self.scans, skip);
-        Some(self.scans)
+        let r = self.roots.entry(root.clone()).or_default();
+        r.scan = self.scans;
+        r.indexed = false;
+        r.read.clear();
+        r.skip.clone_from(&skip);
+        Scan {
+            root,
+            id: self.scans,
+            skip,
+        }
     }
 
     /// Start another scan of each root an ignore file in one of `dirs` can
     /// change: the innermost root holding the directory, and every root
-    /// inside it (an `.ignore` applies across a nested repository); each
-    /// with its scan's number.
-    fn rescan(&mut self, dirs: &[PathBuf]) -> Vec<(PathBuf, u64)> {
+    /// inside it (an `.ignore` applies across a nested repository).
+    fn rescan(&mut self, dirs: &[PathBuf]) -> Vec<Scan> {
         let holding: Vec<PathBuf> = dirs
             .iter()
             .filter_map(|dir| self.root_of(dir).map(Path::to_path_buf))
@@ -111,22 +118,13 @@ impl State {
         })
     }
 
-    /// Start another scan of each root `pick` accepts; each with its
-    /// scan's number.
-    fn start_scans(&mut self, pick: impl Fn(&Path) -> bool) -> Vec<(PathBuf, u64)> {
-        let mut skips: BTreeMap<PathBuf, Vec<PathBuf>> = (self.roots.keys())
-            .filter(|path| pick(path))
-            .map(|path| (path.clone(), inside(&self.roots, path)))
-            .collect();
-        let mut scans = Vec::new();
-        for (path, root) in &mut self.roots {
-            if let Some(skip) = skips.remove(path) {
-                self.scans += 1;
-                root.wait_for(self.scans, skip);
-                scans.push((path.clone(), self.scans));
-            }
-        }
-        scans
+    /// Start another scan of each root `pick` accepts.
+    fn start_scans(&mut self, pick: impl Fn(&Path) -> bool) -> Vec<Scan> {
+        let picked: Vec<PathBuf> = self.roots.keys().filter(|p| pick(p)).cloned().collect();
+        picked
+            .into_iter()
+            .map(|root| self.start_scan(root))
+            .collect()
     }
 
     /// Record `path`, a file or config directory read from disk, as newer
@@ -143,7 +141,7 @@ impl State {
     /// keeps it, with the closed files and configs no root contains any
     /// more. A root gone before its scan landed may have been skipped by a
     /// root around it, which scans again for its files: those scans.
-    fn remove_folder(&mut self, folder: &Path) -> Vec<(PathBuf, u64)> {
+    fn remove_folder(&mut self, folder: &Path) -> Vec<Scan> {
         let mut pending = Vec::new();
         self.roots.retain(|path, root| {
             let gone = root.folders.remove(folder) && root.folders.is_empty() && !root.opened;
@@ -293,31 +291,28 @@ impl QLanguageServer {
     /// Track `folder` (or, for `None`, an opened file) under `root`, and
     /// index the root if it is new.
     async fn add_root(&self, root: PathBuf, folder: Option<PathBuf>) {
-        let scan = self.state.write().await.add_root(root.clone(), folder);
-        self.index_roots(scan.map(|scan| (root, scan))).await;
+        let scan = self.state.write().await.add_root(root, folder);
+        self.index_roots(scan).await;
     }
 
-    /// Index each root of `scans` as its scan ([`Self::index_root`]).
-    async fn index_roots(&self, scans: impl IntoIterator<Item = (PathBuf, u64)>) {
-        for (root, id) in scans {
-            self.index_root(root, id).await;
+    /// Run each of `scans` ([`Self::index_root`]).
+    async fn index_roots(&self, scans: impl IntoIterator<Item = Scan>) {
+        for scan in scans {
+            self.index_root(scan).await;
         }
     }
 
-    /// Index the `.q` files and `.q-ls.json` configs of `root` in the
-    /// background, as its scan `id`, then re-publish diagnostics for open
+    /// Index the `.q` files and `.q-ls.json` configs of a root in the
+    /// background, as `scan`, then re-publish diagnostics for open
     /// documents. A scan that finishes after its root was removed is
     /// dropped, even if the root was added back.
-    async fn index_root(&self, root: PathBuf, id: u64) {
+    async fn index_root(&self, Scan { root, id, skip }: Scan) {
         let msg = format!("q-ls: indexing workspace at {}", root.display());
         self.client.log_message(MessageType::INFO, msg).await;
 
         let state = Arc::clone(&self.state);
         let client = self.client.clone();
         tokio::spawn(async move {
-            // A root gone meanwhile scans whole: its landing is dropped.
-            let skip = state.read().await.roots.get(&root).map(|r| r.skip.clone());
-            let skip = skip.unwrap_or_default();
             let dir = root.clone();
             let scan = tokio::task::spawn_blocking(move || scan(&dir, skip));
             // The scan drops unreadable files, so only a parser panic (which
@@ -430,13 +425,17 @@ impl LanguageServer for QLanguageServer {
 
         // With no root from the client, did_open detects it from the first
         // opened file instead.
-        let roots: Vec<(PathBuf, u64)> = self
+        let roots: Vec<Scan> = self
             .state
             .read()
             .await
             .roots
             .iter()
-            .map(|(path, root)| (path.clone(), root.scan))
+            .map(|(path, root)| Scan {
+                root: path.clone(),
+                id: root.scan,
+                skip: root.skip.clone(),
+            })
             .collect();
         if roots.is_empty() {
             self.client
@@ -788,22 +787,24 @@ mod tests {
         // (inner scan lands, outer lands before the removal)
         for (inner_lands, outer_lands) in [(true, false), (false, false), (false, true)] {
             let mut st = State::default();
-            let inner = st.add_root(path("/r/in"), Some(path("/r/in"))).unwrap();
+            let inner = st.add_root(path("/r/in"), Some(path("/r/in"))).unwrap().id;
             if inner_lands {
                 st.add_indexed(&path("/r/in"), inner, found(), &[]).unwrap();
             }
-            let outer = st.add_root(path("/r"), Some(path("/r"))).unwrap();
+            let outer = st.add_root(path("/r"), Some(path("/r"))).unwrap().id;
             assert_eq!(st.roots[&path("/r")].skip, [path("/r/in")]);
             if outer_lands {
                 st.add_indexed(&path("/r"), outer, vec![], &[]).unwrap();
             }
             let rescans = st.remove_folder(&path("/r/in"));
-            let outer = match &rescans[..] {
-                [] => outer,
-                [(root, scan)] if *root == path("/r") => *scan,
-                _ => panic!("{rescans:?}"),
+            let roots: Vec<&PathBuf> = rescans.iter().map(|scan| &scan.root).collect();
+            let want = if inner_lands {
+                vec![]
+            } else {
+                vec![path("/r")]
             };
-            assert_eq!(rescans.is_empty(), inner_lands);
+            assert_eq!(roots, want.iter().collect::<Vec<_>>());
+            let outer = rescans.first().map_or(outer, |scan| scan.id);
             let landing = if inner_lands { vec![] } else { found() };
             st.add_indexed(&path("/r"), outer, landing, &[]).unwrap();
             assert!(st.index.get(&file("/r/in/a.q")).is_some());
@@ -855,7 +856,7 @@ mod tests {
                 .is_empty()
         };
         let mut st = State::default();
-        let scan = st.add_root(root.clone(), Some(root.clone())).unwrap();
+        let scan = st.add_root(root.clone(), Some(root.clone())).unwrap().id;
         let statuses = st
             .add_indexed(&root, scan, vec![], std::slice::from_ref(&root))
             .unwrap();
@@ -878,7 +879,7 @@ mod tests {
             diags.into_iter().map(|d| d.message).collect()
         };
         let mut st = State::default();
-        let r = st.add_root(PathBuf::from("/r"), None).unwrap();
+        let r = st.add_root(PathBuf::from("/r"), None).unwrap().id;
         st.open.insert(file("main.q"));
         st.index.insert(
             file("main.q"),
@@ -908,7 +909,7 @@ mod tests {
 
         // A second root scanning holds them back again, in every root:
         // `ghost` may be defined there.
-        let s = st.add_root(PathBuf::from("/s"), None).unwrap();
+        let s = st.add_root(PathBuf::from("/s"), None).unwrap().id;
         assert_eq!(messages(&st), want[..want.len() - 1]);
         assert!(st.add_indexed(Path::new("/s"), s, vec![], &[]).is_some());
         assert_eq!(messages(&st), want);
@@ -931,8 +932,8 @@ mod tests {
 
         // Both roots scanning: the read outlives the inner scan's landing.
         let mut st = State::default();
-        let o = st.add_root(outer.clone(), None).unwrap();
-        let i = st.add_root(inner.clone(), None).unwrap();
+        let o = st.add_root(outer.clone(), None).unwrap().id;
+        let i = st.add_root(inner.clone(), None).unwrap().id;
         assert!(st.reload(uri("saved.q"), &path("saved.q"), true));
         assert!(!st.reload(uri("gone.q"), &path("gone.q"), true));
         for (root, scan) in [(&inner, i), (&outer, o)] {
@@ -946,10 +947,10 @@ mod tests {
         // A root removed mid-scan and added back scans afresh: the first
         // scan, landing late, is not its own.
         let mut st = State::default();
-        let first = st.add_root(inner.clone(), Some(inner.clone())).unwrap();
+        let first = st.add_root(inner.clone(), Some(inner.clone())).unwrap().id;
         st.reload(uri("saved.q"), &path("saved.q"), true);
         st.remove_folder(&inner);
-        let second = st.add_root(inner.clone(), Some(inner.clone())).unwrap();
+        let second = st.add_root(inner.clone(), Some(inner.clone())).unwrap().id;
         assert!(
             st.add_indexed(&inner, first, vec![stale("other.q")], &[])
                 .is_none()
@@ -987,8 +988,8 @@ mod tests {
         };
         let indexed = |st: &State, f: &str| st.index.get(&file(f)).is_some();
         let mut st = State::default();
-        let first = st.add_root(r.clone(), None).unwrap();
-        let inner_scan = st.add_root(inner.clone(), None).unwrap();
+        let first = st.add_root(r.clone(), None).unwrap().id;
+        let inner_scan = st.add_root(inner.clone(), None).unwrap().id;
         st.open.insert(file("open.q"));
         st.index.insert(file("open.q"), doc("o:1"));
         let scanned = ["kept.q", "gone.q", "open.q"].map(|f| (file(f), doc("x:1")));
@@ -1005,14 +1006,14 @@ mod tests {
         assert!(suppressed(&st, "cfg") && suppressed(&st, "in"));
 
         let rescans = st.rescan(std::slice::from_ref(&r));
-        let dirs: Vec<&PathBuf> = rescans.iter().map(|(dir, _)| dir).collect();
+        let dirs: Vec<&PathBuf> = rescans.iter().map(|scan| &scan.root).collect();
         assert_eq!(dirs, [&r, &inner]);
         // A config loaded while the scans run is newer than their copies.
         st.record_read(&r.join("late"));
         st.configs.load(&r.join("late"));
         // The outer scan also walks the inner root's files: they are not its own.
         let outer_files = vec![(file("kept.q"), doc("x:1")), (file("in/b.q"), doc("b:1"))];
-        st.add_indexed(&r, rescans[0].1, outer_files, &[]).unwrap();
+        st.add_indexed(&r, rescans[0].id, outer_files, &[]).unwrap();
         for (f, want) in [
             ("in/b.q", false),
             ("kept.q", true),
@@ -1023,7 +1024,7 @@ mod tests {
             assert_eq!(indexed(&st, f), want, "{f}");
         }
         assert!(!suppressed(&st, "cfg") && suppressed(&st, "late") && suppressed(&st, "in"));
-        st.add_indexed(&inner, rescans[1].1, vec![], &[]).unwrap();
+        st.add_indexed(&inner, rescans[1].id, vec![], &[]).unwrap();
         assert!(!indexed(&st, "in/a.q") && !suppressed(&st, "in"));
         std::fs::remove_dir_all(&r).unwrap();
     }
