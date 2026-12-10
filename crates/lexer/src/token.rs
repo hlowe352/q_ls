@@ -9,8 +9,11 @@ use logos::Logos;
 // `#[regex]` attributes as duplicates; they are distinct logos patterns.
 #[allow(clippy::duplicated_attributes)]
 #[derive(Logos, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[logos(skip r"[ \t]+")] // skip horizontal whitespace only
-#[logos(subpattern ymd = r"[0-9]{4}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])")]
+// Skip horizontal whitespace only.
+#[logos(skip r"[ \t]+")]
+// A date's shape, `yyyy.mm.dd`: which days q's calendar has, the parser
+// checks (`crate::date`).
+#[logos(subpattern ymd = r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}")]
 // Digits with perhaps a fraction, which q reads by count with the type
 // letter `t`, `n` or `p` (`1234t` is 12:34, `1.5n` an hour and a half
 // second; see `crate::clock::reads_digits`).
@@ -29,9 +32,9 @@ use logos::Logos;
 // `1e.h` is the real `1e` applied to `.h` and `1e+` is `1e` then `+`, but
 // `1ee.h`, `1e-.h` and `12::2` are each one bad word.
 #[logos(subpattern step = r"([0-9A-Za-df-z]|e([0-9A-Za-z-]|[+.][0-9]))[.:]*")]
-// A number-like word a type letter `c` or `s` can end: any but one q reads
-// as a byte, whose second char is `x` (`1xc` and `1xs` are errors, `0xc`
-// the byte `0x0c`).
+// A number-like word a type letter can end: any but one q reads as a byte,
+// whose second char is `x` (`1xc` and `1xs` are errors, `0xc` the byte
+// `0x0c`).
 #[logos(subpattern textword = r"((\.[0-9]|[0-9]\.)[.:]*|[0-9]([0-9A-Za-df-wyz][.:]*|e([0-9A-Za-z-]|[+.][0-9])[.:]*))(?&step)*e?|[0-9]e?")]
 // One char of a string, as q 4.1 reads it: a printable ASCII byte, a tab,
 // newline, form feed, carriage return or DEL (other control bytes are
@@ -68,14 +71,19 @@ pub enum Token {
     #[regex(r"(?&ymd)D(?&hmsn)|(?&ymd)p|(?&digits)p|0[NWnw]p")]
     Timestamp,
 
-    /// Date literal: `2024.01.15`, `2024.01.15d`, `0Nd`
-    #[regex(r"(?&ymd)d?|0[NWnw]d")]
+    /// Date literal: `2024.01.15`, `0Nd`, and any number-like word with the
+    /// type letter `d` (`2024.1.15d`), which is the date q's date reader
+    /// makes of the text before it ([`crate::date`]). The parser checks
+    /// that it reads one (`2024.02.30` and `5d` are errors).
+    #[regex(r"(?&ymd)|((?&textword))d", priority = 2)]
     Date,
 
-    /// Month literal: `2024.01m`, `0Nm`, and a date-shaped word q reads as
-    /// the month of its last field, whatever its middle one (`2024.13.05m`
-    /// is 2024.05m; `2024.01.15m` an error)
-    #[regex(r"[0-9]{4}\.(0[1-9]|1[0-2])m|[0-9]{4}\.[0-9]{2}\.(0[1-9]|1[0-2])m|0[NWnw]m")]
+    /// Month literal: any number-like word with the type letter `m`
+    /// (`2024.01m`, `0Nm`), which is the month q's month reader makes of
+    /// the text before it, the month in its last two chars (`2024.13.05m`
+    /// is 2024.05m). The parser checks that it reads one (`2024.01.15m` is
+    /// an error).
+    #[regex(r"((?&textword))m", priority = 2)]
     Month,
 
     /// Guid null: `0Ng`
@@ -411,7 +419,7 @@ mod tests {
     ("1Xc", "NumChar"),
     ("0xc", "Byte"),      // q reads `0x` as a byte first
     ("1xc", "Error"),     // ...and fails to here
-    ("1cd", "Error"),     // a type letter ends the word
+    ("1cx", "Error"),     // a type letter ends the word
     ("1:2c", "FileOp1 NumChar"),
     ("1s", "NumSymbol"),
     ("1.5s", "NumSymbol"),
@@ -558,8 +566,12 @@ mod tests {
     ("/", "Slash"),
     ("2024.01.15", "Date"),
     ("2024.01.15d", "Date"),
-    ("2024.01.15m", "Error"),
+    ("2024.01.15m", "Month"), // the parser rejects it
     ("2024.13.05m", "Month"),
+    ("2024.1.15d", "Date"),
+    ("2024.01.15dd", "Date"),
+    ("5d", "Date"),           // ...and this
+    ("1e5d", "Date"),
     ("2024.01.15z", "Datetime"),
     ("2024.01.15p", "Timestamp"),
     ("2024.01.15n", "Timespan"),
@@ -791,7 +803,7 @@ mod tests {
     ("10:x", "Clock"),
     ("10:1", "Clock"),
     ("12:5", "Clock"),
-    ("2024.13.01", "Error"),
+    ("2024.13.01", "Date"), // the parser rejects it
     ("1..2", "Error"),
     ("12:42:62346.123", "Clock"),
     ];

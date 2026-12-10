@@ -29,6 +29,29 @@ pub fn qstr(s: &str) -> String {
     out
 }
 
+/// A small deterministic generator (xorshift) for the oracles' random
+/// inputs, so a failure reproduces.
+pub struct Rng(pub u64);
+
+impl Rng {
+    /// A number below `n`.
+    // The remainder is below `n`, a `usize`.
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+
+    /// `n` random digits.
+    pub fn digits(&mut self, n: usize) -> String {
+        (0..n)
+            .map(|_| char::from(b"0123456789"[self.below(10)]))
+            .collect()
+    }
+}
+
 /// The error q names on the first line of its error output: `nyi` for q
 /// 4.1's `'nyi`, and for q 5's `'2026.12.06T22:24:21.535 nyi`, which
 /// stamps it with the time.

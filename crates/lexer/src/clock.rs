@@ -70,6 +70,8 @@
 //!   before it (`1:30:45a:5` is a time, `1:30:45a` a timespan); a `.`
 //!   there the timespan reader reads in ways not modelled.
 
+use crate::reading::{Reading, all_digits, number, wrap};
+
 /// One of q's clock readers: `"U"$`, `"V"$`, `"T"$` or `"N"$`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reader {
@@ -77,18 +79,6 @@ pub enum Reader {
     Second,
     Time,
     Timespan,
-}
-
-/// What a reader makes of a clock's text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reading {
-    /// The value in the type's unit: minutes, seconds, milliseconds or
-    /// nanoseconds.
-    Value(i64),
-    /// q rejects the text: its literal is an error, its cast a null.
-    Rejected,
-    /// Text these readers don't model (see the module docs).
-    Unknown,
 }
 
 impl Reader {
@@ -138,13 +128,7 @@ impl Reader {
     /// negates the value (`-12:30` is -750 minutes).
     #[must_use]
     pub fn read(self, text: &str) -> Reading {
-        match text.strip_prefix('-') {
-            Some(text) => match self.read_unsigned(text) {
-                Reading::Value(v) => Reading::Value(-v),
-                reading => reading,
-            },
-            None => self.read_unsigned(text),
-        }
+        Reading::signed(text, |text| self.read_unsigned(text))
     }
 
     fn read_unsigned(self, text: &str) -> Reading {
@@ -579,22 +563,6 @@ fn minutes(hour: &str, rest: &str) -> Option<i64> {
 fn two_digits(text: &str) -> Option<(i64, &str)> {
     let digits = text.get(..2).filter(|d| all_digits(d))?;
     Some((number(digits), &text[2..]))
-}
-
-/// `digits`, a few ASCII digits, as a number.
-fn number(digits: &str) -> i64 {
-    digits.bytes().fold(0, |n, d| n * 10 + i64::from(d - b'0'))
-}
-
-fn all_digits(text: &str) -> bool {
-    text.bytes().all(|b| b.is_ascii_digit())
-}
-
-/// `value` in q's 32-bit arithmetic.
-// q computes minutes, seconds and times in 32 bits, wrapping on overflow.
-#[allow(clippy::cast_possible_truncation)]
-fn wrap(value: i64) -> i32 {
-    value as i32
 }
 
 #[cfg(test)]
