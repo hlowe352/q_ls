@@ -445,6 +445,11 @@ mod tests {
         ("-1:", K::Error),
         ("-3:2", K::Error),
         ("-1:2c", K::NumChar),           // a char word, not a clock
+        ("-1:30:00", K::Second),         // read as a two-digit hour's clock
+        ("-1:30v", K::Second),
+        ("-1:30t", K::Time),
+        ("-1:30n", K::Timespan),
+        ("-1:30:00.5", K::Time),
     ];
 
     #[test]
