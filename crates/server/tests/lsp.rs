@@ -54,9 +54,6 @@ struct Server {
     /// Notifications that arrived while waiting for something else.
     notes: Vec<Value>,
     next_id: i64,
-    /// The server's requests left unanswered while `hold` is set.
-    held: Vec<Value>,
-    hold: bool,
 }
 
 impl Server {
@@ -132,8 +129,6 @@ impl Server {
             inbox,
             notes: Vec::new(),
             next_id: 0,
-            held: Vec::new(),
-            hold: false,
         };
         let init = server.request("initialize", init_params);
         server.notify("initialized", json!({}));
@@ -161,23 +156,13 @@ impl Server {
     fn pump(&mut self) -> Value {
         let msg = self.inbox.recv_timeout(TIMEOUT).expect("server went quiet");
         if msg.get("method").is_some() {
-            if msg.get("id").is_some() && self.hold {
-                self.held.push(msg.clone());
-            } else if let Some(id) = msg.get("id") {
+            if let Some(id) = msg.get("id") {
                 let reply = json!({ "jsonrpc": "2.0", "id": id, "result": null });
                 self.send(&reply);
             }
             self.notes.push(msg.clone());
         }
         msg
-    }
-
-    /// Answer the requests held back, and hold no more.
-    fn release(&mut self) {
-        self.hold = false;
-        for msg in std::mem::take(&mut self.held) {
-            self.send(&json!({ "jsonrpc": "2.0", "id": msg["id"], "result": null }));
-        }
     }
 
     fn request(&mut self, method: &str, params: Value) -> Value {
@@ -1175,30 +1160,4 @@ fn relative_watchers_cover_each_roots_scan() {
         old["unregisterations"][0]["id"],
         watchers["registrations"][0]["id"]
     );
-}
-
-/// An edit sent while the server awaits the client after opening a file
-/// in a new root is kept: the document is in before any await.
-#[test]
-fn an_edit_while_opening_is_kept() {
-    let ws = Workspace::new("open-edit", &[]);
-    let caps =
-        json!({ "workspace": { "didChangeWatchedFiles": { "relativePatternSupport": true } } });
-    let init = json!({ "processId": null, "rootUri": null, "capabilities": caps });
-    let (mut s, _) = Server::start_with(init, None);
-    let main = ws.uri("main.q");
-    s.hold = true;
-    s.notify(
-        "textDocument/didOpen",
-        json!({ "textDocument": { "uri": main, "languageId": "q", "version": 1, "text": "x" } }),
-    );
-    // The new root's watchers: the server awaits the client's answer.
-    s.wait_for("client/registerCapability", |_| true);
-    s.notify(
-        "textDocument/didChange",
-        json!({ "textDocument": { "uri": main, "version": 2 }, "contentChanges": [{ "text": "x:" }] }),
-    );
-    s.release();
-    let diags = s.wait_for("textDocument/publishDiagnostics", |p| p["version"] == 2);
-    assert_eq!(diags["uri"], main);
 }

@@ -519,14 +519,15 @@ impl LanguageServer for QLanguageServer {
         st.index
             .insert(uri.clone(), Document::new(doc.text, doc.version));
         // A file outside every root adds its git root.
-        let outside = file_path(&uri).filter(|path| st.root_of(path).is_none());
-        let git_root = outside.as_deref().map(find_git_root);
-        let scan = git_root
-            .clone()
-            .flatten()
-            .and_then(|root| st.add_root(root, None));
+        let (mut scan, mut rootless) = (None, None);
+        if let Some(path) = file_path(&uri).filter(|path| st.root_of(path).is_none()) {
+            match find_git_root(&path) {
+                Some(root) => scan = st.add_root(root, None),
+                None => rootless = Some(path),
+            }
+        }
         Self::publish(&self.client, st, State::open_diagnostics).await;
-        if let (Some(path), Some(None)) = (outside, git_root) {
+        if let Some(path) = rootless {
             let msg = format!(
                 "q-ls: no .git root found for {}: it is indexed only while open",
                 path.display()
