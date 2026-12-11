@@ -91,6 +91,11 @@ impl Server {
         if let Some(cwd) = cwd {
             command.current_dir(cwd);
         }
+        Self::spawn(init_params, command)
+    }
+
+    /// Start the server as `command` runs it.
+    fn spawn(init_params: Value, mut command: Command) -> (Self, Value) {
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1096,19 +1101,7 @@ fn relative_watchers_cover_each_roots_scan() {
     let (mut s, _) = Server::start_with(init, None);
     s.wait_indexed();
     let watchers = s.wait_for("client/registerCapability", |_| true);
-    let watched: Vec<(String, String)> =
-        watchers["registrations"][0]["registerOptions"]["watchers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|w| {
-                let glob = &w["globPattern"];
-                (
-                    glob["baseUri"].as_str().unwrap().into(),
-                    glob["pattern"].as_str().unwrap().into(),
-                )
-            })
-            .collect();
+    let watched = watched(&watchers);
     for glob in ["**/*.q", "**/.git/info/exclude"] {
         let want = (uri(&repo), glob.to_string());
         assert!(watched.contains(&want), "{want:?} not in {watched:?}");
@@ -1160,4 +1153,97 @@ fn relative_watchers_cover_each_roots_scan() {
         old["unregisterations"][0]["id"],
         watchers["registrations"][0]["id"]
     );
+}
+
+/// Each relative pattern `registration` watches: its base and glob.
+fn watched(registration: &Value) -> Vec<(String, String)> {
+    registration["registrations"][0]["registerOptions"]["watchers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| {
+            let glob = &w["globPattern"];
+            (
+                glob["baseUri"].as_str().unwrap().into(),
+                glob["pattern"].as_str().unwrap().into(),
+            )
+        })
+        .collect()
+}
+
+/// Outside a root, a client that takes relative patterns watches the
+/// files its scan reads there whose directory is small, each from that
+/// directory: git's global excludes and a worktree's shared excludes, not
+/// an ancestor's `.ignore`. A change to one rescans the root, even once
+/// the file was deleted.
+#[test]
+fn relative_watchers_cover_files_read_outside_roots() {
+    let ws = Workspace::new("outwatch", &[]);
+    let (repo, wt) = (ws.0.join("repo"), ws.0.join("main/.git/worktrees/w"));
+    for dir in [
+        &repo,
+        &wt,
+        &ws.0.join("main/.git/info"),
+        &ws.0.join("global"),
+    ] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let global = ws.0.join("global/ignore");
+    let shared = ws.0.join("main/.git/info/exclude");
+    let gitconfig = ws.0.join("gitconfig");
+    for (path, text) in [
+        (&ws.0.join(".ignore"), String::new()),
+        (&global, String::new()),
+        (&shared, String::new()),
+        (
+            &gitconfig,
+            format!("[core]\n\texcludesFile = {}\n", global.display()),
+        ),
+        (&repo.join(".git"), format!("gitdir: {}\n", wt.display())),
+        (&wt.join("commondir"), "../..\n".into()),
+        (&repo.join("lib.q"), "helper:1".into()),
+    ] {
+        std::fs::write(path, text).unwrap();
+    }
+    let caps =
+        json!({ "workspace": { "didChangeWatchedFiles": { "relativePatternSupport": true } } });
+    let folder = json!([{ "uri": uri(&repo), "name": "f" }]);
+    let init = json!({ "processId": null, "workspaceFolders": folder, "capabilities": caps });
+    let mut command = Command::new(env!("CARGO_BIN_EXE_q-ls"));
+    command.env("GIT_CONFIG_GLOBAL", &gitconfig);
+    let (mut s, _) = Server::spawn(init, command);
+    s.wait_indexed();
+    let watched = watched(&s.wait_for("client/registerCapability", |_| true));
+    assert!(
+        watched.iter().all(|(base, _)| *base != uri(&ws.0)),
+        "{watched:?}"
+    );
+    let main = uri(&repo.join("main.q"));
+    assert_eq!(messages(&s.open(&main, "helper")), [""; 0]);
+    let hidden = &["unresolved reference `helper`"][..];
+    for file in [&global, &shared] {
+        let name = file.file_name().unwrap().to_str().unwrap().to_string();
+        let want = (uri(file.parent().unwrap()), name);
+        assert!(watched.contains(&want), "{want:?} not in {watched:?}");
+        // Changed, deleted, created again, emptied.
+        for (text, kind, want) in [
+            (Some("lib.q\n"), 2, hidden),
+            (None, 3, &[]),
+            (Some("lib.q\n"), 1, hidden),
+            (Some(""), 2, &[]),
+        ] {
+            match text {
+                Some(text) => std::fs::write(file, text).unwrap(),
+                None => std::fs::remove_file(file).unwrap(),
+            }
+            s.notify(
+                "workspace/didChangeWatchedFiles",
+                // An event for a URI with no file path is passed over.
+                json!({ "changes": [{ "uri": "untitled:x", "type": 2 }, { "uri": uri(file), "type": kind }] }),
+            );
+            s.wait_indexed();
+            let got = messages(&s.last_diagnostics(&main));
+            assert_eq!(got, want, "{} {text:?}", file.display());
+        }
+    }
 }

@@ -80,9 +80,8 @@ pub(crate) fn scanned(groups: BTreeMap<PathBuf, Vec<PathBuf>>) -> HashSet<PathBu
 }
 
 /// What a [`scan`] reads below its root, as glob patterns: `.q` files,
-/// configs, ignore files and repositories' excludes. (It also reads
-/// `.ignore` files above the root and git's global excludes, left
-/// unwatched: a client watches each pattern's base directory whole.)
+/// configs, ignore files and repositories' excludes. What of it outside
+/// the root is watched is [`watched_outside`].
 pub(crate) const SCANNED: [&str; 5] = [
     "**/*.q",
     "**/.q-ls.json",
@@ -90,6 +89,45 @@ pub(crate) const SCANNED: [&str; 5] = [
     "**/.ignore",
     "**/.git/info/exclude",
 ];
+
+/// The files a [`scan`] of `root` reads outside it that a client can
+/// watch: in a repository, git's global excludes and a worktree's shared
+/// `info/exclude`, where their directory is [`watchable`]. (The `.ignore`
+/// files of its ancestors are never: their directories hold the root.
+/// A `.gitignore` above a repository's root doesn't apply to it, nor a
+/// git file outside one.) The `ignore` crate doesn't say what a walk
+/// read, so this follows its rules: a change to them goes unwatched.
+pub(crate) fn watched_outside(root: &Path) -> Vec<PathBuf> {
+    let git = root.join(".git");
+    if !git.exists() {
+        return Vec::new();
+    }
+    let shared = common_dir(&git).map(|dir| dir.join("info/exclude"));
+    let home = std::env::home_dir();
+    [ignore::gitignore::gitconfig_excludes_path(), shared]
+        .into_iter()
+        .flatten()
+        .filter(|file| (file.parent()).is_some_and(|dir| watchable(dir, root, home.as_deref())))
+        .collect()
+}
+
+/// Whether a client may watch `dir`: it exists (a file in it may come and
+/// go), and it holds neither `root` nor the home directory, as a client
+/// watches a pattern's base directory whole (Neovim recursively).
+fn watchable(dir: &Path, root: &Path, home: Option<&Path>) -> bool {
+    dir.is_dir() && !root.starts_with(dir) && home.is_none_or(|home| !home.starts_with(dir))
+}
+
+/// The repository directory a worktree's `.git` file shares: its
+/// `commondir`, read from the directory its `gitdir:` line names (as the
+/// `ignore` crate reads it), with no `..` left in, as a client reports
+/// paths. `None` for a `.git` directory or a submodule's file.
+fn common_dir(git: &Path) -> Option<PathBuf> {
+    let file = std::fs::read_to_string(git).ok()?;
+    let gitdir = PathBuf::from(file.lines().next()?.strip_prefix("gitdir: ")?);
+    let common = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
+    gitdir.join(common.lines().next()?).canonicalize().ok()
+}
 
 /// The `.q` file at `path`, keyed by its URI, if it is one and readable.
 pub(crate) fn read_q_file(path: &Path) -> Option<(Uri, Document)> {
@@ -168,5 +206,64 @@ mod tests {
         assert_eq!(find_git_root(&root.join("my dir/a.q")), Some(root.clone()));
 
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// What a scan reads outside its root that a client watches: a
+    /// worktree's shared excludes, not a submodule's or those of a folder
+    /// outside git, nor ancestors' `.ignore` files. (The global excludes
+    /// depend on the host: `relative_watchers_cover_files_read_outside_roots`
+    /// sets them.)
+    #[test]
+    fn watched_outside_finds_shared_excludes() {
+        let t = std::env::temp_dir().join(format!("q-ls-outside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(&t).unwrap();
+        let t = t.canonicalize().unwrap();
+        let wt = t.join("main/.git/worktrees/w");
+        let sub = t.join("main/.git/modules/s");
+        for (path, text) in [
+            (".ignore", ""),
+            ("main/.git/info/exclude", ""),
+            ("main/.git/worktrees/w/commondir", "../..\n"),
+            ("main/.git/modules/s/HEAD", ""),
+            ("wt/.git", &format!("gitdir: {}\n", wt.display())),
+            ("sub/.git", &format!("gitdir: {}\n", sub.display())),
+            ("plain/x.q", ""),
+        ] {
+            let path = t.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        // Only what lies in `t`: the host's global excludes are left out.
+        let outside = |root: &str| -> Vec<PathBuf> {
+            let mut files = watched_outside(&t.join(root));
+            files.retain(|f| f.starts_with(&t));
+            files
+        };
+        assert_eq!(outside("wt"), [t.join("main/.git/info/exclude")]);
+        // A `.git` directory's own excludes lie inside its root.
+        for root in ["sub", "main"] {
+            assert_eq!(outside(root), [] as [PathBuf; 0], "{root}");
+        }
+        assert_eq!(watched_outside(&t.join("plain")), [] as [PathBuf; 0]);
+
+        let home = t.join("home");
+        std::fs::create_dir_all(home.join(".config/git")).unwrap();
+        for (dir, want) in [
+            ("home/.config/git", true),
+            ("main/.git/info", true),
+            ("home", false),
+            ("", false),
+            ("wt", false),
+            ("gone", false),
+        ] {
+            assert_eq!(
+                watchable(&t.join(dir), &t.join("wt"), Some(&home)),
+                want,
+                "{dir}"
+            );
+        }
+        assert!(watchable(&t.join("home"), &t.join("wt"), None));
+        std::fs::remove_dir_all(&t).unwrap();
     }
 }
