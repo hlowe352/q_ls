@@ -17,8 +17,7 @@ while IFS= read -r line; do
         out=$(sh "${path%\";}")
         case $? in
         0) reply clean "" ;;
-        1) reply clean "$out
-" ;;
+        1) reply clean "$out" ;;
         2) reply dirty "" ;;
         *) exit ;;
         esac
