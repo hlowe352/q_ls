@@ -28,7 +28,7 @@
 //! - Digits, perhaps with a `.` and a fraction of a second (then any tail
 //!   but a `:` after nine fraction digits), are read by count, as the
 //!   clock readers read them (`1230` is 12:30, `12.5` twelve hours and half
-//!   a second; [`clock::reads_digits`]): the hours an int, the minutes and
+//!   a second; [`clock::Reader::Time`]): the hours an int, the minutes and
 //!   seconds below 60, and the seconds computed in 32 bits, wrapping, their
 //!   null rejected. Alone, more than eight digits are seconds since 1970,
 //!   read as a long (`123456789` is 1973.11.29D21:33:09), and rejected past
@@ -39,7 +39,7 @@
 
 use crate::clock;
 use crate::date;
-use crate::reading::{Reading, all_digits, number, wrap};
+use crate::reading::{EPOCH_2000, Reading, all_digits, number, wrap};
 
 /// Nanoseconds in a day.
 const DAY: i64 = 86_400_000_000_000;
@@ -132,7 +132,7 @@ fn by_count(whole: &str, fraction: Option<i64>) -> Reading {
 fn since_1970(whole: &str, fraction: i64) -> Reading {
     match whole.parse::<i64>() {
         Ok(seconds) => Reading::Value(
-            (seconds - 946_684_800)
+            (seconds - EPOCH_2000)
                 .wrapping_mul(1_000_000_000)
                 .wrapping_add(fraction),
         ),

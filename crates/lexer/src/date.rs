@@ -10,9 +10,10 @@
 //! - The date reader reads `yyyy.m.d`: four year digits, a month of one or
 //!   two digits, and the day's digits, which name a day of q's calendar
 //!   (none in year 0; Gregorian leap years). After them, anything else is
-//!   a tail, and with one the reader takes the day as the int null, so
-//!   reads any day field, digits or none (`2020.01.32a`, `2020.01.T`), to
-//!   the month's first day less a day and 2^31, wrapping in 32 bits; it
+//!   a tail, and with one the reader takes the day as the int null, as it
+//!   does a day past an int (`2020.01.2147483648`), so reads any day field,
+//!   digits or none (`2020.01.32a`, `2020.01.T`), to the month's first day
+//!   less a day and 2^31, wrapping in 32 bits; it
 //!   still needs a month and a year past 0. A month of three digits or more
 //!   it rejects. It reads 8 digits as `yyyymmdd` and 6 as `yymmdd`, whose
 //!   `yy` below 50 is 20yy, else 19yy, and rejects other digits.
@@ -39,22 +40,30 @@ impl Reader {
     /// since 2000.01.01, a month in months since 2000.01.
     #[must_use]
     pub fn read(self, text: &str) -> Reading {
-        Reading::signed(
-            text,
-            match self {
-                Reader::Date => date,
-                Reader::Month => month,
-            },
-        )
+        Reading::signed(text, |text| match self {
+            Reader::Date => read_date(text, false),
+            Reader::Month => month(text),
+        })
     }
 }
 
-/// The date reader's reading of unsigned `text`.
-fn date(text: &str) -> Reading {
+/// What q's datetime reader makes of the date before its time
+/// ([`crate::datetime`]): the date reader's reading, but an empty day reads
+/// as the int null too (`2020.01.`), and digits other than 6 or 8 are not
+/// modelled (q reads `0412T3` as 2004.12 with the int null day). `text` is
+/// unsigned.
+pub(crate) fn before_time(text: &str) -> Reading {
+    read_date(text, true)
+}
+
+/// The date reader's reading of unsigned `text`, or if `before_time` the
+/// datetime reader's of its date ([`before_time`]).
+fn read_date(text: &str, before_time: bool) -> Reading {
     if all_digits(text) {
         return match text.len() {
             8 => day(number(&text[..4]), number(&text[4..6]), number(&text[6..])),
             6 => day(century(&text[..2]), number(&text[2..4]), number(&text[4..])),
+            _ if before_time => Reading::Unknown,
             _ => Reading::Rejected,
         };
     }
@@ -73,18 +82,12 @@ fn date(text: &str) -> Reading {
     let (year, month) = (number(year), number(month));
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
     let (days, tail) = rest.split_at(digits);
-    if tail.is_empty() {
-        return if days.is_empty() {
-            Reading::Rejected
-        } else {
-            day(year, month, number(days))
-        };
-    }
-    // A day q can't read is the int null, added to the month's day before
-    // its first.
-    match day(year, month, 1) {
-        Reading::Value(first) => Reading::Value(i64::from(wrap(first - 1 + i64::from(i32::MIN)))),
-        reading => reading,
+    // q reads the day as an int; one it can't read (empty, or past an int)
+    // is the int null, added to the month's day before its first.
+    match days.parse::<i32>() {
+        Ok(days) if tail.is_empty() => day(year, month, days.into()),
+        Err(_) if tail.is_empty() && days.is_empty() && !before_time => Reading::Rejected,
+        _ => day(year, month, 1).map(|first| i64::from(wrap(first - 1 + i64::from(i32::MIN)))),
     }
 }
 
@@ -153,6 +156,10 @@ mod tests {
         (Reader::Date, "2020.01.", None),
         (Reader::Date, "2020.01.01a", Some(-2_147_476_344)), // a tail
         (Reader::Date, "2020.01.32T", Some(-2_147_476_344)), // ...any day
+        (Reader::Date, "2020.01.2147483647", None),
+        (Reader::Date, "2020.01.2147483648", Some(-2_147_476_344)), // a day past an int
+        (Reader::Date, "2020.01.99999999999999999999", Some(-2_147_476_344)),
+        (Reader::Date, "2020.01.0000000000001", Some(7305)),
         (Reader::Date, "2020.01.T", Some(-2_147_476_344)),
         (Reader::Date, "1999.01.01.", Some(2_147_483_282)),  // wrapping
         (Reader::Date, "2000.01.01d", Some(2_147_483_647)),

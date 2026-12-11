@@ -7,11 +7,6 @@ use q_lexer::reading::Reading;
 use q_lexer::timespan::read;
 use q_test_support::{Rng, q_bin, qstr, run_q};
 
-/// Pick one of `items`.
-fn pick<'a>(rng: &mut Rng, items: &[&'a str]) -> &'a str {
-    items[rng.below(items.len())]
-}
-
 /// A day: digits, a date, one in range, the range's edges, or a date
 /// with a tail.
 fn day(rng: &mut Rng) -> String {
@@ -30,9 +25,8 @@ fn day(rng: &mut Rng) -> String {
             1 + rng.below(12),
             1 + rng.below(28)
         ),
-        3 => pick(
-            rng,
-            &[
+        3 => rng
+            .pick(&[
                 "1709.01.01",
                 "1708.12.31",
                 "2290.12.31",
@@ -42,10 +36,9 @@ fn day(rng: &mut Rng) -> String {
                 "17090101",
                 "2020.1.1",
                 "2020.01.1",
-            ],
-        )
-        .to_string(),
-        _ => format!("2020.01.01{}", pick(rng, &["a", ".", "x1", ":"])),
+            ])
+            .to_string(),
+        _ => format!("2020.01.01{}", rng.pick(&["a", ".", "x1", ":"])),
     }
 }
 
@@ -73,14 +66,14 @@ fn time(rng: &mut Rng) -> String {
                 _ => format!("{}:{}", field(rng), field(rng)),
             };
             if rng.below(3) > 0 {
-                t += pick(rng, &[":", ":", "a", ".", "D"]);
+                t += rng.pick(&[":", ":", "a", ".", "D"]);
                 t += &field(rng);
             }
             t
         }
     };
     let tails = ["", "", "", ":", "a", ".", "D", ".5", ".123456789", "a.5"];
-    t += pick(rng, &tails);
+    t += rng.pick(&tails);
     t
 }
 
@@ -92,7 +85,7 @@ fn text(rng: &mut Rng) -> String {
         0 => format!("{sign}{}", day(rng)),
         1 => format!("{sign}{}", time(rng)),
         _ => {
-            let mark = pick(rng, &["D", "D", "T"]);
+            let mark = rng.pick(&["D", "D", "T"]);
             format!("{sign}{}{mark}{}", day(rng), time(rng))
         }
     }

@@ -50,7 +50,9 @@ fn clock_kind(word: &str) -> SyntaxKind {
 /// no type letter: `-0Nd`, `-0Ng` and `-0nh` are errors. It signs a date
 /// infinity (`-0Wd`) but no written date without its type letter
 /// (`-2020.01.01`, one bad literal; `-2020.01.01d` is a date, `-2020.01m` a
-/// month). A char or a symbol reads its word as text, sign and all
+/// month). A word with a `D` after its `T` is no literal, though q's
+/// datetime reader reads some (`2020.01.01T12D`, `2020.01.01T12Dz`). A char
+/// or a symbol reads its word as text, sign and all
 /// (`-0Nc`, `-1s`). Any other word takes no sign, and is one bad word with
 /// it: a boolean or byte (`x -1b`, `-0x01`), or a word that is no literal
 /// (`x -1a`); after a sign, a file verb reads on ([`signed_word`]). A
@@ -69,6 +71,11 @@ fn word_kind(kind: SyntaxKind, text: &str, sign: bool, word: &str) -> SyntaxKind
         t if sign && kind == SyntaxKind::Date && t.contains('.') && !t.ends_with('d') => {
             SyntaxKind::Error
         }
+        t if kind == SyntaxKind::Datetime
+            && t.split_once('T').is_some_and(|(_, t)| t.contains('D')) =>
+        {
+            SyntaxKind::Error
+        }
         t if rejects(kind, t) => SyntaxKind::Error,
         _ => kind,
     };
@@ -82,27 +89,25 @@ fn word_kind(kind: SyntaxKind, text: &str, sign: bool, word: &str) -> SyntaxKind
 /// Whether q's reader for the type `kind` rejects `text`, a word without
 /// its sign: the text before its type letter, or the whole word without one.
 /// A date or month has its date reader ([`q_lexer::date`]), a timestamp or
-/// timespan its timespan reader ([`q_lexer::timespan`]), and a time written
-/// as digits the clock readers' rule for digits
-/// ([`q_lexer::clock::reads_digits`]); a datetime is read only for its date,
-/// its first ten chars. A null or an infinity (`0Nd`, `0Wp`) needs no reader.
+/// timespan its timespan reader ([`q_lexer::timespan`]), a datetime its
+/// datetime reader ([`q_lexer::datetime`]), and a time written as digits
+/// the time reader ([`q_lexer::clock::Reader::Time`]), whose digits past
+/// eight are not modelled and pass. A null or an infinity (`0Nd`, `0Wp`)
+/// needs no reader.
 fn rejects(kind: SyntaxKind, text: &str) -> bool {
     use SyntaxKind as K;
     use q_lexer::date::Reader;
+    use q_lexer::reading::Reading;
     let lettered = |letter| text.strip_suffix(letter).unwrap_or(text);
     let (read, reads): (&str, fn(&str) -> bool) = match kind {
         K::Date => (lettered('d'), |t| Reader::Date.read(t).is_value()),
         K::Month => (lettered('m'), |t| Reader::Month.read(t).is_value()),
         K::Timestamp => (lettered('p'), |t| q_lexer::timespan::read(t).is_value()),
         K::Timespan => (lettered('n'), |t| q_lexer::timespan::read(t).is_value()),
+        K::Datetime => (lettered('z'), |t| q_lexer::datetime::read(t).is_value()),
         K::Time => (lettered('t'), |t| {
-            q_lexer::clock::reads_digits(t) != Some(false)
+            q_lexer::clock::Reader::Time.read(t) != Reading::Rejected
         }),
-        K::Datetime => {
-            let text = lettered('z');
-            let date = text.get(..10).unwrap_or(text);
-            (date, |t| Reader::Date.read(t).is_value())
-        }
         _ => return false,
     };
     !matches!(read, "0N" | "0W" | "0n" | "0w") && !reads(read)

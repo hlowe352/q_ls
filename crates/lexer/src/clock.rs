@@ -9,6 +9,9 @@
 //! negated by a leading `-`, or an error where the reader rejects the text,
 //! as `"U"$` and its kin return a null there.
 //!
+//! The time reader also reads text without a `:`, digits by count
+//! ([`Reader::read`]: `1230` is 12:30).
+//!
 //! The readers are modelled for an hour of digits (one only after a sign
 //! in a word, as unsigned `1:` is a file verb): the minute reader for any
 //! text after it, the others for `:`, then perhaps two minute digits and
@@ -136,7 +139,9 @@ impl Reader {
         if !text.bytes().all(|b| b.is_ascii_graphic()) {
             return Reading::Unknown;
         }
-        let reading = if self == Reader::Minute {
+        let reading = if self == Reader::Time && !text.contains(':') {
+            time_digits(text)
+        } else if self == Reader::Minute {
             let Some((hour, rest)) = split_hour(text) else {
                 return Reading::Unknown;
             };
@@ -382,35 +387,25 @@ impl Reader {
     }
 }
 
-/// Do q's time and timespan readers (`"T"$`, `"N"$`) read `text`, digits
-/// with perhaps a `.` and a fraction (`1234`, `12.5`, `.5`), to a value?
-/// They read the digits before the `.` by count: up to two are hours,
-/// three to five hours and two minute digits (`123` is 01:23, `12345`
-/// 123:45), six or seven hours, minutes and seconds (`0123456` is
-/// 12:34:56), eight are four hour digits, then minutes and seconds
-/// (`00010000` is 01:00:00), each field after the hours below 60; the
-/// fraction is of a second. Where eight digits make the time reader's
-/// milliseconds wrap to its null in 32 bits (`05963123.648`), the timespan
-/// reader still reads them, so the reading is `None`; so it is for nine or
-/// more digits, which the readers read differently, in ways not modelled,
-/// and for text of another form (`2020.01.01`). A literal of the type
-/// letter `t` is that reading (`1.5t`; `2360t` is an error).
-#[must_use]
-pub fn reads_digits(text: &str) -> Option<bool> {
-    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
-    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    if !digits(whole) || !digits(fraction) || whole.len() > 8 {
-        return None;
+/// What q's time reader makes of `text` without a `:`: digits with
+/// perhaps a `.` and a fraction (`1234`, `12.5`, `.5`), read by count: up
+/// to two are hours, three to five hours and two minute digits (`123` is
+/// 01:23, `12345` 123:45), six or seven hours, minutes and seconds
+/// (`0123456` is 12:34:56), eight four hour digits, then minutes and
+/// seconds (`00010000` is 01:00:00), each field after the hours below 60;
+/// the fraction is of a second, and any tail after its first three digits
+/// is ignored (`12.123a`, not `12.12a`). Nine or more digits q reads in
+/// ways not modelled, as it does text of another form (`2020.01.01`).
+fn time_digits(text: &str) -> Reading {
+    let (whole, after) = text.split_once('.').unwrap_or((text, ""));
+    if text.is_empty() {
+        return Reading::Rejected;
+    }
+    if !all_digits(whole) || whole.len() > 8 {
+        return Reading::Unknown;
     }
     let (h, m, s) = by_count(whole);
-    if m >= 60 || s >= 60 {
-        return Some(false);
-    }
-    if whole.len() < 8 {
-        return Some(true);
-    }
-    let ms = ((h * 60 + m) * 60 + s) * 1000 + padded(fraction, 3);
-    (wrap(ms) != i32::MIN).then_some(true)
+    fraction(after, 3).map_or(Reading::Rejected, |f| Reader::Time.hms(h, m, s, f))
 }
 
 /// What the timespan reader makes of a clock after a day and its `D`
@@ -577,37 +572,7 @@ fn two_digits(text: &str) -> Option<(i64, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Reader, Reading, reads_digits};
-
-    /// `(text, whether q's time and timespan readers read it)`, from q 4.1's
-    /// casts (`"T"$`, `"N"$`); `None` past eight digits.
-    #[test]
-    fn digits_by_count() {
-        for (text, reads) in [
-            ("99", Some(true)),
-            (".5", Some(true)),
-            ("123.45", Some(true)),
-            ("060", Some(false)),
-            ("12345", Some(true)),
-            ("2360", Some(false)),
-            ("0000005", Some(true)),
-            ("235960", Some(false)),
-            ("1234567.5", Some(false)),
-            ("00010000", Some(true)),      // 01:00:00
-            ("24000000.5", Some(true)),    // 2400 hours, wrapping in a time
-            ("12345678", Some(false)),     // 78 seconds
-            ("00006000", Some(false)),     // 60 minutes
-            ("05963123.648", None),        // a time's null, a timespan's value
-            ("17893410.944", None),        // ...at every 2^32 milliseconds
-            ("05963123.6479", Some(true)), // a time truncates to milliseconds
-            ("05963123.6481", None),
-            ("123456789", None),
-            ("1960.01.01", None),
-            ("1a", None),
-        ] {
-            assert_eq!(reads_digits(text), reads, "{text:?}");
-        }
-    }
+    use super::{Reader, Reading};
 
     /// `(reader, text, q's value, or None where q rejects it)`, from q 4.1's
     /// casts (`"U"$`, `"V"$`, `"T"$`, `"N"$`) as longs.
@@ -697,6 +662,25 @@ mod tests {
         (Reader::Time, "00227:", None),
         (Reader::Time, "00260:43", None),
         (Reader::Time, "00227:30a45.5", Some(819_045_500)), // read as a long hour
+        (Reader::Time, "99", Some(356_400_000)),         // digits by count
+        (Reader::Time, ".5", Some(500)),
+        (Reader::Time, "12.", Some(43_200_000)),
+        (Reader::Time, "12.123a5", Some(43_200_123)),     // a tail after three digits
+        (Reader::Time, "12.12a", None),
+        (Reader::Time, "123.45", Some(4_980_450)),
+        (Reader::Time, "12345", Some(445_500_000)),
+        (Reader::Time, "0000005", Some(5000)),
+        (Reader::Time, "00010000", Some(3_600_000)),
+        (Reader::Time, "24000000.5", Some(50_065_908)),  // 2400 hours, wrapping
+        (Reader::Time, "05963123.6479", Some(2_147_483_647)),
+        (Reader::Time, "05963123.648", None),            // ...to the null
+        (Reader::Time, "060", None),                     // a field past 59
+        (Reader::Time, "2360", None),
+        (Reader::Time, "235960", None),
+        (Reader::Time, "1234567.5", None),
+        (Reader::Time, "12345678", None),
+        (Reader::Time, "00006000", None),
+        (Reader::Time, "", None),
         (Reader::Time, "00044249:", Some(16_969_000)),    // 0004:42:49
         (Reader::Time, "00044249:987", Some(16_969_987)),
         (Reader::Time, "00044249:12a", None),
@@ -780,7 +764,8 @@ mod tests {
             (Reader::Second, "12:30 "),         // a cast trims spaces
             (Reader::Time, "12:30:45 "),
             (Reader::Minute, " 12:30"),
-            (Reader::Minute, "1230"), // q reads 12:30 by position
+            (Reader::Minute, "1230"),    // q reads 12:30 by position
+            (Reader::Time, "123456789"), // q reads 12:34:56.789
         ] {
             assert_eq!(reader.read(text), Reading::Unknown, "{reader:?} {text:?}");
         }
