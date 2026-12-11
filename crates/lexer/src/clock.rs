@@ -155,7 +155,7 @@ impl Reader {
             if let Some(reading) = self.by_position(text, &clock) {
                 return reading;
             }
-            self.read_clock(&clock)
+            self.read_clock(&clock, false)
         };
         match reading {
             // Computed in 32 bits, where the wrapped value `0N` is null.
@@ -169,7 +169,7 @@ impl Reader {
 
     /// What the second, time or timespan reader makes of `clock`, before
     /// 32-bit wrapping.
-    fn read_clock(self, clock: &Clock) -> Reading {
+    fn read_clock(self, clock: &Clock, after_day: bool) -> Reading {
         let days = self.reads_days(clock.hour);
         let Some(minute) = clock.minute else {
             // `H:` alone: two to four hour digits, but a timespan's days.
@@ -198,8 +198,9 @@ impl Reader {
         let Some(minutes) = self.in_minutes(hours, minute) else {
             return Reading::Rejected;
         };
-        // A timespan reads a `D` as its day mark.
-        if sep == 'D' && self == Reader::Timespan {
+        // A timespan rejects a `D` after the minutes, its day mark, but after
+        // a day (`12:30D45`, `1D12:30D45`).
+        if self == Reader::Timespan && !after_day && (sep == 'D' || rest.contains('D')) {
             return Reading::Rejected;
         }
         // A time or timespan reads a `.` after the minutes, or one char
@@ -230,9 +231,10 @@ impl Reader {
                 let Some(seconds) = self.in_seconds(minutes, second) else {
                     return Reading::Rejected;
                 };
-                // Where the text's index 8 falls in the tail: q's readers
-                // look there for a point. A long hour's seconds reach past it.
-                let index_8 = 2usize.checked_sub(clock.hour.len());
+                // Where the text's index 8 falls in the tail: q's readers look
+                // there for a point. A long hour's seconds, or a clock's after
+                // a day, reach past it.
+                let index_8 = 2usize.checked_sub(clock.hour.len()).filter(|_| !after_day);
                 let fraction = match self {
                     Reader::Time => time_fraction(tail, index_8),
                     Reader::Timespan => timespan_fraction(tail, index_8),
@@ -392,8 +394,7 @@ impl Reader {
 /// reader still reads them, so the reading is `None`; so it is for nine or
 /// more digits, which the readers read differently, in ways not modelled,
 /// and for text of another form (`2020.01.01`). A literal of the type
-/// letter `t`, `n` or `p` is that reading (`1.5n`, `2360t` an error), the
-/// timestamp's a time of 2000.01.01.
+/// letter `t` is that reading (`1.5t`; `2360t` is an error).
 #[must_use]
 pub fn reads_digits(text: &str) -> Option<bool> {
     let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
@@ -412,12 +413,25 @@ pub fn reads_digits(text: &str) -> Option<bool> {
     (wrap(ms) != i32::MIN).then_some(true)
 }
 
+/// What the timespan reader makes of a clock after a day and its `D`
+/// ([`crate::timespan`]): one with a two-digit hour, read as after an hour
+/// with days, and no day mark (`1D12:30:45a.5`, `1D12:30D45`).
+pub(crate) fn time_of_day(text: &str) -> Reading {
+    if split_hour(text).is_none_or(|(hour, _)| hour.len() != 2) {
+        return Reading::Rejected;
+    }
+    match Clock::scan(text) {
+        Some(clock) => Reader::Timespan.read_clock(&clock, true),
+        None => Reading::Unknown,
+    }
+}
+
 /// The hours, minutes and seconds q reads from `digits` by count, as its
 /// time and timespan readers read digits alone and its time reader a 5- or
 /// 8-digit hour: up to two are hours, the last two of three to five
 /// minutes, and the last four of six or more minutes and seconds (`123` is
 /// 01:23, `0123456` 12:34:56).
-fn by_count(digits: &str) -> (i64, i64, i64) {
+pub(crate) fn by_count(digits: &str) -> (i64, i64, i64) {
     let n = digits.len();
     match n {
         ..=2 => (number(digits), 0, 0),
@@ -444,16 +458,12 @@ fn time_fraction(tail: &str, index_8: Option<usize>) -> Option<i64> {
 }
 
 /// The nanoseconds the timespan reader reads from what follows a clock's
-/// seconds, `tail`, or None where it rejects them. It rejects a `D`, its
-/// day mark, anywhere (`12:30:45.123456789D`). After an hour with days,
+/// seconds, `tail`, or None where it rejects them. After an hour with days,
 /// whose seconds reach past the text's index 8 (`index_8` is None), it
 /// takes the fraction it [finds](found_fraction) (`1234:30:45a.5`);
 /// otherwise only one straight after the seconds (`12:30:45.5`), and
 /// nothing else from index 8 on (`1:30:45a`; not `12:30:45:`).
 fn timespan_fraction(tail: &str, index_8: Option<usize>) -> Option<i64> {
-    if tail.contains('D') {
-        return None;
-    }
     let Some(index_8) = index_8 else {
         return found_fraction(tail, 9);
     };
@@ -477,7 +487,7 @@ fn found_fraction(tail: &str, n: usize) -> Option<i64> {
 /// point: its digits, then anything if there are `n` of them
 /// (`12:30:45.678:` is a time, `12:30:45.6789ab` too; not `12:30:45.6:`).
 /// None where the reader rejects it.
-fn fraction(text: &str, n: usize) -> Option<i64> {
+pub(crate) fn fraction(text: &str, n: usize) -> Option<i64> {
     let digits = text.bytes().take_while(u8::is_ascii_digit).count();
     (digits >= n || digits == text.len()).then(|| padded(&text[..digits], n))
 }

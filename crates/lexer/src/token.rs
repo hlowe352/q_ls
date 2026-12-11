@@ -15,15 +15,14 @@ use logos::Logos;
 // checks (`crate::date`).
 #[logos(subpattern ymd = r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}")]
 // Digits with perhaps a fraction, which q reads by count with the type
-// letter `t`, `n` or `p` (`1234t` is 12:34, `1.5n` an hour and a half
-// second; see `crate::clock::reads_digits`).
+// letter `t` (`1234t` is 12:34, `1.5t` an hour and half a second; see
+// `crate::clock::reads_digits`).
 #[logos(subpattern digits = r"[0-9]+(\.[0-9]*)?|\.[0-9]+")]
-// Time after `D` (nanoseconds) or `T` (milliseconds): a bare hour (`D0`),
-// or `hh:mm:ss.fff` cut short (`D12:30`). q reads fixed-width fields, so a
-// trailing `:` may follow only a whole field: the hour, the seconds, or a
-// fraction at full precision (`D12:`, `D12:30:45:`, `T12:30:45.123:`, but
-// not `D12:30:` or `D12:30:45.5:`). q also takes a bare `T:`.
-#[logos(subpattern hmsn = r"([0-9]{1,2}|[0-9]{2}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]{0,8}|\.[0-9]{9,}:?)?)?)?)?")]
+// Time after `T` (milliseconds): a bare hour (`T0`), or `hh:mm:ss.fff` cut
+// short (`T12:30`). q reads fixed-width fields, so a trailing `:` may
+// follow only a whole field: the hour, the seconds, or a fraction at full
+// precision (`T12:`, `T12:30:45:`, `T12:30:45.123:`, but not `T12:30:`).
+// q also takes a bare `T:`.
 #[logos(subpattern hmsm = r"(:|[0-9]{1,2}|[0-9]{2}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]{0,2}|\.[0-9]{3,}:?)?)?)?)?")]
 // A number-like word (`2b`, `1e-5`, `12:30v`) is a digit and a run of
 // steps: a letter or digit, where an `e` takes the next char with it (a
@@ -32,6 +31,13 @@ use logos::Logos;
 // `1e.h` is the real `1e` applied to `.h` and `1e+` is `1e` then `+`, but
 // `1ee.h`, `1e-.h` and `12::2` are each one bad word.
 #[logos(subpattern step = r"([0-9A-Za-df-z]|e([0-9A-Za-z-]|[+.][0-9]))[.:]*")]
+// A step before a word's day mark `D`: no `.`, `:`, `D` or `T`, which q
+// reads as its date and time separators.
+#[logos(subpattern dayunit = r"[0-9A-CE-SU-Za-df-z]|e([0-9A-CE-SU-Za-z-]|\+[0-9])")]
+// The last step of a word with a `D`: a type letter there types the word
+// (`1D12h` is a short's), but one before a last `.` or `:` doesn't (q reads
+// `1D12:30:45h.` as a timespan).
+#[logos(subpattern daylast = r"([0-9A-Zakloqrwxy]|e([0-9A-Zakloqrwxy-]|[+.][0-9]))[.:]*|[a-df-z][.:]")]
 // A number-like word a type letter can end: any but one q reads as a byte,
 // whose second char is `x` (`1xc` and `1xs` are errors, `0xc` the byte
 // `0x0c`).
@@ -66,9 +72,20 @@ pub enum Token {
     #[regex(r"([0-9]+\.[0-9]*|\.[0-9]+)(e[-+]?[0-9]+)?[ef]?|[0-9]+(e[-+]?[0-9]+)?[ef]|[0-9]+e[-+]?[0-9]+|0[nw]|0[NWnw][ef]", priority = 10)]
     Float,
 
-    /// Timestamp literal: `2024.01.15D12:30:00.000000000`, `2024.01.15D`,
-    /// `2024.01.15p`, `0p`, `0Np`
-    #[regex(r"(?&ymd)D(?&hmsn)|(?&ymd)p|(?&digits)p|0[NWnw]p")]
+    /// Timestamp literal: a number-like word whose first `D` or `T` is a `D`
+    /// with a `.` before it (`2024.01.15D12:30:00.000000000`, `2024.01.15D`),
+    /// or any with the type letter `p` (`2024.01.15p`, `5p`, `0Np`), which is
+    /// the timestamp q's timestamp reader makes of the word, or of the text
+    /// before its letter ([`crate::timespan`]). The parser checks that it
+    /// reads one (`2024.01.15D1:30` is an error). A `D` word ending in
+    /// another type's letter is no timestamp (`2024.01.15D12h`), and one
+    /// with a `:` before its `D`, or a clock with the letter `p` (`12:30p`),
+    /// a [`Token::Clock`] or an error.
+    #[regex(
+        r"([0-9](?&dayunit)*(\.|e\.[0-9])|\.[0-9])(\.|(?&dayunit)|e\.[0-9])*D[.:]*((?&step)*(?&daylast))?",
+        priority = 1
+    )]
+    #[regex(r"((?&textword))p", priority = 2)]
     Timestamp,
 
     /// Date literal: `2024.01.15`, `0Nd`, and any number-like word with the
@@ -90,11 +107,15 @@ pub enum Token {
     #[regex(r"0[Nn]g")]
     Guid,
 
-    /// Timespan literal: `1D`, `0D00`, `0D12:30:00.000000000`, `5n`, `0Nn`,
-    /// and a date read as the time since 2000.01.01, `2024.01.15n` (its
-    /// range, about 1708 to 2291, is not checked); a timespan written as a
-    /// clock is a [`Token::Clock`]
-    #[regex(r"[0-9]+D(?&hmsn)|(?&ymd)n|(?&digits)n|0[NWnw]n")]
+    /// Timespan literal: a number-like word whose first `D` or `T` is a `D`
+    /// without a `.` before it (`1D`, `0D12:30:00.000000000`), or any with
+    /// the type letter `n` (`5n`, `0Nn`, `2024.01.15n`), which is the
+    /// timespan q's timespan reader makes of the word, or of the text before
+    /// its letter ([`crate::timespan`]). The parser checks that it reads one
+    /// (`1D1:30` is an error). A timespan written as a clock is a
+    /// [`Token::Clock`] (`12:30n`).
+    #[regex(r"[0-9](?&dayunit)*D[.:]*((?&step)*(?&daylast))?", priority = 1)]
+    #[regex(r"((?&textword))n", priority = 2)]
     Timespan,
 
     /// Datetime literal: `2024.01.15T12:30:00.000`, `2024.01.15z`, `0Nz`
@@ -108,6 +129,9 @@ pub enum Token {
     /// none. The parser retypes it so (it never reaches the tree), and
     /// checks where it stands whether q reads it (`12:60` is no minute).
     #[regex(r"[0-9]{2,}:[.:]*(?&step)*e?", priority = 1)]
+    // A clock's `n` or `p` makes it a timespan or timestamp clock, not a
+    // textword's.
+    #[regex(r"[0-9]{2,}:[.:]*(?&step)*[np]", priority = 3)]
     Clock,
 
     /// Minute literal not written as a clock: `5u`, `0Nu`
@@ -700,7 +724,7 @@ mod tests {
     ("0D00", "Timespan"),
     ("0D1", "Timespan"),
     ("2000.01.01D0", "Timestamp"),
-    ("0D1:30", "Error"),
+    ("0D1:30", "Timespan"),     // the parser rejects it
     ("5n", "Timespan"),
     ("1.5n", "Timespan"),
     (".5n", "Timespan"),
@@ -711,7 +735,7 @@ mod tests {
     ("12.5p", "Timestamp"),
     ("1.5u", "Error"),
     ("1.5v", "Error"),
-    ("1.5.5n", "Error"),
+    ("1.5.5n", "Timespan"),     // ...and this
     ("0wu", "Minute"),
     ("12:30u", "Clock"),
     ("99:59", "Clock"),
@@ -728,7 +752,8 @@ mod tests {
     ("12:30:45:", "Clock"),
     ("100D12:", "Timespan"),
     ("2000.01.01D12:", "Timestamp"),
-    // A trailing `:` only after a whole time field (q 4.1).
+    // A trailing `:` only after a whole time field (q 4.1; a timestamp's and
+    // timespan's the parser checks).
     ("0D12:30:45:", "Timespan"),
     ("0D12:30:45.123456789:", "Timespan"),
     ("2000.01.01D12:30:45:", "Timestamp"),
@@ -738,6 +763,11 @@ mod tests {
     ("12:30:45v:", "Clock"),     // a letter then `:` makes a time
     ("12:30:45u:", "Clock"),
     ("12:30v", "Clock"),
+    ("12:30n", "Clock"),
+    ("12:30p", "Clock"),
+    ("1D12h", "Error"),        // a short's letter
+    ("2020.01.01D12:30:45t", "Error"),
+    ("1D12:30n", "Timespan"),
     ("12:30t", "Clock"),
     ("12:v", "Clock"),
     ("12:t", "Clock"),
@@ -774,11 +804,11 @@ mod tests {
     ("12:30:45:v", "Clock"),
     ("12:30:45t:", "Clock"),
     ("12:30:45.123:", "Clock"),
-    ("0D12:30:", "Error"),
-    ("0D1:", "Error"),
-    ("0D:", "Error"),
-    ("0D12:30:45.5:", "Error"),
-    ("2000.01.01D12:30:", "Error"),
+    ("0D12:30:", "Timespan"),   // the parser rejects these
+    ("0D1:", "Timespan"),
+    ("0D:", "Timespan"),
+    ("0D12:30:45.5:", "Timespan"),
+    ("2000.01.01D12:30:", "Timestamp"),
     ("2000.01.01T12:30:", "Error"),
     ("12:30:45.12:", "Clock"),
     ("12:30u:", "Clock"),

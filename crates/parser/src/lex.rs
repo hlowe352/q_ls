@@ -54,10 +54,10 @@ fn clock_kind(word: &str) -> SyntaxKind {
 /// (`-0Nc`, `-1s`). Any other word takes no sign, and is one bad word with
 /// it: a boolean or byte (`x -1b`, `-0x01`), or a word that is no literal
 /// (`x -1a`); after a sign, a file verb reads on ([`signed_word`]). A
-/// clock word takes the kind q types it as ([`clock_kind`]), a time written
-/// as digits or a date or month is an error where q rejects it
-/// ([`rejects_digits`], [`rejects_date`]), and a bad word q reads as text
-/// in a char or symbol vector is a [`SyntaxKind::TextWord`] (`1a`).
+/// clock word takes the kind q types it as ([`clock_kind`]); another word
+/// is an error where its type's reader rejects it ([`rejects`]), and a bad
+/// word q reads as text in a char or symbol vector is a
+/// [`SyntaxKind::TextWord`] (`1a`).
 fn word_kind(kind: SyntaxKind, text: &str, sign: bool, word: &str) -> SyntaxKind {
     let kind = match text {
         _ if kind == SyntaxKind::Clock => clock_kind(word),
@@ -69,8 +69,7 @@ fn word_kind(kind: SyntaxKind, text: &str, sign: bool, word: &str) -> SyntaxKind
         t if sign && kind == SyntaxKind::Date && t.contains('.') && !t.ends_with('d') => {
             SyntaxKind::Error
         }
-        t if rejects_digits(kind, t) => SyntaxKind::Error,
-        t if rejects_date(kind, t) => SyntaxKind::Error,
+        t if rejects(kind, t) => SyntaxKind::Error,
         _ => kind,
     };
     if kind == SyntaxKind::Error && q_lexer::is_text_word(word) {
@@ -80,49 +79,33 @@ fn word_kind(kind: SyntaxKind, text: &str, sign: bool, word: &str) -> SyntaxKind
     }
 }
 
-/// Whether q's date or month reader rejects `word` ([`q_lexer::date`]): a
-/// date or a month, by the text before its type letter (`2020.1.01d` is a
-/// date, `2020.02.30`, `5d` and `2020.01.13m` none), but a null or an
-/// infinity (`0Nd`, `0Wm`); or the date a timestamp, datetime or timespan
-/// is written from (`2021.02.29D12:00`), whose year, for a timestamp or
-/// timespan, must also lie in 1709 to 2290 (its nanoseconds since
-/// 2000.01.01 must fit).
-fn rejects_date(kind: SyntaxKind, word: &str) -> bool {
+/// Whether q's reader for the type `kind` rejects `text`, a word without
+/// its sign: the text before its type letter, or the whole word without one.
+/// A date or month has its date reader ([`q_lexer::date`]), a timestamp or
+/// timespan its timespan reader ([`q_lexer::timespan`]), and a time written
+/// as digits the clock readers' rule for digits
+/// ([`q_lexer::clock::reads_digits`]); a datetime is read only for its date,
+/// its first ten chars. A null or an infinity (`0Nd`, `0Wp`) needs no reader.
+fn rejects(kind: SyntaxKind, text: &str) -> bool {
     use SyntaxKind as K;
     use q_lexer::date::Reader;
-    let (reader, text) = match kind {
-        K::Date => (Reader::Date, word.strip_suffix('d').unwrap_or(word)),
-        K::Month => (Reader::Month, &word[..word.len() - 1]),
-        K::Timestamp | K::Datetime | K::Timespan
-            if word.get(4..5) == Some(".") && word.get(7..8) == Some(".") =>
-        {
-            (Reader::Date, &word[..10])
+    let lettered = |letter| text.strip_suffix(letter).unwrap_or(text);
+    let (read, reads): (&str, fn(&str) -> bool) = match kind {
+        K::Date => (lettered('d'), |t| Reader::Date.read(t).is_value()),
+        K::Month => (lettered('m'), |t| Reader::Month.read(t).is_value()),
+        K::Timestamp => (lettered('p'), |t| q_lexer::timespan::read(t).is_value()),
+        K::Timespan => (lettered('n'), |t| q_lexer::timespan::read(t).is_value()),
+        K::Time => (lettered('t'), |t| {
+            q_lexer::clock::reads_digits(t) != Some(false)
+        }),
+        K::Datetime => {
+            let text = lettered('z');
+            let date = text.get(..10).unwrap_or(text);
+            (date, |t| Reader::Date.read(t).is_value())
         }
         _ => return false,
     };
-    if matches!(text, "0N" | "0W" | "0n" | "0w") {
-        return false;
-    }
-    let ranged = matches!(kind, K::Timestamp | K::Timespan);
-    !reader.read(text).is_value()
-        || (ranged
-            && !text[..4]
-                .parse()
-                .is_ok_and(|y: u32| (1709..=2290).contains(&y)))
-}
-
-/// Whether q rejects `word`, a time, timespan or timestamp written as
-/// digits and a type letter (`1.60n` is fine, `2360t` is not;
-/// [`q_lexer::clock::reads_digits`]).
-fn rejects_digits(kind: SyntaxKind, word: &str) -> bool {
-    let timed = matches!(
-        kind,
-        SyntaxKind::Time | SyntaxKind::Timespan | SyntaxKind::Timestamp
-    );
-    timed
-        && word
-            .strip_suffix(['t', 'n', 'p'])
-            .is_some_and(|d| q_lexer::clock::reads_digits(d) == Some(false))
+    !matches!(read, "0N" | "0W" | "0n" | "0w") && !reads(read)
 }
 
 /// Whether `word` starts like a number: a digit, or `.` and a digit.
@@ -439,7 +422,7 @@ mod tests {
         ("-12:30:45.678", K::Time),      // 13 characters, sign and all
         ("-12:30:45.6789", K::Timespan), // 14
         ("-999:45v", K::Error),          // 9:99:45
-        ("12:30p", K::Error),            // a timestamp: not yet read
+        ("12:30p", K::Error),            // a timestamp clock: not yet read
         ("-1:23", K::Minute),            // after a sign, one hour digit
         ("-0:12u", K::Minute),
         ("-1:2", K::Error),

@@ -16,6 +16,7 @@
 pub mod clock;
 pub mod date;
 pub mod reading;
+pub mod timespan;
 pub mod token;
 
 pub use token::{Token, is_text_word};
