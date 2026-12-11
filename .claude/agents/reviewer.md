@@ -10,7 +10,7 @@ You report findings; you do not fix them.
 ## Before you start
 
 1. Read `CLAUDE.md` (architecture, q semantics, tests) and
-   `.claude/skills/q-check/SKILL.md` (how to check q behaviour).
+   `.claude/skills/q-check/SKILL.md` (how to sweep a rule through q).
 2. Run `git fetch`, then read the change and the code around it: the range
    you were given (a stacked PR's starts at its parent branch), else
    `git diff origin/main...HEAD`.
