@@ -10,7 +10,7 @@ use tower_lsp_server::{Client, LanguageServer};
 
 use crate::config::Configs;
 use crate::document::Document;
-use crate::scan::{SCANNED, find_git_root, read_q_file, root_for, scan, scanned};
+use crate::scan::{SCANNED, find_git_root, read_q_file, root_for, scan, scanned, watched_outside};
 use crate::workspace_index::{WorkspaceIndex, file_path};
 
 /// An indexed root: a workspace folder's git root (or the folder, outside
@@ -36,6 +36,10 @@ struct Root {
     /// as their own scans index them, and its landing leaves their paths
     /// be.
     skip: Vec<PathBuf>,
+    /// The files its scan reads outside it that are watched
+    /// ([`watched_outside`], as its last scan started): a change to one
+    /// scans it again.
+    outside: Vec<PathBuf>,
 }
 
 /// A scan to run: of `root`, numbered `id`, skipping the roots `skip`.
@@ -98,6 +102,7 @@ impl State {
         r.indexed = false;
         r.read.clear();
         r.skip.clone_from(&skip);
+        r.outside = watched_outside(&root);
         Scan {
             root,
             id: self.scans,
@@ -107,14 +112,19 @@ impl State {
 
     /// Start another scan of each root an ignore file in one of `dirs` can
     /// change: the innermost root holding the directory, and every root
-    /// inside it (an `.ignore` applies across a nested repository).
-    fn rescan(&mut self, dirs: &[PathBuf]) -> Vec<Scan> {
-        let holding: Vec<PathBuf> = dirs
-            .iter()
-            .filter_map(|dir| self.root_of(dir).map(Path::to_path_buf))
+    /// inside it (an `.ignore` applies across a nested repository); and of
+    /// each root that reads one of `files` outside it.
+    fn rescan(&mut self, dirs: &[PathBuf], files: &[PathBuf]) -> Vec<Scan> {
+        let mut picked: Vec<PathBuf> = (self.roots.iter())
+            .filter(|(_, root)| root.outside.iter().any(|f| files.contains(f)))
+            .map(|(path, _)| path.clone())
             .collect();
+        picked.extend(
+            dirs.iter()
+                .filter_map(|dir| self.root_of(dir).map(Path::to_path_buf)),
+        );
         self.start_scans(|path| {
-            holding.iter().any(|h| h == path) || dirs.iter().any(|dir| path.starts_with(dir))
+            picked.iter().any(|p| p == path) || dirs.iter().any(|dir| path.starts_with(dir))
         })
     }
 
@@ -278,23 +288,28 @@ impl QLanguageServer {
         }
     }
 
-    /// Have the client watch what each root's scan reads below it
-    /// ([`SCANNED`]), wherever the root lies, if it takes relative
-    /// patterns; else those files in its workspace folders. New watchers
-    /// are registered before the old ones go, so no change slips between.
+    /// Have the client watch what each root's scan reads, wherever the
+    /// root lies, if it takes relative patterns: below it ([`SCANNED`]),
+    /// and outside it, each file from its own directory. Else those files
+    /// below its workspace folders. New watchers are registered before the
+    /// old ones go, so no change slips between.
     async fn watch(&self) {
         let mut watch = self.watch.lock().await;
         let globs: Vec<GlobPattern> = if watch.relative {
             let st = self.state.read().await;
-            (st.roots.keys())
-                .filter_map(Uri::from_file_path)
-                .flat_map(|root| {
-                    SCANNED.map(|glob| {
-                        GlobPattern::Relative(RelativePattern {
-                            base_uri: OneOf::Right(root.clone()),
-                            pattern: glob.to_string(),
-                        })
-                    })
+            let below =
+                (st.roots.keys()).flat_map(|root| SCANNED.map(|glob| (root.as_path(), glob)));
+            let outside: BTreeSet<(&Path, &str)> = (st.roots.values())
+                .flat_map(|root| &root.outside)
+                .filter_map(|file| Some((file.parent()?, file.file_name()?.to_str()?)))
+                .collect();
+            below
+                .chain(outside)
+                .filter_map(|(base, pattern)| {
+                    Some(GlobPattern::Relative(RelativePattern {
+                        base_uri: OneOf::Right(Uri::from_file_path(base)?),
+                        pattern: pattern.to_string(),
+                    }))
                 })
                 .collect()
         } else {
@@ -595,8 +610,9 @@ impl LanguageServer for QLanguageServer {
     /// Disk changes: a `.q-ls.json` in a root reloads that config, or is
     /// forgotten where a scan would not find its directory; a `.q` file
     /// not open is re-read, or dropped where a scan would not find it: the
-    /// disk says which, whatever the event's type. If anything changed,
-    /// open documents' diagnostics are re-published.
+    /// disk says which, whatever the event's type. An ignore file scans
+    /// again each root it can change, within it or read from outside it.
+    /// If anything changed, open documents' diagnostics are re-published.
     async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
         // An atomic save reports a file twice (deleted, created): each
         // config loads once, each file is read once, and each root a changed
@@ -604,22 +620,21 @@ impl LanguageServer for QLanguageServer {
         let mut configs = BTreeSet::new();
         let mut files = HashMap::new();
         let mut ignores = BTreeSet::new();
+        let mut touched = Vec::new();
         for FileEvent { uri, .. } in params.changes {
-            match file_path(&uri) {
-                Some(path) if path.ends_with(".q-ls.json") => {
-                    configs.extend(path.parent().map(Path::to_path_buf));
-                }
-                Some(path) if path.ends_with(".gitignore") || path.ends_with(".ignore") => {
-                    ignores.extend(path.parent().map(Path::to_path_buf));
-                }
+            let Some(path) = file_path(&uri) else {
+                continue;
+            };
+            touched.push(path.clone());
+            if path.ends_with(".q-ls.json") {
+                configs.extend(path.parent().map(Path::to_path_buf));
+            } else if path.ends_with(".gitignore") || path.ends_with(".ignore") {
+                ignores.extend(path.parent().map(Path::to_path_buf));
+            } else if path.ends_with(".git/info/exclude") {
                 // A repository's excludes apply from its root.
-                Some(path) if path.ends_with(".git/info/exclude") => {
-                    ignores.extend(path.ancestors().nth(3).map(Path::to_path_buf));
-                }
-                Some(path) => {
-                    files.insert(uri, path);
-                }
-                None => {}
+                ignores.extend(path.ancestors().nth(3).map(Path::to_path_buf));
+            } else {
+                files.insert(uri, path);
             }
         }
         // One walk per root decides the whole batch. It holds the lock, so
@@ -655,7 +670,7 @@ impl LanguageServer for QLanguageServer {
             .into_iter()
             .filter(|dir| found.contains(dir))
             .collect();
-        let rescans = st.rescan(&ignores);
+        let rescans = st.rescan(&ignores, &touched);
         if changed || !rescans.is_empty() {
             Self::publish(&self.client, st, State::open_diagnostics).await;
         }
@@ -1085,7 +1100,7 @@ mod tests {
         .unwrap();
         assert!(suppressed(&st, "cfg") && suppressed(&st, "in"));
 
-        let rescans = st.rescan(std::slice::from_ref(&r));
+        let rescans = st.rescan(std::slice::from_ref(&r), &[]);
         let dirs: Vec<&PathBuf> = rescans.iter().map(|scan| &scan.root).collect();
         assert_eq!(dirs, [&r, &inner]);
         // A config loaded while the scans run is newer than their copies.
