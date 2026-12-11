@@ -58,10 +58,15 @@ fn time(rng: &mut Rng) -> String {
         _ => {
             // Mostly a two-digit hour and fields below 60.
             let field = |rng: &mut Rng| format!("{}{}", rng.below(6), rng.below(10));
-            let mut t = match rng.below(4) {
+            let mut t = match rng.below(5) {
                 0 => {
                     let h = 1 + rng.below(3);
                     format!("{}:{}", rng.digits(h), rng.digits(2))
+                }
+                // A char, then the seconds with no minutes (`12:305`).
+                1 => {
+                    let c = rng.pick(&["3", "a", ":", ".", "D"]);
+                    format!("{}:{c}{}", field(rng), field(rng))
                 }
                 _ => format!("{}:{}", field(rng), field(rng)),
             };

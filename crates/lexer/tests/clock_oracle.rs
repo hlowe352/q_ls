@@ -45,6 +45,18 @@ fn word(rng: &mut Rng) -> String {
                 _ => {}
             }
         }
+        // A char and two digits, which q reads after a two-digit hour as
+        // seconds without minutes (`12:305`), perhaps then a fraction.
+        3 => {
+            w.push(b"0123456789aD:x."[rng.below(15)].into());
+            w += &rng.digits(2);
+            if rng.below(2) == 0 {
+                w.push('.');
+                let n = rng.below(11);
+                w += &rng.digits(n);
+                w += ["", "", "a", ":", "."][rng.below(5)];
+            }
+        }
         _ => {
             w += &rng.digits(2);
             // The separator before the seconds: any char but a digit.

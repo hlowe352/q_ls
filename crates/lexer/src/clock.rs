@@ -17,8 +17,9 @@
 //! text after it, the others for `:`, then perhaps two minute digits and
 //! what follows them, unless that starts with a digit after a longer hour
 //! than one digit (the timespan reader for an hour of up to ten digits, the
-//! time reader except as below). On other text, q's readers take fields
-//! by position in ways not modelled here, so the reading is
+//! time reader except as below), and for seconds without minutes (below). On
+//! other text, q's readers take fields by position in ways not modelled
+//! here, so the reading is
 //! [`Reading::Unknown`]: an hour with a `D` in it (`"N"$"1D10:"`), say.
 //!
 //! The rules, checked against q's casts over a few million strings:
@@ -45,22 +46,27 @@
 //! - A timespan reads a long hour, of 4 to 9 digits, as days, a char it
 //!   skips (the day mark's place), and two hour digits (`1010:` is 34
 //!   hours, `1D10:`); it rejects one of 3 or 10 digits. It is computed in
-//!   64 bits and wraps, its null rejected.
+//!   64 bits and wraps, its null rejected. A `D` anywhere after the hour
+//!   is its day mark, rejected (`12:30D45`, `12:D05`), but after a day
+//!   (`1D12:30D45`, [`crate::timespan`]).
 //! - The second and time readers read `H:` only for an hour of two to four
 //!   digits. In the second reader's `H:MM` a longer hour holds its
 //!   own minutes, and `MM` is then the seconds (`123:45` is `01:23:45`).
+//! - The second, time and timespan readers read a two-digit hour, its `:`,
+//!   any char but a `.`, and two digits alone as that hour and those
+//!   seconds, with no minutes (`12:305` and `12:a05` are 12:00:05, `12:060`
+//!   is rejected); the time and timespan readers then take a fraction
+//!   (`12:305.5`).
 //! - Any char after the minutes separates them from two-digit seconds
 //!   (`12:30:45`, `00:11n05`), and without the seconds the clock is
 //!   rejected (`12:30:`, `12:30u:`); but a time or timespan reads a `.`
-//!   there as a fraction's point (`12:30.5`), and a timespan rejects a `D`,
-//!   its day mark.
+//!   there as a fraction's point (`12:30.5`).
 //! - After the seconds, the second reader ignores the tail; the time reader
 //!   reads a fraction's first 3 digits and the timespan reader its first 9,
 //!   padded with zeros (`.5` is half a second). Anything after a fraction
 //!   needs all those digits, and is then ignored (`12:30:45.678:` is a
-//!   time, `12:30:45.6:` none). The timespan reader takes no `D`, its day
-//!   mark, anywhere after them, and after a two-digit hour only a fraction
-//!   straight after them. Otherwise the time and timespan readers find a
+//!   time, `12:30:45.6:` none). The timespan reader takes after a
+//!   two-digit hour only a fraction straight after them. Otherwise the time and timespan readers find a
 //!   fraction at the first `.` after the seconds (`12:30:45a.5`), or for a
 //!   time after a two-digit hour at a `:` straight after them
 //!   (`12:30:45:5`), and without one ignore the tail (`12:30:45ab`).
@@ -139,13 +145,22 @@ impl Reader {
         if !text.bytes().all(|b| b.is_ascii_graphic()) {
             return Reading::Unknown;
         }
-        let reading = if self == Reader::Time && !text.contains(':') {
+        // A timespan's `D` is its day mark: `timespan::read` splits a day
+        // there, and no clock is a day, so a `D` after the hour is rejected
+        // (`12:30D45`, `12:D05`), but after a day ([`time_of_day`]).
+        let reading = if self == Reader::Timespan
+            && split_hour(text).is_some_and(|(_, rest)| rest.contains('D'))
+        {
+            Reading::Rejected
+        } else if self == Reader::Time && !text.contains(':') {
             time_digits(text)
         } else if self == Reader::Minute {
             let Some((hour, rest)) = split_hour(text) else {
                 return Reading::Unknown;
             };
             minutes(hour, rest).map_or(Reading::Rejected, Reading::Value)
+        } else if let Some(reading) = self.read_unminuted(text) {
+            reading
         } else if let Some(reading) = self.read_packed(text) {
             reading
         } else {
@@ -203,11 +218,6 @@ impl Reader {
         let Some(minutes) = self.in_minutes(hours, minute) else {
             return Reading::Rejected;
         };
-        // A timespan rejects a `D` after the minutes, its day mark, but after
-        // a day (`12:30D45`, `1D12:30D45`).
-        if self == Reader::Timespan && !after_day && (sep == 'D' || rest.contains('D')) {
-            return Reading::Rejected;
-        }
         // A time or timespan reads a `.` after the minutes, or one char
         // later after a one-digit hour's, as the point of a fraction to the
         // end (`12:30.5`, `1:30.5`, `1:30a.5`); anything after that fraction
@@ -280,6 +290,23 @@ impl Reader {
             }
             _ => None,
         }
+    }
+
+    /// The second, time or timespan reader's reading of a two-digit hour,
+    /// its `:`, any char but a `.`, and two seconds digits, which q reads
+    /// with no minutes (`12:305` and `12:a05` are 12:00:05), then nothing
+    /// or, but for the second reader, a `.` and a fraction (`12:305.5`).
+    /// None for other text.
+    fn read_unminuted(self, text: &str) -> Option<Reading> {
+        let (hour, rest) = split_hour(text).filter(|(hour, _)| hour.len() == 2)?;
+        let (s, after) = two_digits(rest.strip_prefix(|c: char| c != '.')?)?;
+        let f = match after.strip_prefix('.') {
+            None if after.is_empty() => Some(0),
+            Some(f) if self != Reader::Second => fraction(f, self.fraction_digits()),
+            Some(_) => None,
+            None => return None,
+        };
+        Some(f.map_or(Reading::Rejected, |f| self.hms(number(hour), 0, s, f)))
     }
 
     /// The time reader's reading of `text` with a 5- or 8-digit hour, whose
@@ -410,10 +437,14 @@ fn time_digits(text: &str) -> Reading {
 
 /// What the timespan reader makes of a clock after a day and its `D`
 /// ([`crate::timespan`]): one with a two-digit hour, read as after an hour
-/// with days, and no day mark (`1D12:30:45a.5`, `1D12:30D45`).
+/// with days, and no day mark (`1D12:30:45a.5`, `1D12:30D45`), or with no
+/// minutes (`1D12:305`).
 pub(crate) fn time_of_day(text: &str) -> Reading {
     if split_hour(text).is_none_or(|(hour, _)| hour.len() != 2) {
         return Reading::Rejected;
+    }
+    if let Some(reading) = Reader::Timespan.read_unminuted(text) {
+        return reading;
     }
     match Clock::scan(text) {
         Some(clock) => Reader::Timespan.read_clock(&clock, true),
@@ -662,6 +693,19 @@ mod tests {
         (Reader::Time, "00227:", None),
         (Reader::Time, "00260:43", None),
         (Reader::Time, "00227:30a45.5", Some(819_045_500)), // read as a long hour
+        (Reader::Second, "12:305", Some(43_205)),         // no minutes: 12:00:05
+        (Reader::Second, "12:a05", Some(43_205)),
+        (Reader::Second, "12:345", Some(43_245)),
+        (Reader::Second, "12:060", None),                 // ...seconds below 60
+        (Reader::Second, "12:305.5", None),               // ...no fraction
+        (Reader::Time, "12:305.5", Some(43_205_500)),     // ...but a time's
+        (Reader::Time, "12:305.123a", Some(43_205_123)),
+        (Reader::Time, "12:305.12a", None),
+        (Reader::Timespan, "99:305", Some(356_405_000_000_000)),
+        (Reader::Timespan, "12:305.123456789a", Some(43_205_123_456_789)),
+        (Reader::Timespan, "12:D05", None),               // ...a `D`, a timespan's day mark
+        (Reader::Timespan, "12:305.123456789D", None),
+        (Reader::Second, "12:D05", Some(43_205)),
         (Reader::Time, "99", Some(356_400_000)),         // digits by count
         (Reader::Time, ".5", Some(500)),
         (Reader::Time, "12.", Some(43_200_000)),
@@ -703,6 +747,8 @@ mod tests {
         (Reader::Timespan, "12:30:45.123456789xD", None), // ...but its day mark
         (Reader::Timespan, "12:30:", None),
         (Reader::Timespan, "1010:", Some(122_400_000_000_000)), // 1 day, 10 hours
+        (Reader::Timespan, "12345678901:30D45", None),
+        (Reader::Timespan, "1:30a45D.", None),
         (Reader::Timespan, "1234:30:45.6789", Some(210_645_678_900_000)),
         (Reader::Timespan, "1234:45", Some(211_500_000_000_000)), // no minutes in the hour
         (Reader::Timespan, "1234:30:45a.5", Some(210_645_500_000_000)), // a found fraction
@@ -754,13 +800,13 @@ mod tests {
     fn unknown() {
         for (reader, text) in [
             (Reader::Timespan, "1:30a45a.5"), // null; `1:30a45b.5` is 01:30:45.5
-            (Reader::Second, "12:345"),       // q reads 12:00:45
             (Reader::Time, "00227:4312"),     // digits after a 5-digit hour's field
+            (Reader::Second, "12:3055"),      // a digit after the minutes (#403)
             (Reader::Time, "1234:30.45"),
             (Reader::Time, "123:30.45"),        // q reads 01:23:30.450
             (Reader::Timespan, "12345678901:"), // a timespan's 11-digit hour
-            (Reader::Second, "12:301"),         // digits after the minutes
-            (Reader::Time, "12:30.45:"),        // ...or a fraction of them
+            (Reader::Timespan, "1D10:"),        // a `D` in the hour
+            (Reader::Time, "12:30.45:"),        // a `:` after a fraction of the minutes
             (Reader::Second, "12:30 "),         // a cast trims spaces
             (Reader::Time, "12:30:45 "),
             (Reader::Minute, " 12:30"),

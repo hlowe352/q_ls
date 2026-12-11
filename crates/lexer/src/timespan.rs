@@ -178,6 +178,11 @@ mod tests {
         ("0D06:42a164.26", Some(24_136_260_000_000)),    // ...and a found fraction
         ("0D12:30:45D", Some(45_045_000_000_000)),        // a `D` is no day mark
         ("0D16:08D20x7", Some(58_100_000_000_000)),
+        ("1D12:305", Some(129_605_000_000_000)),          // no minutes: 12:00:05
+        ("0D12:a05.5", Some(43_205_500_000_000)),
+        ("0D12:060", None),
+        ("0D01:152", Some(3_652_000_000_000)),
+        ("1D12:D05.5", Some(129_605_500_000_000)),       // ...a `D` no day mark
         ("12T12:30", Some(1_081_800_000_000_000)),       // a `T` before a clock: a day mark
         ("2020.01.01T12:30", Some(631_197_000_000_000_000)),
         ("12T1230", None),                               // ...before none, rejected
@@ -232,8 +237,8 @@ mod tests {
     #[test]
     fn unknown() {
         for text in [
-            "0D01:152",          // q reads 01:00:52
-            "0D123456789012345", // ...and 12:34:56.789012345
+            "0D123456789012345", // q reads 12:34:56.789012345
+            "0D12:3055",         // a digit after the minutes (#403)
             "06.1.48D",          // a date the date reader doesn't model
         ] {
             assert_eq!(read(text), Reading::Unknown, "{text:?}");
