@@ -84,14 +84,17 @@ fn time(rng: &mut Rng) -> String {
     t
 }
 
-/// Timespan-like text: a day, `D` and a time, or either alone; perhaps
-/// signed.
+/// Timespan-like text: a day, a `D` or `T` and a time, or either alone;
+/// perhaps signed.
 fn text(rng: &mut Rng) -> String {
     let sign = if rng.below(4) == 0 { "-" } else { "" };
     match rng.below(4) {
         0 => format!("{sign}{}", day(rng)),
         1 => format!("{sign}{}", time(rng)),
-        _ => format!("{sign}{}D{}", day(rng), time(rng)),
+        _ => {
+            let mark = pick(rng, &["D", "D", "T"]);
+            format!("{sign}{}{mark}{}", day(rng), time(rng))
+        }
     }
 }
 
@@ -103,7 +106,7 @@ fn timespan_reader_matches_q() {
     };
     let mut rng = Rng(0x5d1c_8e3b_27a4_f069);
     let mut texts: Vec<String> = std::iter::repeat_with(|| text(&mut rng))
-        .take(20_000)
+        .take(25_000)
         .collect();
     texts.retain(|t| !matches!(t.as_str(), "" | "-"));
     texts.sort();

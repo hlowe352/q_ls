@@ -116,8 +116,8 @@ const READ: [Ty; 6] = [
 
 /// Does q read `word` whole, letter and all, to a value as an item of a
 /// `ty` vector, as it reads an item before the last? By `ty`'s reader
-/// ([`q_lexer::date`], [`q_lexer::clock`]; a timestamp vector reads a
-/// clock as a timespan, its time of day), where modelled: `100:30:45t 0N`
+/// ([`q_lexer::date`], [`q_lexer::clock`], [`q_lexer::timespan`], which
+/// reads a timestamp too), where modelled: `100:30:45t 0N`
 /// is a time vector, though `100:30:45t` alone is no time, and
 /// `2020.01.01a 2020.01.02` a date vector, though `2020.01.01a` alone is no
 /// date. q rejects nearly all text the readers don't model.
@@ -128,7 +128,7 @@ fn reads_whole(ty: Ty, word: &str) -> bool {
         Ty::Minute => Reader::Minute.read(word),
         Ty::Second => Reader::Second.read(word),
         Ty::Time => Reader::Time.read(word),
-        Ty::Timespan | Ty::Timestamp => Reader::Timespan.read(word),
+        Ty::Timespan | Ty::Timestamp => q_lexer::timespan::read(word),
         _ => return false,
     };
     reading.is_value()
@@ -142,13 +142,14 @@ fn reads_own(word: &str) -> bool {
 }
 
 /// Is a literal token a clock word (`12:30`, `12:30D45v`; not `5u` or the
-/// day timespan `0D12:30`, whose `D` comes before its `:`)?
+/// day timespan `0D12:30` or `0T12:30n`, whose day mark comes before its
+/// `:`)?
 fn is_clock_word(kind: SyntaxKind, text: &str) -> bool {
     use SyntaxKind as K;
     let colon = text.find(':');
     matches!(kind, K::Minute | K::Second | K::Time | K::Timespan)
         && colon.is_some()
-        && text.find('D').is_none_or(|d| colon < Some(d))
+        && text.find(['D', 'T']).is_none_or(|d| colon < Some(d))
 }
 
 /// Is a literal token a clock word q can't read alone (`12:60`, `12:30:v`,
