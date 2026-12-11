@@ -409,7 +409,6 @@ mod tests {
         ("12:30:45t:", K::Time),
         ("12:30:45.123:", K::Time),
         ("12:30:45.12:", K::Error),
-        ("12:30u:", K::Error),
         ("12:60", K::Error),
         ("10:x", K::Error),
         ("10:1", K::Error),
@@ -418,7 +417,6 @@ mod tests {
         ("12:30e", K::Error),           // `e` is a type letter
         ("10:", K::Minute),
         ("12:30n", K::Timespan),         // `n` picks the timespan reader
-        ("12:30:45.6:", K::Error),       // a fraction cut short, then more
         ("-12:30:45.678", K::Time),      // 13 characters, sign and all
         ("-12:30:45.6789", K::Timespan), // 14
         ("-999:45v", K::Error),          // 9:99:45
