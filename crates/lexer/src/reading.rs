@@ -47,6 +47,10 @@ impl Reading {
     }
 }
 
+/// Seconds from 1970.01.01, where q's readers count seconds from, to
+/// 2000.01.01, where its temporal types count from.
+pub(crate) const EPOCH_2000: i64 = 946_684_800;
+
 /// `digits`, a few ASCII digits, as a number.
 pub(crate) fn number(digits: &str) -> i64 {
     digits.bytes().fold(0, |n, d| n * 10 + i64::from(d - b'0'))

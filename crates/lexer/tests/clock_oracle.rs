@@ -173,10 +173,9 @@ fn clock_literals_match_q() {
     );
 }
 
-/// q 4.1 as the oracle for [`q_lexer::clock::reads_digits`]: random digits
-/// with perhaps a fraction, each read by `"T"$` and `"N"$` and as a literal
-/// with the type letters `t`, `n` and `p`: q reads each to a value exactly
-/// where the model says so. Skipped without q.
+/// q 4.1 as the oracle for the time reader on digits: random digits with
+/// perhaps a fraction, each read by `"T"$` and as a literal with the type
+/// letter `t`, to the value the model reads. Skipped without q.
 #[test]
 fn digits_against_q() {
     let Some(q) = q_bin() else {
@@ -208,26 +207,29 @@ fn digits_against_q() {
             t
         })
         .collect();
-    // `0n` is the float null, no timespan.
-    texts.retain(|t| t != "0");
     texts.sort();
     texts.dedup();
     let list = texts.iter().map(|t| qstr(t)).collect::<Vec<_>>().join(";");
     let script = format!(
-        "ok:{{not null x}};\n\
-         lit:{{@[{{not null value x}};x;0b]}};\n\
-         -1 {{raze string (ok \"T\"$x;ok \"N\"$x;lit x,\"t\";lit x,\"n\";lit x,\"p\")}} each ({list});"
+        "s:{{$[null x;\"err\";string `long$x]}};\n\
+         lit:{{@[{{s value x}};x;\"err\"]}};\n\
+         -1 {{s[\"T\"$x],\"|\",lit x,\"t\"}} each ({list});"
     );
     let out = run_q(&q, &script).expect("q runs the script");
     let (mut values, mut rejected) = (0, 0);
     for (text, line) in texts.iter().zip(out.lines()) {
-        let Some(reads) = q_lexer::clock::reads_digits(text) else {
-            continue;
+        let shown = match Reader::Time.read(text) {
+            Reading::Value(v) => v.to_string(),
+            Reading::Rejected => "err".to_string(),
+            Reading::Unknown => continue,
         };
-        let want = if reads { "11111" } else { "00000" };
-        assert_eq!(line, want, "{text:?}: casts T, N, literals t, n, p");
-        values += usize::from(reads);
-        rejected += usize::from(!reads);
+        assert_eq!(
+            line,
+            format!("{shown}|{shown}"),
+            "{text:?}: cast T, literal t"
+        );
+        values += usize::from(shown != "err");
+        rejected += usize::from(shown == "err");
     }
     assert!(
         values > 500 && rejected > 500,

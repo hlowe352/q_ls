@@ -44,6 +44,11 @@ impl Rng {
         (self.0 % n as u64) as usize
     }
 
+    /// One of `items`.
+    pub fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
+        items[self.below(items.len())]
+    }
+
     /// `n` random digits.
     pub fn digits(&mut self, n: usize) -> String {
         (0..n)

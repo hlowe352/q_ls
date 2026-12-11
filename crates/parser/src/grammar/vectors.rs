@@ -26,7 +26,7 @@
 //! 3. **q reads each item of a month or date vector, and each clock word,
 //!    as the vector's type** ([`reads_whole`]): whole, letter and all, by
 //!    that type's reader (a timestamp vector's is the timespan reader, for
-//!    a clock), but for a lettered last item, which its own reader reads
+//!    a clock or an instant), but for a lettered last item, which its own reader reads
 //!    without its letter, as alone. So `100:30:45t 0N` is a time vector
 //!    though `100:30:45t` alone is an error, `12:30:v 00:00u` a minute
 //!    vector (the minute reader ignores what follows `12:30`), and
@@ -371,6 +371,9 @@ fn fits(ty: Ty, item: &Item) -> bool {
         // `1 12:00` is a minute vector.
         (Ty::Short | Ty::Int | Long | Ty::Minute | Ty::Second, _) => item.ty == Long,
         (Real | Float | Time, _) => matches!(item.ty, Long | Float),
+        // q reads an instant by the timespan reader, a datetime's `T` as its
+        // day mark (`2020.01.01T12:30 1D`; not `2020.01.01T:: 1D`).
+        (Timestamp | Timespan, Form::Instant) => item.reads(ty),
         (Timestamp | Timespan, _) => true,
         (Datetime, _) => matches!(item.ty, Timestamp | Date | Datetime),
     }

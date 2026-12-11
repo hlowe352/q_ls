@@ -15,6 +15,7 @@
 
 pub mod clock;
 pub mod date;
+pub mod datetime;
 pub mod reading;
 pub mod timespan;
 pub mod token;

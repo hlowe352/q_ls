@@ -16,14 +16,8 @@ use logos::Logos;
 #[logos(subpattern ymd = r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}")]
 // Digits with perhaps a fraction, which q reads by count with the type
 // letter `t` (`1234t` is 12:34, `1.5t` an hour and half a second; see
-// `crate::clock::reads_digits`).
+// `crate::clock::Reader::Time`).
 #[logos(subpattern digits = r"[0-9]+(\.[0-9]*)?|\.[0-9]+")]
-// Time after `T` (milliseconds): a bare hour (`T0`), or `hh:mm:ss.fff` cut
-// short (`T12:30`). q reads fixed-width fields, so a trailing `:` may
-// follow only a whole field: the hour, the seconds, or a fraction at full
-// precision (`T12:`, `T12:30:45:`, `T12:30:45.123:`, but not `T12:30:`).
-// q also takes a bare `T:`.
-#[logos(subpattern hmsm = r"(:|[0-9]{1,2}|[0-9]{2}:([0-5][0-9](:[0-5][0-9](:|\.[0-9]{0,2}|\.[0-9]{3,}:?)?)?)?)?")]
 // A number-like word (`2b`, `1e-5`, `12:30v`) is a digit and a run of
 // steps: a letter or digit, where an `e` takes the next char with it (a
 // letter, digit or `-`, or a `+` or `.` before a digit); then any `.`s and
@@ -31,12 +25,12 @@ use logos::Logos;
 // `1e.h` is the real `1e` applied to `.h` and `1e+` is `1e` then `+`, but
 // `1ee.h`, `1e-.h` and `12::2` are each one bad word.
 #[logos(subpattern step = r"([0-9A-Za-df-z]|e([0-9A-Za-z-]|[+.][0-9]))[.:]*")]
-// A step before a word's day mark `D`: no `.`, `:`, `D` or `T`, which q
-// reads as its date and time separators.
+// A step before a word's day mark `D` or `T`: no `.`, `:`, `D` or `T`,
+// which q reads as its date and time separators.
 #[logos(subpattern dayunit = r"[0-9A-CE-SU-Za-df-z]|e([0-9A-CE-SU-Za-z-]|\+[0-9])")]
-// The last step of a word with a `D`: a type letter there types the word
-// (`1D12h` is a short's), but one before a last `.` or `:` doesn't (q reads
-// `1D12:30:45h.` as a timespan).
+// The last step of a word with a `D` or `T`: a type letter there types the
+// word (`1D12h` is a short's), but one before a last `.` or `:` doesn't (q
+// reads `1D12:30:45h.` as a timespan).
 #[logos(subpattern daylast = r"([0-9A-Zakloqrwxy]|e([0-9A-Zakloqrwxy-]|[+.][0-9]))[.:]*|[a-df-z][.:]")]
 // A number-like word a type letter can end: any but one q reads as a byte,
 // whose second char is `x` (`1xc` and `1xs` are errors, `0xc` the byte
@@ -118,8 +112,18 @@ pub enum Token {
     #[regex(r"((?&textword))n", priority = 2)]
     Timespan,
 
-    /// Datetime literal: `2024.01.15T12:30:00.000`, `2024.01.15z`, `0Nz`
-    #[regex(r"(?&ymd)T(?&hmsm)|(?&ymd)z|0[NWnw]z")]
+    /// Datetime literal: a number-like word whose first `D` or `T` is a `T`
+    /// (`2024.01.15T12:30:00.000`, `2024.01.T`), or any with the type letter
+    /// `z` (`2024.01.15z`, `0Nz`, `2024.01.15D12z`), which is the datetime
+    /// q's datetime reader makes of the word, or of the text before its
+    /// letter ([`crate::datetime`]). The parser checks that it reads one
+    /// (`2024.01.15T1:30` is an error). A clock with the letter `z`
+    /// (`12:30z`) is a [`Token::Clock`].
+    #[regex(
+        r"([0-9]|\.[0-9])(\.|(?&dayunit)|e\.[0-9])*T[.:]*((?&step)*(?&daylast))?",
+        priority = 1
+    )]
+    #[regex(r"((?&textword))z", priority = 2)]
     Datetime,
 
     /// A clock word: two or more digits, `:`, and the rest of a number-like
@@ -129,9 +133,9 @@ pub enum Token {
     /// none. The parser retypes it so (it never reaches the tree), and
     /// checks where it stands whether q reads it (`12:60` is no minute).
     #[regex(r"[0-9]{2,}:[.:]*(?&step)*e?", priority = 1)]
-    // A clock's `n` or `p` makes it a timespan or timestamp clock, not a
-    // textword's.
-    #[regex(r"[0-9]{2,}:[.:]*(?&step)*[np]", priority = 3)]
+    // A clock's `n`, `p` or `z` makes it a timespan, timestamp or datetime
+    // clock, not a textword's.
+    #[regex(r"[0-9]{2,}:[.:]*(?&step)*[npz]", priority = 3)]
     Clock,
 
     /// Minute literal not written as a clock: `5u`, `0Nu`
@@ -597,6 +601,13 @@ mod tests {
     ("5d", "Date"),           // ...and this
     ("1e5d", "Date"),
     ("2024.01.15z", "Datetime"),
+    ("2024.01.T", "Datetime"),      // the reader decides, the parser checks
+    ("1.5T.", "Datetime"),
+    ("20240115z", "Datetime"),
+    ("2024.01.15D12z", "Datetime"), // a last `z` types the word
+    ("2024.01.15T12:30:45h.", "Datetime"),
+    ("2024.01.15T12h", "Error"),    // a short's letter
+    ("12:30z", "Clock"),
     ("2024.01.15p", "Timestamp"),
     ("2024.01.15n", "Timespan"),
     ("2024.01.15t", "Error"),
@@ -809,7 +820,7 @@ mod tests {
     ("0D:", "Timespan"),
     ("0D12:30:45.5:", "Timespan"),
     ("2000.01.01D12:30:", "Timestamp"),
-    ("2000.01.01T12:30:", "Error"),
+    ("2000.01.01T12:30:", "Datetime"),
     ("12:30:45.12:", "Clock"),
     ("12:30u:", "Clock"),
     // Only a time can end in `:`; `0:`, `1:` and `2:` are file verbs.
