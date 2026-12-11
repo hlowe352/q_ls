@@ -17,6 +17,10 @@
 //!   a timespan written as a clock is ([`crate::clock`]) after a day: its
 //!   seconds take any tail, and a `D` there is no day mark (`1D12:30:45D`);
 //!   any other clock it rejects (`1D1:30`).
+//! - A first `T` that no `:` precedes is a day mark as a `D` is, before a
+//!   clock (`12T12:30` is `12D12:30`); before none, or with a `D`
+//!   anywhere, the text is rejected (`12T1230`, `2020.01.01T`,
+//!   `1T12:30D`). One after a `:` is the clock's.
 //! - Ten chars with a `.` at index 4 and 7 are a date as above, whole:
 //!   `2020.01.01`, and `2020.01.1D` none (but `2020.1.1D` is).
 //! - Other text without a `D` is a clock ([`clock::Reader::Timespan`]:
@@ -48,7 +52,17 @@ pub fn read(text: &str) -> Reading {
         if text.len() == 10 && text.get(4..5) == Some(".") && text.get(7..8) == Some(".") {
             return date(text).map(|days| days * DAY);
         }
-        match text.split_once('D') {
+        // A `T` that no `:` precedes is a day mark too, before a clock
+        // (`12T12:30`); before none, or with a `D` anywhere, q rejects it
+        // (`12T1230`, `1T12:30D`).
+        let t_mark = text
+            .find(['D', 'T'])
+            .filter(|&i| text.as_bytes()[i] == b'T' && !text[..i].contains(':'));
+        if t_mark.is_some_and(|t| !text[t..].contains(':') || text.contains('D')) {
+            return Reading::Rejected;
+        }
+        let mark = t_mark.or_else(|| text.find('D'));
+        match mark.map(|i| (&text[..i], &text[i + 1..])) {
             Some((day, time)) => match (days(day), time_of_day(time)) {
                 (Reading::Value(days), Reading::Value(time)) => {
                     Reading::Value(days.wrapping_mul(DAY).wrapping_add(time))
@@ -164,6 +178,11 @@ mod tests {
         ("0D06:42a164.26", Some(24_136_260_000_000)),    // ...and a found fraction
         ("0D12:30:45D", Some(45_045_000_000_000)),        // a `D` is no day mark
         ("0D16:08D20x7", Some(58_100_000_000_000)),
+        ("12T12:30", Some(1_081_800_000_000_000)),       // a `T` before a clock: a day mark
+        ("2020.01.01T12:30", Some(631_197_000_000_000_000)),
+        ("12T1230", None),                               // ...before none, rejected
+        ("2020.01.01T", None),
+        ("1T12:30:45D", None),                           // ...and with a `D`
         ("0D1:30", None),                                // other hours
         ("0D123:30", None),
         ("0D:", None),
