@@ -507,6 +507,8 @@ mod tests {
         ("5v 12:00", None),
         ("12:00 5t", Some(Ty::Time)),
         ("12:30v 12:00", Some(Ty::Minute)),             // a letter earlier is ignored
+        ("12:30p 12:00", Some(Ty::Minute)),
+        ("12:30:45n 12:00", Some(Ty::Second)),
         ("12:00 12:30v", Some(Ty::Second)),             // ...and decides last
         ("12:30:45.678u 12:00", Some(Ty::Time)),
         ("12:v 12:00", None),                           // ...if a whole clock precedes it

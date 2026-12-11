@@ -35,8 +35,9 @@ use logos::Logos;
 // reads as its date and time separators.
 #[logos(subpattern dayunit = r"[0-9A-CE-SU-Za-df-z]|e([0-9A-CE-SU-Za-z-]|\+[0-9])")]
 // The last step of a word with a `D`: a type letter there types the word
-// (`1D12h` is a short's).
-#[logos(subpattern daylast = r"([0-9A-Zakloqrwxy]|e([0-9A-Zakloqrwxy-]|[+.][0-9]))[.:]*")]
+// (`1D12h` is a short's), but one before a last `.` or `:` doesn't (q reads
+// `1D12:30:45h.` as a timespan).
+#[logos(subpattern daylast = r"([0-9A-Zakloqrwxy]|e([0-9A-Zakloqrwxy-]|[+.][0-9]))[.:]*|[a-df-z][.:]")]
 // A number-like word a type letter can end: any but one q reads as a byte,
 // whose second char is `x` (`1xc` and `1xs` are errors, `0xc` the byte
 // `0x0c`).

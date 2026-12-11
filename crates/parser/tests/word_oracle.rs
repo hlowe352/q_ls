@@ -1,7 +1,7 @@
 //! q 4.1 as the oracle for which timestamp- and timespan-like words are
-//! literals: each word of `DAYS`, a `D` and `TIMES`, with each ending of
-//! `ENDINGS` (every letter, a type letter typing the word as its type), must
-//! parse in q-ls iff it does in q. The readers' own oracles check values;
+//! literals: each word of `DAYS`, a `D` and `TIMES`, bare or with an ending
+//! (`endings`: a type letter last types the word as its type, but not before
+//! a last `.` or `:`), must parse in q-ls iff it does in q. The readers' own oracles check values;
 //! this checks how the lexer and parser type and read whole words.
 //!
 //! Needs a q binary (see `q_test_support::q_bin`) and is skipped without
@@ -24,9 +24,27 @@ const TIMES: &[&str] = &[
     "12:30:45a",
 ];
 
-/// Endings q's datetime reader decides (`z`, the separator `T`) are left
-/// for its oracle.
+/// Chars that end a word. Those q's datetime reader decides (`z`, the
+/// separator `T`) are left for its oracle.
 const ENDINGS: &str = "abcdefghijklmnopqrstuvwxy.:D";
+
+/// Each char of `ENDINGS`, and each letter followed by a `.`, `:`, digit or
+/// itself.
+fn endings() -> impl Iterator<Item = String> {
+    let single = ENDINGS.chars().map(String::from);
+    let pairs = ENDINGS
+        .chars()
+        .filter(char::is_ascii_lowercase)
+        .flat_map(|c| {
+            [
+                format!("{c}."),
+                format!("{c}:"),
+                format!("{c}5"),
+                format!("{c}{c}"),
+            ]
+        });
+    single.chain(pairs)
+}
 
 #[test]
 fn day_words_match_q() {
@@ -38,7 +56,7 @@ fn day_words_match_q() {
         .iter()
         .flat_map(|day| TIMES.iter().map(move |time| format!("{day}D{time}")))
         .flat_map(|word| {
-            std::iter::once(word.clone()).chain(ENDINGS.chars().map(move |c| format!("{word}{c}")))
+            std::iter::once(word.clone()).chain(endings().map(move |e| format!("{word}{e}")))
         })
         .collect();
     let list = words.iter().map(|w| qstr(w)).collect::<Vec<_>>().join(";");
