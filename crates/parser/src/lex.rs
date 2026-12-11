@@ -439,6 +439,14 @@ mod tests {
         ("-1:30:00.5", K::Time),
         ("00227:43:42", K::Time),        // 002:27, :43, then .42
         ("00260:43:42", K::Error),       // ...its minutes past 59
+        ("12:305v", K::Second),          // no minutes: 12:00:05 (#394)
+        ("12:a05t", K::Time),
+        ("12:305.5n", K::Timespan),
+        ("12:305", K::Minute),           // the minute reader's 12:30
+        ("12:060v", K::Error),           // ...seconds below 60
+        ("12:305.5v", K::Error),         // ...no fraction for a second
+        ("12:3055n", K::Error),
+        ("123:305n", K::Error),
     ];
 
     #[test]
