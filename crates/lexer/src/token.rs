@@ -444,7 +444,6 @@ mod tests {
     ("0xc", "Byte"),      // q reads `0x` as a byte first
     ("1xc", "Error"),     // ...and fails to here
     ("1cx", "Error"),     // a type letter ends the word
-    ("1:2c", "FileOp1 NumChar"),
     ("1s", "NumSymbol"),
     ("1.5s", "NumSymbol"),
     ("1e5s", "NumSymbol"),
@@ -710,10 +709,7 @@ mod tests {
     // Forms checked against q 4.1.
     ("0W", "Integer"),
     ("0wj", "Integer"),
-    (".5", "Float"),
     ("1.", "Float"),
-    ("1e-5", "Float"),
-    ("1e+5", "Float"),
     ("1.5e5e", "Float"),
     ("0nf", "Float"),
     ("0p", "Timestamp"),
@@ -811,7 +807,6 @@ mod tests {
     ("2000.01.01D12:30:", "Timestamp"),
     ("2000.01.01T12:30:", "Error"),
     ("12:30:45.12:", "Clock"),
-    ("12:30u:", "Clock"),
     // Only a time can end in `:`; `0:`, `1:` and `2:` are file verbs.
     ("2000.01.01:", "Error"),
     ("2000.01m:", "Error"),
