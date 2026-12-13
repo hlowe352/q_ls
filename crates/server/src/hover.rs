@@ -1,4 +1,4 @@
-use crate::binder::Symbol;
+use crate::binder::{Role, Symbol};
 use crate::builtins::{OPERATORS, lookup_doc};
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
@@ -50,7 +50,12 @@ pub fn hover(doc: &Document, pos: Position, workspace: &WorkspaceIndex) -> Optio
         (Symbol::Global(q), Some(_)) => format!("**`{q}{sig}`** *(workspace)*"),
         (Symbol::Global(_), None) => return None,
     };
-    markdown(heading + &comment)
+    let column = if name.role == Role::Column {
+        " *(or the table's column)*"
+    } else {
+        ""
+    };
+    markdown(heading + column + &comment)
 }
 
 /// The parameters of the lambda the definition at `offset` assigns, as a
@@ -153,6 +158,7 @@ mod tests {
         ("f:{x}/; «f", Some("**`f`**")),                               // a lambda only
         ("f:{[a] «a}", Some("**`a`**")),
         ("{«x}", Some("**`x`**")),                                     // implicit: no definition
+        ("f:{[k] select from t where a<«k}", Some("**`k`** *(or the table's column)*")),
         ("g:{g:{x};«g}", Some("**`g[x]`**")),                          // a local function
         ("/ add\n//  two\nf:{x}\n«f", Some("**`f[x]`**\n\nadd\ntwo")), // leading comment
         ("  /indented\nf:1\n«f", Some("**`f`**\n\nindented")),

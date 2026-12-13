@@ -1,4 +1,6 @@
 == assignment____assign__8.q
+1:8 c x
+1:11 c y
 1:18 u t
 --
 == assignment__assignment_in_parenthesis__4.q
@@ -325,15 +327,19 @@ a Variable 1:1-1:15 1:1-1:2
 == minus_sign_tests__Minus_sign_between_number_lists__15.q
 --
 == minus_sign_tests__Minus_sign_in_tables_all_space__8.q
+1:8 c f
 1:19 u t
 --
 == minus_sign_tests__Minus_sign_in_tables_no_space__7.q
+1:8 c f
 1:17 u t
 --
 == minus_sign_tests__Minus_sign_in_tables_space_on_left__10.q
+1:8 c f
 1:18 u t
 --
 == minus_sign_tests__Minus_sign_in_tables_space_on_right__9.q
+1:8 c f
 1:18 u t
 --
 == minus_sign_tests__Minus_sign_list_to_var_with_space__13.q
@@ -531,6 +537,7 @@ x Variable 1:8-1:11 1:8-1:9
 1:13 u t
 --
 == sql__Simple_exec__0.q
+1:6 c c
 1:13 u t
 --
 == sql__Simple_select__1.q
@@ -540,6 +547,8 @@ x Variable 1:8-1:11 1:8-1:9
 1:13 u t
 --
 == sql__by_phrase__9.q
+1:8 c a
+1:13 c b
 1:20 u t
 --
 == sql__delete_from_function_application__6.q
@@ -547,25 +556,40 @@ x Variable 1:8-1:11 1:8-1:9
 1:15 u x
 --
 == sql__distinct_as_a_variable__13.q
+1:6 c a
+1:18 c b
 1:25 u t
 --
 == sql__select_order_expression__11.q
+1:9 c p
 1:17 u t
 --
 == sql__select_parameters__10.q
+1:13 c a
 1:20 u t
 --
 == sql__select_with_complicated_conditions__8.q
 1:13 u t
+1:21 c x
+1:25 c b
 --
 == sql__select_with_expressive_columns__7.q
+1:10 c x
+1:16 c x
+1:18 c y
 1:26 u t
 --
 == sql__select_with_table_rows__4.q
+1:8 c a
+1:10 c b
+1:12 c c
 1:19 u t
 --
 == sql__update_with_table_conditions__5.q
 1:13 u t
+1:21 c a
+1:23 c b
+1:25 c c
 --
 == symbols__symbol_1__1.q
 --

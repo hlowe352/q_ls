@@ -300,6 +300,7 @@ mod tests {
             ("f:{x}; f:{y}; «g:{»f 1}", "f f"),
             ("f:{x}; «g:h:{»f 1}", "f"),
             ("t:([]c:1); f:{x}; «g:{t.c; »f.c}", "f"),
+            ("f:{x}; «g:{select »f a from t}", "f"),     // a query calls too
             ("«g:{x}", ""),
             ("f:{x}; «g:{f[1]:2; f+:1}", ""),
         ];

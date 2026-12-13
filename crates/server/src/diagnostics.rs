@@ -1,4 +1,4 @@
-use crate::binder::Symbol;
+use crate::binder::{Role, Symbol};
 use crate::builtins::in_builtin_namespace;
 use crate::config::Config;
 use crate::document::Document;
@@ -54,7 +54,8 @@ fn diagnostic(
 /// for a bare `a` under `\d .ns`). A name spelled in a built-in
 /// namespace (`.z.s`) is q's. A name is also defined when
 /// it is a prefix of one at a dot (`.u` and `ab` are namespaces once `.u.x`
-/// or `ab.b` exist).
+/// or `ab.b` exist). A name in a qSQL clause may be the table's column, so
+/// it is never unresolved.
 fn unresolved_reference_warnings<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
@@ -65,6 +66,9 @@ fn unresolved_reference_warnings<'a>(
         let Symbol::Global(qualified) = &name.symbol else {
             return None;
         };
+        if name.role == Role::Column {
+            return None;
+        }
         let text = &doc.text()[name.range];
         let defined =
             |q: &str| workspace.is_defined(doc, q) || config.suppress_unresolved.contains(q);
@@ -97,13 +101,17 @@ fn unresolved_reference_warnings<'a>(
 /// reads only tables and namespaces (not `d:([a:1])`, `d:1!t`, `d:5`), and
 /// assigns (`d.k:v`) only into namespaces (not `d:([]a:1 2)` either).
 /// Every definition counts, wherever it is, so `d.k:1; d:5` warns though
-/// `d` is still a namespace when `d.k:1` runs.
+/// `d` is still a namespace when `d.k:1` runs. In a qSQL clause `d` may be
+/// a column (`s.name`, through a foreign key), so a clause never warns.
 fn dictionary_dot_warnings<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
 ) -> impl Iterator<Item = Diagnostic> + 'a {
     let bindings = doc.bindings();
     bindings.names().iter().filter_map(move |name| {
+        if name.role == Role::Column {
+            return None;
+        }
         let assigning = name.is_def();
         let (target, spelled) = if assigning {
             workspace.head(doc, name)?
@@ -139,7 +147,8 @@ fn dictionary_dot_warnings<'a>(
 /// (`f:{x+y}`). Argument slots count as q counts them (`f[]` is one,
 /// `f[1;]` two); a function from anything but a lambda is unknown. Only
 /// definitions the binder sees count: one by functional amend
-/// (`` @[`.;`f;:;g] ``) or `value "f:…"` goes unseen.
+/// (`` @[`.;`f;:;g] ``) or `value "f:…"` goes unseen, and a callee in a
+/// qSQL clause may be the table's column.
 fn rank_warnings<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
@@ -155,7 +164,7 @@ fn rank_warnings<'a>(
                 let token = call.callee_name()?;
                 let name = bindings
                     .name_at(token.text_range().start().into())
-                    .filter(|n| n.range == token.text_range() && !n.is_def())?;
+                    .filter(|n| n.range == token.text_range() && n.role == Role::Use)?;
                 // `d.f` reading into a defined `d` calls a member, not `d`.
                 let symbol = Some(workspace.target(doc, name).0).filter(|s| *s == name.symbol)?;
                 // Every definition must assign a lambda; the highest rank counts.
@@ -206,6 +215,7 @@ mod tests {
     #[rustfmt::skip]
     const UNRESOLVED: &[(&str, &[&str])] = &[
         ("f:{[x] x+y}", &["y"]),
+        ("t:([]a:1); select .nope.b from t", &[".nope.b"]),  // `.` starts no column
         ("`.nope.f[]; `.nope.f; `nope[]", &[".nope.f"]),        // only an applied qualified symbol
         ("f:{[x] count x}", &[]),                           // builtin
         ("f:{[t;q] aj0[`time;t;q]}", &[]),                  // reserved builtin
@@ -213,7 +223,8 @@ mod tests {
         ("f:1; f", &[]),                                    // top-level def
         ("newName: 42", &[]),                               // assignment LHS is a def
         ("f:{t:1; g:{t+1}; g[]}", &["t"]),                  // no closures
-        ("select sym, px from t", &["t"]),                  // columns aren't names; `t` is
+        ("select sym, px from t", &["t"]),                  // a clause may read columns; `t` is a name
+        ("f:{select from t where a<y}", &["t"]),             // ...a global or a column
         ("t:([]sym:`a;px:1); select sym, px from t", &[]),
         ("evict:{[r] select lastaccess,id,size from cache}", &["cache"]),
         (".q.id .Q.dd .z.s .q .z", &[]),                    // builtin namespaces
@@ -287,6 +298,7 @@ mod tests {
         ("k:`a xkey t; k.a", &[]),                          // xkey not tracked
         ("k:select a by b from t; k.a", &["k.a"]),
         ("e:exec a by b from t; e.a", &[]),                 // keys and values unknown
+        ("d:5; select d.a from t", &[]),                    // in a clause `d` may be a column
         ("`d set `a`b!1 2; d.a", &["d.a"]),
         ("set[`d;`a`b!1 2]; d.a", &["d.a"]),
         ("`t upsert ([a:5;b:6]); t.a", &[]),                // a row, not t's value
@@ -401,6 +413,7 @@ mod tests {
         ("{if[not 100h=type x; x:{x}]; x[1;2]}", &[]),      // x is also the parameter
         ("f:{select from y}; f[1;2]", &[]),                  // a table's name is no column
         ("f:{exec y from t}; f[1;2]", &["[1;2]"]),           // a column is no parameter
+        ("f:{x}; select b:f[a;c] from t", &[]),              // a callee in a clause may be a column
         ("f:{[(a;b);c] a}; f[1;2;3]", &["[1;2;3]"]),         // a pattern is one slot
         ("f:{[(a;b);c] a}; f[1;2]", &[]),
         ("g:{[f:{x}] f[1;2]}", &[]),                         // f is the argument, {x} its check

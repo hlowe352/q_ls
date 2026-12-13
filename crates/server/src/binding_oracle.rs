@@ -3,8 +3,10 @@
 //! a lambda defined in `.ns` (called there and from the root), and
 //! `system "d .ns"`. The globals q creates or changes must be exactly the
 //! names the binder records a global definition for inside the case.
-//! And every lambda in the fixtures has the rank q gives it.
+//! And every lambda in the fixtures has the rank q gives it, and a qSQL
+//! clause reads a global exactly where q does.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use crate::binder::Symbol;
@@ -62,6 +64,9 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("", "select {g::x} each a from ([]a:1 2)", &["g"]),
     ("b:5;.ns.b:5", "select a:b:c from ([]c:1 2)", &["a", "b"]),
     ("", "select[k:1] from ([]c:1 2)", &["k"]),
+    // A `y` only a clause reads is no parameter; one read elsewhere is.
+    ("", "f:{select from ([]a:1 2) where a<y}", &["f"]),
+    ("", "f:{r:select from ([]a:1 2) where a<y; y}", &["f"]),
     ("", "(set)[`u;1]", &["u"]),
     ("", "f:{[(a;b);c] a+b+c}; f[(1;2);3]", &["f", "a", "b", "c"]),
     ("", "f:{[a:`j] a}; f 1", &["f", "a"]),
@@ -325,4 +330,134 @@ fn ranks_match_q() {
         lambdas.len(),
         wrong.join("\n")
     );
+}
+
+/// Lambdas whose qSQL clause reads name `N`, never a column of `t`: each
+/// query shape × signature × local assignment (before or after the query)
+/// × a read outside the query (before or after, of `N` or another
+/// implicit parameter).
+fn clause_cases() -> Vec<(String, usize)> {
+    const SHAPES: [&str; 9] = [
+        "exec N from t",
+        "exec first v from select v:c+N from t",
+        "count select from t where c<N",
+        "exec first v from update v:c+N from t",
+        "count delete from t where c<N",
+        "exec first d from 0!select count c by d:c+N from t",
+        "exec first c from select[>c mod N] from t",
+        "exec N from select from t",
+        "exec first {N} each c from t",
+    ];
+    let sets = [("", ""), ("N:7;", ""), ("if[1b;N:7];", ""), ("", "N:7;")];
+    let reads = [("", ""), ("N;", ""), ("", "N;"), ("z;", ""), ("", "y;")];
+    let mut out = vec![];
+    for name in ["n", "x", "y", "z", ".a.n"] {
+        for sig in ["", "[n]", "[m]", "[n;m]", "[x]", "[m;y]"] {
+            for ((set_pre, set_post), (read_pre, read_post)) in
+                sets.iter().flat_map(|s| reads.iter().map(move |r| (s, r)))
+            {
+                let pre = format!("{set_pre}{read_pre}").replace('N', name);
+                let post = format!("{set_post}{read_post}").replace('N', name);
+                // A read before the local is assigned signals before the query.
+                if !read_pre.is_empty() && !set_post.is_empty() {
+                    continue;
+                }
+                if name.starts_with('.') && !(sig.is_empty() && pre.is_empty() && post.is_empty()) {
+                    continue;
+                }
+                for shape in SHAPES {
+                    let at =
+                        "f:{".len() + sig.len() + pre.len() + "r:".len() + shape.find('N').unwrap();
+                    let query = shape.replace('N', name);
+                    out.push((format!("f:{{{sig}{pre}r:{query};{post}r}}"), at));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The q script for [`clause_cases`]: each lambda runs with every global
+/// its name could read at 100, then at 101, and its parameters at 7, and
+/// prints its index iff its result changes, so iff its clause reads a
+/// global. (In the root only: under `\d .ns` the namespace a lambda's
+/// clause reads is the caller's, see the binder's docs.)
+fn clause_script(cases: &[(String, usize)]) -> String {
+    use std::fmt::Write as _;
+    let mut script = String::from(
+        ".oracle.set:{`n`m`x`y`z`.a.n set\\:x; `t set ([]c:1 50 100)};\n\
+         .oracle.run:{[s;g] .oracle.set g; @[{value x; f . (count (value f) 1)#7};s;`err]};\n",
+    );
+    for (i, (text, _)) in cases.iter().enumerate() {
+        let s = q_test_support::qstr(text);
+        writeln!(
+            script,
+            "if[not .oracle.run[{s};100]~.oracle.run[{s};101]; -1 \"{i}\"];"
+        )
+        .unwrap();
+    }
+    script
+}
+
+/// The cases whose clause q-ls reads as a global where [`clause_script`]'s
+/// output `stdout` says q doesn't, or the other way round.
+fn clause_mismatches(cases: &[(String, usize)], stdout: &str) -> Vec<String> {
+    let theirs: HashSet<usize> = stdout.lines().filter_map(|l| l.parse().ok()).collect();
+    cases
+        .iter()
+        .enumerate()
+        .filter(|&(i, (text, at))| global_read(text, *at) != theirs.contains(&i))
+        .map(|(i, (text, _))| format!("{text}: q reads a global: {}", theirs.contains(&i)))
+        .collect()
+}
+
+/// Does q-ls read the name at `at` in `text` as a global?
+fn global_read(text: &str, at: usize) -> bool {
+    let doc = Document::new(text.to_owned(), 0);
+    let name = doc.bindings().name_at(at).map(|n| &n.symbol);
+    matches!(name, Some(Symbol::Global(_)))
+}
+
+#[test]
+fn clause_reads_match_q() {
+    let Some(q) = q_test_support::q_bin() else {
+        eprintln!("skipping: no q binary (set Q_BIN)");
+        return;
+    };
+    let cases = clause_cases();
+    let stdout = q_test_support::run_q(&q, &clause_script(&cases))
+        .unwrap_or_else(|e| panic!("q failed:\n{e}"));
+    let wrong = clause_mismatches(&cases, &stdout);
+    assert!(
+        wrong.is_empty(),
+        "{} of {} clause reads differ from q:\n{}",
+        wrong.len(),
+        cases.len(),
+        wrong.join("\n")
+    );
+}
+
+/// Without q: each case marks a name q-ls records, the script runs each
+/// once, and a q that agreed with q-ls (the indices q-ls reads as globals)
+/// leaves no mismatch, while one that read no global flags exactly those.
+#[test]
+fn clause_oracle_reads_its_cases() {
+    let cases = clause_cases();
+    for (text, at) in &cases {
+        let doc = Document::new(text.clone(), 0);
+        assert!(doc.bindings().name_at(*at).is_some(), "{text} at {at}");
+    }
+    assert_eq!(
+        clause_script(&cases).matches(".oracle.run[").count(),
+        2 * cases.len()
+    );
+    let globals: Vec<usize> = (0..cases.len())
+        .filter(|&i| global_read(&cases[i].0, cases[i].1))
+        .collect();
+    let agreeing = globals.iter().map(ToString::to_string).collect::<Vec<_>>();
+    assert_eq!(
+        clause_mismatches(&cases, &agreeing.join("\n")),
+        Vec::<String>::new()
+    );
+    assert_eq!(clause_mismatches(&cases, "").len(), globals.len());
 }

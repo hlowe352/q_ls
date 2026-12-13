@@ -1,7 +1,9 @@
 //! `textDocument/rename` and `textDocument/prepareRename`.
 //!
 //! Renames every name [`crate::references::find_references`] finds, unless
-//! that changes what the code means.
+//! that changes what the code means. Only a table knows its columns: a
+//! name a qSQL clause reads, renamed to one of the table's columns, reads
+//! that column instead.
 
 use std::collections::HashMap;
 
@@ -177,6 +179,7 @@ mod tests {
         ("\\d .cache\n«cache:1\n\\d .\nshow .cache.cache", "tbl",
          "\\d .cache\ntbl:1\n\\d .\nshow .cache.tbl"),
         ("f:{«a:1; a}", "b", "f:{b:1; b}"),
+        ("f:{[«k] select from t where a<k}", "j", "f:{[j] select from t where a<j}"),
         ("f:{[«x] x+1}", "y", "f:{[y] y+1}"),          // a signature fixes the rank
         ("«a:1; a", "a.b", "a.b:1; a.b"),              // only the renamed name is gone
         (".ns.b:2; «a:1; a", ".ns.x", ".ns.b:2; .ns.x:1; .ns.x"), // a sibling
@@ -204,6 +207,7 @@ mod tests {
         ("f:{a:1; «b:2; a+b}", "a", IN_USE),
         ("«a:1; b:2; a+b", "b", IN_USE),
         ("«a:1; b", "b", IN_USE),                     // even an unresolved one
+        ("«k:5; select from t where a<k", "a", IN_USE), // ...or a query's
         // `b.c` is member `c` of `b`'s value.
         ("b:5; «a:1; a", "b.c", IN_USE),
         ("t:([]c:1); «a:1; a", "t.c", IN_USE),

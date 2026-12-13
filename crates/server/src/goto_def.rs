@@ -84,7 +84,20 @@ pub mod tests {
         "»a:100;\nselect by {«a+x} b from t",               // ...in every clause
         "»a:100;\nselect from t where {«a<x} b",
         "»a:100;\nupdate c:{«a+x} b from t",
-        "a:100;\nselect c:{select «a from x} each b from t", // a query inside has its columns
+        "»a:100;\nselect c:{select «a from x} each b from t", // a query inside reads its own clauses
+        "»tm:{x};\nupdate t:«tm ts from f",                // a clause reads a global, unless a column
+        "»a:100;\nselect «a from t",
+        "»g:1;\nselect n:count i by «g from t",
+        "f:{[»k] select from t where a<«k}",                 // ...a parameter
+        "f:{»h:7; select b:a+«h from t}",                    // ...a local
+        "»tm:{x};\nf:{[ts] update t:«tm ts from f}",
+        "f:»{select b:a+«x from t}",                         // ...an implicit x, always a parameter
+        "»y:1;\nf:{select from t where a<«y}",               // ...a y only clauses read: the global
+        "f:»{r:select from t where a<«y; y}",                // ...a y the lambda reads elsewhere
+        "»a:1;\nselect b:a from t;\nselect from t where «a", // a query's own column names nothing
+        "»a:1;\nselect[2;>«a] from t",                      // an order reads like a clause
+        "f:{[»k] select[>«k] from t}",
+        "a:1;\ndelete «a from t",                           // `delete`'s columns are columns
         "»b:01b;\nselect from t\nwhere «b",                  // a column-0 `where` is a new statement
         "»b:5;\nf:{select a:b:c from t; «b}",                // an inner `b:` in a column assigns nothing
         "»b:5;\nf:{update a:(b:c) from t where d:e; «b}",
