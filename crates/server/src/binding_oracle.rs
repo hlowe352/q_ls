@@ -377,18 +377,13 @@ fn clause_cases() -> Vec<(String, usize)> {
     out
 }
 
-/// Each [`clause_cases`] lambda runs with every global its name could read
-/// at 100, then at 101, and its parameters at 7: its clause reads a global
-/// iff its result changes. (In the root only: under `\d .ns` the namespace
-/// a lambda's clause reads is the caller's, see the binder's docs.)
-#[test]
-fn clause_reads_match_q() {
+/// The q script for [`clause_cases`]: each lambda runs with every global
+/// its name could read at 100, then at 101, and its parameters at 7, and
+/// prints its index iff its result changes, so iff its clause reads a
+/// global. (In the root only: under `\d .ns` the namespace a lambda's
+/// clause reads is the caller's, see the binder's docs.)
+fn clause_script(cases: &[(String, usize)]) -> String {
     use std::fmt::Write as _;
-    let Some(q) = q_test_support::q_bin() else {
-        eprintln!("skipping: no q binary (set Q_BIN)");
-        return;
-    };
-    let cases = clause_cases();
     let mut script = String::from(
         ".oracle.set:{`n`m`x`y`z`.a.n set\\:x; `t set ([]c:1 50 100)};\n\
          .oracle.run:{[s;g] .oracle.set g; @[{value x; f . (count (value f) 1)#7};s;`err]};\n",
@@ -401,18 +396,38 @@ fn clause_reads_match_q() {
         )
         .unwrap();
     }
-    let stdout = q_test_support::run_q(&q, &script).unwrap_or_else(|e| panic!("q failed:\n{e}"));
+    script
+}
+
+/// The cases whose clause q-ls reads as a global where [`clause_script`]'s
+/// output `stdout` says q doesn't, or the other way round.
+fn clause_mismatches(cases: &[(String, usize)], stdout: &str) -> Vec<String> {
     let theirs: HashSet<usize> = stdout.lines().filter_map(|l| l.parse().ok()).collect();
-    let wrong: Vec<_> = cases
+    cases
         .iter()
         .enumerate()
-        .filter(|&(i, (text, at))| {
-            let doc = Document::new(text.clone(), 0);
-            let ours = doc.bindings().name_at(*at).map(|n| &n.symbol);
-            matches!(ours, Some(Symbol::Global(_))) != theirs.contains(&i)
-        })
+        .filter(|&(i, (text, at))| global_read(text, *at) != theirs.contains(&i))
         .map(|(i, (text, _))| format!("{text}: q reads a global: {}", theirs.contains(&i)))
-        .collect();
+        .collect()
+}
+
+/// Does q-ls read the name at `at` in `text` as a global?
+fn global_read(text: &str, at: usize) -> bool {
+    let doc = Document::new(text.to_owned(), 0);
+    let name = doc.bindings().name_at(at).map(|n| &n.symbol);
+    matches!(name, Some(Symbol::Global(_)))
+}
+
+#[test]
+fn clause_reads_match_q() {
+    let Some(q) = q_test_support::q_bin() else {
+        eprintln!("skipping: no q binary (set Q_BIN)");
+        return;
+    };
+    let cases = clause_cases();
+    let stdout = q_test_support::run_q(&q, &clause_script(&cases))
+        .unwrap_or_else(|e| panic!("q failed:\n{e}"));
+    let wrong = clause_mismatches(&cases, &stdout);
     assert!(
         wrong.is_empty(),
         "{} of {} clause reads differ from q:\n{}",
@@ -420,4 +435,29 @@ fn clause_reads_match_q() {
         cases.len(),
         wrong.join("\n")
     );
+}
+
+/// Without q: each case marks a name q-ls records, the script runs each
+/// once, and a q that agreed with q-ls (the indices q-ls reads as globals)
+/// leaves no mismatch, while one that read no global flags exactly those.
+#[test]
+fn clause_oracle_reads_its_cases() {
+    let cases = clause_cases();
+    for (text, at) in &cases {
+        let doc = Document::new(text.clone(), 0);
+        assert!(doc.bindings().name_at(*at).is_some(), "{text} at {at}");
+    }
+    assert_eq!(
+        clause_script(&cases).matches(".oracle.run[").count(),
+        2 * cases.len()
+    );
+    let globals: Vec<usize> = (0..cases.len())
+        .filter(|&i| global_read(&cases[i].0, cases[i].1))
+        .collect();
+    let agreeing = globals.iter().map(ToString::to_string).collect::<Vec<_>>();
+    assert_eq!(
+        clause_mismatches(&cases, &agreeing.join("\n")),
+        Vec::<String>::new()
+    );
+    assert_eq!(clause_mismatches(&cases, "").len(), globals.len());
 }
