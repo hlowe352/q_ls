@@ -3,6 +3,8 @@
 //!
 //! "Same symbol" is the binder's: rebindings in one scope (`a:1; a:2; a`)
 //! are one symbol; the same spelling in another scope is another symbol.
+//! A name a qSQL clause reads is listed, though a column of the table by
+//! that name, which only the table knows, would read instead.
 
 use tower_lsp_server::ls_types::{Location, Position, Uri};
 
@@ -84,11 +86,14 @@ mod tests {
         "\\d .cache\n»cache:1\nf:{exec size from »cache}\n\\d .\nshow «».cache.cache",
         "\\d .cache\n«»cache:1\nf:{if[1b; exec size from »cache; 0]}",
         "\\d .cache\n«»cache:1\nevict:{[r] r:select lastaccess,id from »cache; r}",
-        // `from` expressions are code; columns (incl. of nested queries) are not
+        // `from` expressions are code; a clause reads a name unless the
+        // table has that column, which only the table knows
         "«»f:{x}\nselect from »f[1]",
-        "«»id:0j\nselect from `a xasc select id from t",
-        "«»id:0j\nselect date,id from t",
-        "«»id:0j\n$[1b; update lastaccess:now from t where id=1; 0]",
+        "«»id:0j\nselect from `a xasc select »id from t",
+        "«»id:0j\nselect date,»id from t",
+        "«»id:0j\n$[1b; update lastaccess:now from t where »id=1; 0]",
+        "«»tm:{x}\nupdate t:»tm ts from f; »tm 0",
+        "f:{[«»k] select from t where a<»k; delete k from t}",
         // Symbols that are data, and table column definitions, are not refs
         "«»id:0j\nr`id",
         "«»id:0j\nr:`id",

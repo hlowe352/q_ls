@@ -24,9 +24,16 @@
 //! - Dot notation reads only globals: a dotted use that is not itself
 //!   defined reads into its longest defined prefix at a dot (`t.c` reads
 //!   column `c` of `t`; `.ns.t.a` reads `.ns.t`), see [`Name::target`].
+//! - A name read in a qSQL clause, the order of `select[n;>c]` included
+//!   ([`Role::Column`]), is the table's column if it has one, else the name
+//!   as anywhere else in its lambda; one starting with `.` is never a
+//!   column. An implicit `y` or `z` read only there is no parameter:
+//!   `{select from t where a<y}` takes one argument and reads the global `y`.
+//!   A lambda's clause reads a global in the namespace current where it
+//!   runs (the query is built then), which q-ls takes to be the lambda's.
 //!
-//! Builtins, qSQL column names and table-constructor column names are not
-//! names.
+//! Builtins and the column names a query or table constructor makes or
+//! deletes (`b` of `select b:a from t`, `delete b from t`) are not names.
 
 use std::collections::{HashMap, HashSet};
 
@@ -57,6 +64,16 @@ pub enum Role {
     Declare,
     /// `::`, `+:`, `+::`, `a[i]:`: changes an existing local or a global.
     Amend,
+    /// A read in a qSQL clause: the table's column if it has one, which
+    /// only the table knows, else this symbol.
+    Column,
+}
+
+impl Role {
+    /// Is this occurrence a definition site?
+    pub fn is_def(self) -> bool {
+        matches!(self, Role::Param | Role::Declare | Role::Amend)
+    }
 }
 
 #[derive(Debug)]
@@ -70,7 +87,7 @@ pub struct Name {
 impl Name {
     /// Is this occurrence a definition site?
     pub fn is_def(&self) -> bool {
-        self.role != Role::Use
+        self.role.is_def()
     }
 
     /// What this name reads, and the part of it that spells that: the name
@@ -302,10 +319,6 @@ impl Scope {
             .flatten()
             .map(|i| i + 1)
     }
-
-    fn has_local(&self, name: &str) -> bool {
-        self.locals.contains(name) || self.implicit(name).is_some()
-    }
 }
 
 /// A name awaiting resolution: whether it is local depends on the rest of
@@ -368,7 +381,13 @@ impl Builder {
                 SyntaxKind::IdentExpr | SyntaxKind::Namespace => {
                     if let Some(token) = first_token(&node).filter(|t| is_name(&node, t)) {
                         let off = token.text_range().start().into();
-                        let role = self.targets.get(&off).copied().unwrap_or(Role::Use);
+                        let role = self.targets.get(&off).copied().unwrap_or_else(|| {
+                            if in_row_context(&node) && !token.text().starts_with('.') {
+                                Role::Column
+                            } else {
+                                Role::Use
+                            }
+                        });
                         self.push(token, false, role, lambda, ns);
                     }
                 }
@@ -476,14 +495,22 @@ impl Builder {
         for scope in &self.lambdas {
             out.ranks.insert(scope.start, scope.slots.unwrap_or(1));
         }
-        for p in self.pending {
+        // A clause reads an implicit parameter only if the rest of its
+        // lambda takes it, so clauses resolve once the rest has set ranks.
+        let mut pending = self.pending;
+        pending.sort_by_key(|p| p.role == Role::Column);
+        for p in pending {
             let skip = u32::from(p.symbol);
             let text = &p.token.text()[skip as usize..];
             let start: u32 = p.token.text_range().start().into();
             let range = TextRange::new((start + skip).into(), p.token.text_range().end());
             let local = p.lambda.filter(|&l| {
+                let scope = &self.lambdas[l];
+                let taken = |n| p.role != Role::Column || n <= out.ranks[&scope.start];
                 p.role == Role::Param
-                    || (!p.symbol && !text.contains('.') && self.lambdas[l].has_local(text))
+                    || (!p.symbol
+                        && !text.contains('.')
+                        && (scope.locals.contains(text) || scope.implicit(text).is_some_and(taken)))
             });
             let implicit = local.and_then(|l| self.lambdas[l].implicit(text));
             if let (Some(l), Some(n)) = (local, implicit) {
@@ -500,10 +527,10 @@ impl Builder {
             if let Some(n) = implicit {
                 out.implicit.insert(symbol.clone(), n);
             }
-            if let Some(&value) = self.values.get(&start).filter(|_| p.role != Role::Use) {
+            if let Some(&value) = self.values.get(&start).filter(|_| p.role.is_def()) {
                 out.values.insert(range.start().into(), value);
             }
-            if p.role != Role::Use {
+            if p.role.is_def() {
                 out.defs
                     .entry(symbol.clone())
                     .or_default()
@@ -564,16 +591,20 @@ fn functions(bindings: &Bindings) -> Vec<Function> {
     out
 }
 
-/// Is `token`, the first token of `node`, a name (not a reserved word,
-/// qSQL column, or table-constructor column)? A built-in namespace's
-/// member is one: a script may assign it (`.z.pg:{f x}`).
+/// Is `token`, the first token of `node`, a name (not a reserved word, or
+/// a column a query or table constructor makes or deletes)? A built-in
+/// namespace's member is one: a script may assign it (`.z.pg:{f x}`).
 fn is_name(node: &SyntaxNode, token: &SyntaxToken) -> bool {
-    ast::is_name(token)
-        && lookup_doc(token.text()).is_none()
-        && !in_row_context(node)
-        && !ast::outer(node)
-            .and_then(Assign::cast)
-            .is_some_and(|a| a.is_entry() && a.target().as_ref() == Some(node))
+    let outer = ast::outer(node);
+    let deleted = outer.as_ref().is_some_and(|p| {
+        p.kind() == SyntaxKind::ColumnList
+            && p.parent()
+                .is_some_and(|d| d.kind() == SyntaxKind::DeleteExpr)
+    });
+    let entry = outer
+        .and_then(Assign::cast)
+        .is_some_and(|a| a.is_entry() && a.target().as_ref() == Some(node));
+    ast::is_name(token) && lookup_doc(token.text()).is_none() && !deleted && !entry
 }
 
 /// What q 4.1's dot notation certainly does with a value: `d.k` reads only
