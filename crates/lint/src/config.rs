@@ -1,11 +1,13 @@
 //! `.q-lint.toml`: each file takes the nearest one above it. Its `[rules]`
 //! table sets a built-in rule's level by id (`unused-local = "off"`); a
-//! rule it doesn't name keeps its default.
+//! rule it doesn't name keeps its default. Each `[[rule]]` adds a rule
+//! written as a q pattern ([`patterns`](crate::patterns)).
 
 use std::collections::HashMap;
 
 use serde::Deserialize;
 
+use crate::patterns::{Pattern, RawPattern};
 use crate::rules::{Rule, rule};
 
 /// How a finding is reported, or `Off` to skip the rule.
@@ -18,11 +20,21 @@ pub enum Level {
     Error,
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Default)]
 pub struct Config {
+    rules: HashMap<String, Level>,
+    /// The pattern rules, in config order.
+    pub patterns: Vec<Pattern>,
+}
+
+/// A config as its TOML writes it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Raw {
     #[serde(default)]
     rules: HashMap<String, Level>,
+    #[serde(default, rename = "rule")]
+    patterns: Vec<RawPattern>,
 }
 
 impl Config {
@@ -30,14 +42,27 @@ impl Config {
     ///
     /// # Errors
     ///
-    /// When it isn't TOML of this shape, or names a rule there isn't.
+    /// When it isn't TOML of this shape, sets a rule there isn't, or has a
+    /// pattern rule that doesn't compile or reuses an id.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let config: Self = toml::from_str(text).map_err(|e| e.to_string())?;
-        let unknown = config.rules.keys().find(|id| rule(id).is_none());
-        match unknown {
-            Some(id) => Err(format!("no rule `{id}`")),
-            None => Ok(config),
+        let raw: Raw = toml::from_str(text).map_err(|e| e.to_string())?;
+        let built_in = |id: &str| rule(id).is_some();
+        if let Some(id) = raw.rules.keys().find(|id| !built_in(id)) {
+            return Err(format!("no rule `{id}`"));
         }
+        let mut patterns: Vec<Pattern> = Vec::new();
+        for raw in raw.patterns {
+            let pattern = Pattern::compile(raw)?;
+            if built_in(&pattern.id) || patterns.iter().any(|p| p.id == pattern.id) {
+                return Err(format!("rule `{}` is defined twice", pattern.id));
+            }
+            patterns.push(pattern);
+        }
+        patterns.retain(|p| p.level != Level::Off);
+        Ok(Config {
+            rules: raw.rules,
+            patterns,
+        })
     }
 
     /// The level built-in rule `rule` reports at, `None` when off.

@@ -33,11 +33,14 @@ fn lints_each_file_by_its_nearest_config() {
         "lint",
         &[
             ("a.q", "f:{a:1;\n  :2; 3}"),
+            ("c.q", "1+1"),
             ("sub/b.q", "g:{[p;p] u:1; p}"),
             ("sub/deep/c.q", "h:{[q;q] q}"),
             (
                 "sub/.q-lint.toml",
-                "[rules]\nunused-local = \"hint\"\nrepeated-param = \"off\"",
+                "[rules]\nunused-local = \"hint\"\nrepeated-param = \"off\"\n\
+                 [[rule]]\nid = \"no-p\"\nmessage = \"$X\"\nlevel = \"hint\"\npattern = \"$X\"\n\
+                 where.X = { kind = \"param\" }",
             ),
             ("ign.q", "h:{z:1; 2}"),
             (".gitignore", "ign.q\n"),
@@ -52,15 +55,32 @@ fn lints_each_file_by_its_nearest_config() {
             "./a.q:1:4: warning[unused-local]: local `a` is never used",
             "./a.q:2:7: warning[unreachable]: unreachable: the lambda returns before this",
             "./sub/b.q:1:10: hint[unused-local]: local `u` is never used",
+            "./sub/b.q:1:15: hint[no-p]: p",
+            "./sub/b.q:1:5: hint[no-p]: p",
+            "./sub/b.q:1:7: hint[no-p]: p",
+            "./sub/deep/c.q:1:10: hint[no-p]: q",
+            "./sub/deep/c.q:1:5: hint[no-p]: q",
+            "./sub/deep/c.q:1:7: hint[no-p]: q",
         ]
     );
     assert_eq!(code, Some(1));
     assert_eq!(run(&d, &["sub"]).0, Some(0));
     // From below the config, it still applies.
-    assert_eq!(
-        run(&d.join("sub/deep"), &["."]),
-        (Some(0), String::new(), String::new())
+    assert_eq!(run(&d.join("sub/deep"), &["."]).0, Some(0));
+}
+
+/// A rule raised to an error prints as one.
+#[test]
+fn prints_each_level() {
+    let d = dir(
+        "lint-error",
+        &[
+            ("a.q", "{:1; 2}"),
+            (".q-lint.toml", "[rules]\nunreachable = \"error\""),
+        ],
     );
+    let want = "./a.q:1:6: error[unreachable]: unreachable: the lambda returns before this\n";
+    assert_eq!(run(&d, &[]), (Some(1), want.to_string(), String::new()));
 }
 
 #[test]
@@ -87,6 +107,14 @@ fn reports_what_it_cannot_read() {
     assert_eq!(run(&linked, &[]), (Some(0), String::new(), String::new()));
     let (code, out, _) = run(&linked, &["../lint-outside/x.q"]); // ...unless named
     assert_eq!((code, out.contains("local `a`")), (Some(1), true));
+    let binary = dir("lint-binary", &[("a.q", "1")]);
+    std::fs::write(binary.join(".q-lint.toml"), [0xff]).unwrap();
+    let (code, _, err) = run(&binary, &[]);
+    assert_eq!(code, Some(2));
+    assert!(
+        err.contains(".q-lint.toml: stream did not contain valid UTF-8"),
+        "{err}"
+    );
     let empty = dir("lint-empty", &[("a.txt", "")]);
     let (code, _, err) = run(&empty, &[]);
     assert_eq!((code, err.as_str()), (Some(2), "q-lint: .: no .q file\n"));

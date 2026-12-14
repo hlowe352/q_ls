@@ -4,9 +4,12 @@
 //! rule.
 
 pub mod config;
+pub mod patterns;
 mod rules;
 
-use q_analysis::binder::Bindings;
+use std::collections::HashSet;
+
+use q_analysis::binder::{Bindings, Role, Symbol};
 use q_parser::{SyntaxNode, TextRange};
 
 pub use config::{Config, Level};
@@ -15,7 +18,7 @@ pub use rules::RULES;
 /// A rule's finding: the text it covers, and why.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Finding {
-    pub rule: &'static str,
+    pub rule: String,
     pub level: Level,
     pub range: TextRange,
     pub message: String,
@@ -26,6 +29,8 @@ pub struct Source<'a> {
     pub(crate) text: &'a str,
     pub(crate) root: SyntaxNode,
     pub(crate) bindings: Bindings,
+    /// The symbols a signature binds.
+    pub(crate) params: HashSet<Symbol>,
 }
 
 impl<'a> Source<'a> {
@@ -33,32 +38,38 @@ impl<'a> Source<'a> {
     pub fn new(text: &'a str) -> Self {
         let root = q_parser::parse(text).syntax();
         let bindings = Bindings::build(&root);
+        let params = (bindings.names().iter())
+            .filter(|n| n.role == Role::Param)
+            .map(|n| n.symbol.clone())
+            .collect();
         Source {
             text,
             root,
             bindings,
+            params,
         }
     }
 }
 
-/// Every finding of the rules `config` leaves on, in source order.
+/// Every finding of the rules `config` leaves on, built-in and pattern, in
+/// source order.
 #[must_use]
 pub fn lint(text: &str, config: &Config) -> Vec<Finding> {
     let source = Source::new(text);
-    let mut findings: Vec<Finding> = RULES
-        .iter()
-        .filter_map(|rule| Some((rule, config.level(rule)?)))
-        .flat_map(|(rule, level)| {
-            (rule.check)(&source)
-                .into_iter()
-                .map(move |(range, message)| Finding {
-                    rule: rule.id,
-                    level,
-                    range,
-                    message,
-                })
+    let built_in = (RULES.iter())
+        .filter_map(|rule| Some((rule.id, config.level(rule)?, (rule.check)(&source))));
+    let patterns = (config.patterns.iter()).map(|p| (p.id.as_str(), p.level, p.find(&source)));
+    let mut findings: Vec<Finding> = built_in
+        .chain(patterns)
+        .flat_map(|(id, level, found)| {
+            found.into_iter().map(move |(range, message)| Finding {
+                rule: id.to_string(),
+                level,
+                range,
+                message,
+            })
         })
         .collect();
-    findings.sort_by_key(|f| (f.range.start(), f.rule));
+    findings.sort_by(|a, b| (a.range.start(), &a.rule).cmp(&(b.range.start(), &b.rule)));
     findings
 }
