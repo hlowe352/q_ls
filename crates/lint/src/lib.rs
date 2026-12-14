@@ -4,6 +4,7 @@
 //! rule.
 
 pub mod config;
+pub mod layout;
 pub mod patterns;
 mod rules;
 
@@ -59,8 +60,10 @@ pub fn lint(text: &str, config: &Config) -> Vec<Finding> {
     let built_in = (RULES.iter())
         .filter_map(|rule| Some((rule.id, config.level(rule)?, (rule.check)(&source))));
     let patterns = (config.patterns.iter()).map(|p| (p.id.as_str(), p.level, p.find(&source)));
+    let layout = (config.layout.iter()).map(|l| ("layout", l.level, l.check(&source)));
     let mut findings: Vec<Finding> = built_in
         .chain(patterns)
+        .chain(layout)
         .flat_map(|(id, level, found)| {
             found.into_iter().map(move |(range, message)| Finding {
                 rule: id.to_string(),
