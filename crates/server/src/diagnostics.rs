@@ -21,6 +21,7 @@ pub fn compute_diagnostics(
         .chain(rank_warnings(doc, workspace))
         .chain(unassigned_local_errors(doc))
         .chain(unused_local_hints(doc))
+        .chain(repeated_param_warnings(doc))
         .collect()
 }
 
@@ -98,12 +99,21 @@ fn unresolved_reference_warnings<'a>(
                 names.any(|n| n.starts_with(&member))
             };
         (!resolved).then(|| {
+            // An implicit parameter's name, in a lambda that names its own.
+            let signed = matches!(text.split('.').next(), Some("x" | "y" | "z"))
+                && lambda_at(&doc.parse().syntax(), name.range.start().into())
+                    .is_some_and(|l| l.param_slots().is_some());
+            let why = if signed {
+                ": a lambda with a signature takes only the parameters it names"
+            } else {
+                ""
+            };
             diagnostic(
                 doc,
                 name.range.start().into(),
                 text.len(),
                 DiagnosticSeverity::WARNING,
-                format!("unresolved reference `{text}`"),
+                format!("unresolved reference `{text}`{why}"),
             )
         })
     })
@@ -282,6 +292,26 @@ fn unused_local_hints(doc: &Document) -> impl Iterator<Item = Diagnostic> + '_ {
     })
 }
 
+/// A warning on each parameter its signature names again (`{[a;b;a]}`,
+/// `{[(a;b);a]}`): q binds the name to one of the arguments and drops the
+/// other.
+fn repeated_param_warnings(doc: &Document) -> impl Iterator<Item = Diagnostic> + '_ {
+    let mut seen = HashSet::new();
+    let names = doc.bindings().names().iter();
+    names
+        .filter(move |n| n.role == Role::Param && !seen.insert(&n.symbol))
+        .map(move |n| {
+            let text = &doc.text()[n.range];
+            diagnostic(
+                doc,
+                n.range.start().into(),
+                text.len(),
+                DiagnosticSeverity::WARNING,
+                format!("parameter `{text}` is named twice: q drops one of its arguments"),
+            )
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,7 +329,7 @@ mod tests {
             .into_iter()
             .filter_map(|d| {
                 let name = d.message.strip_prefix("unresolved reference `")?;
-                Some(name.trim_end_matches('`').to_string())
+                Some(name.split('`').next()?.to_string())
             })
             .collect()
     }
@@ -309,6 +339,7 @@ mod tests {
     #[rustfmt::skip]
     const UNRESOLVED: &[(&str, &[&str])] = &[
         ("f:{[x] x+y}", &["y"]),
+        ("f:{[a] x}", &["x"]), ("f:{z}", &[]),              // implicit only without a signature
         ("t:([]a:1); select .nope.b from t", &[".nope.b"]),  // `.` starts no column
         ("`.nope.f[]; `.nope.f; `nope[]", &[".nope.f"]),        // only an applied qualified symbol
         ("f:{[x] count x}", &[]),                           // builtin
@@ -655,6 +686,39 @@ mod tests {
         let hint = compute_diagnostics(&doc, &WorkspaceIndex::default(), &Config::default());
         assert_eq!(hint[0].severity, Some(DiagnosticSeverity::HINT));
         assert_eq!(hint[0].tags, Some(vec![DiagnosticTag::UNNECESSARY]));
+    }
+
+    /// `(source, the text of each repeated parameter)`, each checked
+    /// against q 4.1, which keeps one of the arguments.
+    #[rustfmt::skip]
+    const REPEATED: &[(&str, &[&str])] = &[
+        ("{[a;a] a}", &["a"]), ("{[a;b;a;a] a}", &["a", "a"]),
+        ("{[(a;b);a] a}", &["a"]), ("{[a;(a;b)] a}", &["a"]), ("{[(a;a)] a}", &["a"]),
+        ("{[x;x] x}", &["x"]), ("{[a;b] {[a] a}}", &[]),      // each lambda its own
+        ("{[a;.b.c;.b.c] a}", &[".b.c"]),                  // a dotted name alone is one too
+        ("{x+x}", &[]), ("{[a] a:1; a}", &[]),
+    ];
+
+    #[test]
+    fn repeated_params() {
+        for (src, want) in REPEATED {
+            let doc = Document::new((*src).to_string(), 0);
+            let got = flagged(&doc, &WorkspaceIndex::default(), "is named twice");
+            assert_eq!(got, *want, "source {src:?}");
+        }
+        let doc = Document::new("f:{[a] x}; g:{y}; h:{[a] y.b}".to_string(), 0);
+        let messages: Vec<_> =
+            compute_diagnostics(&doc, &WorkspaceIndex::default(), &Config::default())
+                .into_iter()
+                .map(|d| d.message)
+                .collect();
+        assert_eq!(
+            messages,
+            [
+                "unresolved reference `x`: a lambda with a signature takes only the parameters it names",
+                "unresolved reference `y.b`: a lambda with a signature takes only the parameters it names",
+            ]
+        );
     }
 
     /// q 4.1 defines each `UNASSIGNED` source, or signals `'a` for the
