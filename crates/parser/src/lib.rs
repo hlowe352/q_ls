@@ -29,7 +29,7 @@ pub use grammar::joins_to_vector;
 pub use grammar::keywords::RESERVED;
 pub use lex::COMMAND_BLANKS;
 pub use parser::{MAX_NESTING, ParseError};
-pub use rowan::{TextRange, TextSize};
+pub use rowan::{TextRange, TextSize, WalkEvent};
 pub use syntax_kind::{QLang, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
 use rowan::GreenNode;

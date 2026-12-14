@@ -5,17 +5,17 @@ use std::collections::HashSet;
 
 use q_analysis::binder::{Role, Symbol, namespace_change};
 use q_analysis::syntax::code_range;
-use q_parser::ast::{Call, Lambda, unparen};
+use q_parser::ast::{Assign, Call, Lambda, unparen};
 use q_parser::{SyntaxKind, TextRange};
 
-use crate::{Level, Source};
+use crate::{Fix, FixKind, Hit, Level, Source};
 
 /// A built-in rule: its id in config and output, and the level it reports
 /// at unless the config says otherwise.
 pub struct Rule {
     pub id: &'static str,
     pub level: Level,
-    pub check: fn(&Source) -> Vec<(TextRange, String)>,
+    pub(crate) check: fn(&Source) -> Vec<Hit>,
 }
 
 /// The built-in rule `id`.
@@ -50,12 +50,12 @@ pub const RULES: &[Rule] = &[
 /// a bare name means `.ns.name`: code that names its globals in full
 /// (`.ns.a`) reads the same wherever it runs. `\d .` and `system "d ."`,
 /// back to the root, are fine.
-fn namespace_switches(source: &Source) -> Vec<(TextRange, String)> {
+fn namespace_switches(source: &Source) -> Vec<Hit> {
     (source.root.descendants())
         .filter_map(|node| {
             let ns = namespace_change(&node).filter(|ns| !ns.is_empty())?;
             let message = format!("switches to `{ns}`: name its globals in full (`{ns}.a`)");
-            Some((code_range(&node), message))
+            Some(Hit::new(code_range(&node), message))
         })
         .collect()
 }
@@ -65,25 +65,26 @@ fn namespace_switches(source: &Source) -> Vec<(TextRange, String)> {
 /// applying it by any symbol in its parse trees, computed or passed in
 /// (`` ?[t;enlist(=;`c;`$"a");0b;()] `` reads the local `a`), so such a
 /// lambda's locals all count as used. One applied by another name
-/// (`f:?; f[t;c;b;a]`) goes unseen. Parameters, implicit ones included,
+/// (`f:?; f[t;c;b;a]`) goes unseen, so where there may be one
+/// ([`may_query`]) the fix is unsafe. Parameters, implicit ones included,
 /// are left alone: a caller passes them.
-fn unused_locals(source: &Source) -> Vec<(TextRange, String)> {
+fn unused_locals(source: &Source) -> Vec<Hit> {
     let names = source.bindings.names();
     let used: HashSet<&Symbol> = (names.iter())
         .filter(|n| n.role != Role::Declare && matches!(n.symbol, Symbol::Local { .. }))
         .map(|n| &n.symbol)
         .collect();
-    // The lambdas, by start, applying a query of their own.
-    let querying: HashSet<u32> = (source.root.descendants())
-        .filter_map(Call::cast)
-        .filter(Call::is_functional_query)
-        .filter_map(|c| {
-            c.syntax()
-                .ancestors()
-                .find(|a| a.kind() == SyntaxKind::Lambda)
-        })
-        .map(|l| l.text_range().start().into())
-        .collect();
+    // The lambdas, by start, making a call of their own that is `kind`.
+    let calling = |kind: fn(&Call) -> bool| -> HashSet<u32> {
+        (source.root.descendants())
+            .filter_map(Call::cast)
+            .filter(kind)
+            .filter_map(|c| c.syntax().ancestors().find_map(Lambda::cast))
+            .map(|l| l.syntax().text_range().start().into())
+            .collect()
+    };
+    let querying = calling(Call::is_functional_query);
+    let may_query = calling(may_query);
     names
         .iter()
         .filter_map(|name| {
@@ -93,15 +94,30 @@ fn unused_locals(source: &Source) -> Vec<(TextRange, String)> {
             let unused = name.role == Role::Declare
                 && !used.contains(&name.symbol)
                 && source.bindings.implicit(&name.symbol).is_none();
+            let hit = Hit::new(name.range, format!("local `{text}` is never used"));
+            let kind = if may_query.contains(lambda) {
+                FixKind::Unsafe
+            } else {
+                FixKind::Safe
+            };
             (unused && !querying.contains(lambda))
-                .then(|| (name.range, format!("local `{text}` is never used")))
+                .then(|| hit.fixed_by(drop_target(source, name.range, kind)))
         })
         .collect()
 }
 
+/// May `call` be a functional query by another name: has it four arguments,
+/// and a callee that isn't written out as a verb, a lambda or a control word?
+fn may_query(call: &Call) -> bool {
+    let known = |k| matches!(k, SyntaxKind::VerbExpr | SyntaxKind::Lambda);
+    call.args().len() >= 4
+        && call.control_word().is_none()
+        && call.callee().is_some_and(|c| !known(c.kind()))
+}
+
 /// Each parameter its signature names again (`{[a;b;a]}`, `{[(a;b);a]}`):
 /// q binds the name to one of the arguments and drops the other.
-fn repeated_params(source: &Source) -> Vec<(TextRange, String)> {
+fn repeated_params(source: &Source) -> Vec<Hit> {
     let mut seen = HashSet::new();
     (source.bindings.names().iter())
         .filter(|n| n.role == Role::Param && !seen.insert(&n.symbol))
@@ -109,34 +125,61 @@ fn repeated_params(source: &Source) -> Vec<(TextRange, String)> {
             let text = &source.text[n.range];
             let message =
                 format!("parameter `{text}` is named twice: q drops one of its arguments");
-            (n.range, message)
+            Hit::new(n.range, message)
         })
         .collect()
 }
 
 /// A lambda's statements after one that returns (`:x`) or signals (`'e`),
 /// parenthesised or not, which q never runs: `{:1; 2}`.
-fn unreachable(source: &Source) -> Vec<(TextRange, String)> {
+fn unreachable(source: &Source) -> Vec<Hit> {
     let lambdas = source.root.descendants().filter_map(Lambda::cast);
     lambdas.filter_map(|l| unreachable_in(&l)).collect()
 }
 
-fn unreachable_in(lambda: &Lambda) -> Option<(TextRange, String)> {
+/// The statements of `lambda` after the first that returns or signals.
+/// Deleting them is an unsafe fix: it drops code its author wrote, and q
+/// reads the whole lambda for its locals and implicit parameters, so
+/// deleting the `a:2` of `{:a; a:2}` makes the `a` it returns a global, and
+/// the `x+y` of `{:1; x+y}` the two arguments it takes one.
+fn unreachable_in(lambda: &Lambda) -> Option<Hit> {
     let mut stmts = (lambda.syntax().children()).filter(|c| c.kind() == SyntaxKind::ExprStmt);
-    let exit = stmts.find_map(|s| {
-        let kind = s.first_child().map(|c| unparen(&c).kind());
-        kind.filter(|k| matches!(k, SyntaxKind::ReturnExpr | SyntaxKind::SignalExpr))
+    let exits = |k: &SyntaxKind| matches!(k, SyntaxKind::ReturnExpr | SyntaxKind::SignalExpr);
+    let exit = stmts.find(|s| {
+        s.first_child()
+            .map(|c| unparen(&c).kind())
+            .is_some_and(|k| exits(&k))
     })?;
     let next = stmts.next()?;
     let start = code_range(&next).start();
     let end = stmts.last().unwrap_or(next).text_range().end();
-    let how = if exit == SyntaxKind::ReturnExpr {
-        "returns"
-    } else {
-        "signals"
-    };
+    let returns = exit.first_child().map(|c| unparen(&c).kind()) == Some(SyntaxKind::ReturnExpr);
+    let how = if returns { "returns" } else { "signals" };
     let message = format!("unreachable: the lambda {how} before this");
-    Some((TextRange::new(start, end), message))
+    let fix = Fix {
+        range: TextRange::new(exit.text_range().end(), end),
+        text: String::new(),
+        kind: FixKind::Unsafe,
+    };
+    Some(Hit::new(TextRange::new(start, end), message).fixed_by(Some(fix)))
+}
+
+/// The fix for a local assigned and never used: its assignment's value
+/// alone (`{a:g x; 2}` becomes `{g x; 2}`), which runs as before. Only for
+/// a plain `a:value`, not a pattern (`(a;b):`) or a verb: `(a:+) x` applies
+/// `+`, but `(+) x` is k's monadic `+`.
+fn drop_target(source: &Source, name: TextRange, kind: FixKind) -> Option<Fix> {
+    let token = source.root.token_at_offset(name.start()).right_biased()?;
+    let assign = token.parent_ancestors().find_map(Assign::cast)?;
+    if assign.target().is_none_or(|t| code_range(&t) != name) {
+        return None;
+    }
+    let value = (assign.value()).filter(|v| unparen(v).kind() != SyntaxKind::VerbExpr)?;
+    Some(Fix {
+        range: code_range(assign.syntax()),
+        text: source.text[code_range(&value)].to_string(),
+        kind,
+    })
 }
 
 #[cfg(test)]

@@ -22,7 +22,12 @@
 //! regex its text must (`name`) or must not (`not_name`) match. `inside`
 //! and `not_inside` take `lambda` or `query` (a query's columns, groups,
 //! order or `where`; not a functional `?[…]`). The message names a
-//! placeholder's text by `$X`.
+//! placeholder's text by `$X`, and so does `fix`, the code a match becomes
+//! (`fix = "count'[$X]"`), which `q-lint --fix` applies: one q expression
+//! its own pattern doesn't match, as it would be fixed again for ever. A
+//! placeholder goes in with the parentheses the code has around it, and
+//! only where the result reads as the template does: for `1=a+b`, `$Y=$X`
+//! would give `a+b=1`, which q reads as `a+(b=1)`, so only `($Y)=$X` fixes it.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -30,11 +35,12 @@ use std::sync::OnceLock;
 use q_analysis::binder::{Role, Symbol};
 use q_analysis::builtins::is_builtin;
 use q_analysis::syntax::{code_range, first_token, in_row_context};
-use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, TextRange};
+use q_parser::ast::unparen;
+use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode};
 use regex::Regex;
 use serde::Deserialize;
 
-use crate::{Level, Source};
+use crate::{Fix, FixKind, Hit, Level, Source, apply, sound};
 
 /// The identifier a placeholder `$X` is parsed as.
 const PREFIX: &str = "qlint_";
@@ -52,6 +58,7 @@ pub(crate) struct RawPattern {
     id: String,
     message: String,
     pattern: String,
+    fix: Option<String>,
     #[serde(default = "warning")]
     level: Level,
     inside: Option<Scope>,
@@ -100,6 +107,8 @@ pub struct Pattern {
     pub id: String,
     pub level: Level,
     message: String,
+    /// The code a match becomes, once its placeholders are filled.
+    fix: Option<SyntaxNode>,
     /// The pattern's expression, as q-parser reads it.
     tree: SyntaxNode,
     inside: Option<Scope>,
@@ -118,30 +127,15 @@ impl Pattern {
     /// `raw`, checked: its pattern one well-formed q expression, its
     /// regexes valid, and its conditions on placeholders it has.
     pub(crate) fn compile(raw: RawPattern) -> Result<Self, String> {
-        let marks = placeholders();
-        let text = marks.replace_all(&raw.pattern, format!("{PREFIX}$1"));
-        let parse = q_parser::parse(&text);
         let fail = |why: String| format!("rule `{}`: {why}", raw.id);
-        if let Some(e) = parse.errors.first() {
-            return Err(fail(format!("pattern: {}", e.message)));
-        }
-        let root = parse.syntax();
-        let exprs: Vec<SyntaxNode> = (root.children())
-            .filter(|c| c.kind() == SyntaxKind::ExprStmt)
-            .filter_map(|s| s.first_child())
-            .collect();
-        let [tree] = exprs.as_slice() else {
-            return Err(fail("a pattern is one q expression".into()));
-        };
-        let tree = tree.clone();
-        let names: Vec<String> = marks
-            .captures_iter(&raw.pattern)
-            .map(|c| c[1].to_string())
-            .collect();
-        // A placeholder joined to other text (`x$X`, `` `$X ``) is no name.
-        let standing: Vec<String> = tree.descendants().filter_map(|n| placeholder(&n)).collect();
-        if let Some(name) = names.iter().find(|n| !standing.contains(n)) {
-            return Err(fail(format!("`${name}` must stand alone, as a name would")));
+        let (tree, names) = expression(&raw.pattern).map_err(|e| fail(format!("pattern: {e}")))?;
+        let fix = (raw.fix.as_deref().map(expression).transpose())
+            .map_err(|e| fail(format!("fix: {e}")))?;
+        let unknown = (fix.iter())
+            .flat_map(|(_, used)| used)
+            .find(|n| !names.contains(n));
+        if let Some(name) = unknown {
+            return Err(fail(format!("the fix's `${name}`: the pattern has none")));
         }
         let regex = |r: Option<String>| {
             r.map(|r| Regex::new(&r).map_err(|e| fail(e.to_string())))
@@ -161,36 +155,57 @@ impl Pattern {
             };
             conditions.insert(name, condition);
         }
-        Ok(Pattern {
+        let pattern = Pattern {
             id: raw.id,
             level: raw.level,
             message: raw.message,
+            fix: fix.map(|(tree, _)| tree),
             tree,
             inside: raw.inside,
             not_inside: raw.not_inside,
             conditions,
-        })
+        };
+        // A condition holds in the fix on the placeholder it held on, and one
+        // on the text alone may hold on any.
+        let same = |bound: &Bound| {
+            (pattern.conditions.iter())
+                .all(|(n, c)| c.kind.is_none() || placeholder(&bound[n]).as_ref() == Some(n))
+        };
+        let again = (pattern.fix.iter()).any(|f| pattern.matched(f).any(|(_, b)| same(&b)));
+        if again {
+            return Err(format!(
+                "rule `{}`: the pattern matches its own fix",
+                pattern.id
+            ));
+        }
+        Ok(pattern)
     }
 
-    /// Each match in `source`: the text it covers, and the message with
-    /// its placeholders' text.
-    pub(crate) fn find(&self, source: &Source) -> Vec<(TextRange, String)> {
+    /// Each node under `tree` the pattern's tree matches, and what its
+    /// placeholders are there, whatever the conditions say.
+    fn matched(&self, tree: &SyntaxNode) -> impl Iterator<Item = (SyntaxNode, Bound)> {
         // A placeholder matches anything; else only a node of the pattern's kind.
         let kind = placeholder(&noun(&self.tree))
             .is_none()
             .then(|| noun(&self.tree).kind());
-        (source.root.descendants())
+        (tree.descendants())
             // A node in parentheses is read from inside them.
-            .filter(|node| {
+            .filter(move |node| {
                 node.kind() != SyntaxKind::Root
                     && noun(node) == *node
                     && kind.is_none_or(|k| node.kind() == k)
             })
             .filter_map(|node| {
-                let mut bound = HashMap::new();
-                if !matches(&self.tree, &node, &mut bound) {
-                    return None;
-                }
+                let mut bound = Bound::new();
+                matches(&self.tree, &node, &mut bound).then_some((node, bound))
+            })
+    }
+
+    /// Each match in `source`: the text it covers, and the message with
+    /// its placeholders' text.
+    pub(crate) fn find(&self, source: &Source) -> Vec<Hit> {
+        self.matched(&source.root)
+            .filter_map(|(node, bound)| {
                 let within = |s: Scope| s.contains(&node);
                 if self.inside.is_some_and(|s| !within(s)) || self.not_inside.is_some_and(within) {
                     return None;
@@ -199,15 +214,86 @@ impl Pattern {
                     .conditions
                     .iter()
                     .all(|(name, c)| bound.get(name.as_str()).is_some_and(|n| c.holds(n, source)));
-                let message = placeholders().replace_all(&self.message, |c: &regex::Captures| {
-                    bound
-                        .get(&c[1])
-                        .map_or(c[0].to_string(), |n| text(n, source.text).to_string())
-                });
-                holds.then(|| (code_range(&node), message.into_owned()))
+                holds.then(|| {
+                    let message =
+                        placeholders().replace_all(&self.message, |c: &regex::Captures| {
+                            let found = bound.get(&c[1]).map(|n| text(n, source.text));
+                            found.unwrap_or(&c[0]).to_string()
+                        });
+                    let fix = self.fix.as_ref().and_then(|f| fill(f, &bound, source.text));
+                    Hit::new(code_range(&node), message.into_owned()).fixed_by(fix.map(|text| {
+                        Fix {
+                            range: code_range(&node),
+                            text,
+                            kind: FixKind::Safe,
+                        }
+                    }))
+                })
             })
             .collect()
     }
+}
+
+/// What each placeholder of a pattern is in a match, by name.
+type Bound = HashMap<String, SyntaxNode>;
+
+/// The tree of `text`, one well-formed q expression with placeholders, and
+/// their names.
+fn expression(text: &str) -> Result<(SyntaxNode, Vec<String>), String> {
+    let marks = placeholders();
+    let parse = q_parser::parse(&marks.replace_all(text, format!("{PREFIX}$1")));
+    if let Some(e) = parse.errors.first() {
+        return Err(e.message.clone());
+    }
+    let exprs: Vec<SyntaxNode> = (parse.syntax().children())
+        .filter(|c| c.kind() == SyntaxKind::ExprStmt)
+        .filter_map(|s| s.first_child())
+        .collect();
+    let [tree] = exprs.as_slice() else {
+        return Err("not one q expression".into());
+    };
+    // A placeholder joined to other text (`x$X`, `` `$X ``) is no name.
+    let standing: Vec<String> = tree.descendants().filter_map(|n| placeholder(&n)).collect();
+    let mut names = marks.captures_iter(text).map(|c| c[1].to_string());
+    match names.find(|n| !standing.contains(n)) {
+        Some(name) => Err(format!("`${name}` must stand alone, as a name would")),
+        None => Ok((tree.clone(), standing)),
+    }
+}
+
+/// The text of `template` with each placeholder as the code in `source`
+/// has it, if it reads as `template` does with that in its place and none
+/// is a verb: `(+)[x]` applies `+`, but `(+) x` is k's monadic `+`.
+fn fill(template: &SyntaxNode, bound: &Bound, source: &str) -> Option<String> {
+    if bound
+        .values()
+        .any(|n| unparen(n).kind() == SyntaxKind::VerbExpr)
+    {
+        return None;
+    }
+    let blank = template.text().to_string();
+    let origin = template.text_range().start();
+    let mut fills: Vec<Fix> = (template.descendants())
+        .filter_map(|n| {
+            Some(Fix {
+                range: code_range(&n) - origin,
+                text: text(&parenthesised(&bound[&placeholder(&n)?]), source).to_string(),
+                kind: FixKind::Safe,
+            })
+        })
+        .collect();
+    fills.reverse(); // back to front
+    let filled = apply(&blank, &fills);
+    sound(&blank, &filled, &fills).then_some(filled)
+}
+
+/// `node` with every pair of parentheses around it.
+fn parenthesised(node: &SyntaxNode) -> SyntaxNode {
+    (node.ancestors().skip(1))
+        .take_while(|a| matches!(a.kind(), SyntaxKind::ParenExpr | SyntaxKind::ExprStmt))
+        .filter(|a| a.kind() == SyntaxKind::ParenExpr)
+        .last()
+        .unwrap_or_else(|| node.clone())
 }
 
 impl Scope {
@@ -262,15 +348,11 @@ impl Kind {
 
 /// Does `node` have the tree of `pattern`, each placeholder `bound` to one
 /// expression (the same tree each time it recurs)?
-fn matches(
-    pattern: &SyntaxNode,
-    node: &SyntaxNode,
-    bound: &mut HashMap<String, SyntaxNode>,
-) -> bool {
+fn matches(pattern: &SyntaxNode, node: &SyntaxNode, bound: &mut Bound) -> bool {
     let (pattern, node) = (noun(pattern), noun(node));
     if let Some(name) = placeholder(&pattern) {
         if let Some(earlier) = bound.get(name.as_str()).cloned() {
-            return matches(&earlier, &node, &mut HashMap::new());
+            return matches(&earlier, &node, &mut Bound::new());
         }
         bound.insert(name, node);
         return true;
@@ -298,7 +380,7 @@ fn matches(
 /// k's monadic `+`, not `+ x`) or a `::` target (`(v)::x` assigns once,
 /// `v::x` is a view).
 fn noun(node: &SyntaxNode) -> SyntaxNode {
-    let inner = q_parser::ast::unparen(node);
+    let inner = unparen(node);
     let mut after = std::iter::successors(
         node.next_sibling_or_token(),
         SyntaxElement::next_sibling_or_token,
@@ -434,13 +516,19 @@ pattern = "f[;$X]""#, "f[1;]; f[;2]", &["f[;2]"]),
         #[rustfmt::skip]
         let cases = [
             ("message = \"m\"\npattern = \"f[\"", "rule `r`: pattern: "),
-            ("message = \"m\"\npattern = \"a; b\"", "rule `r`: a pattern is one q expression"),
-            ("message = \"m\"\npattern = \"\"", "rule `r`: a pattern is one q expression"),
+            ("message = \"m\"\npattern = \"a; b\"", "rule `r`: pattern: not one q expression"),
+            ("message = \"m\"\npattern = \"\"", "rule `r`: pattern: not one q expression"),
             ("message = \"m\"\npattern = \"$X\"\nwhere.Y = { kind = \"local\" }", "`where.Y`: the pattern has no `$Y`"),
             ("message = \"m\"\npattern = \"$X\"\nwhere.X = { name = \"(\" }", "rule `r`: regex parse error"),
             ("message = \"m\"\npattern = \"$X\"\nwhere.X = { kind = \"thing\" }", "unknown variant `thing`"),
             ("pattern = \"$X\"", "missing field `message`"),
             ("message = \"m\"\npattern = \"x$X\"", "`$X` must stand alone"),
+            ("message = \"m\"\npattern = \"$X\"\nfix = \"$Y\"", "the fix's `$Y`: the pattern has none"),
+            ("message = \"m\"\npattern = \"f $X\"\nfix = \"f[$X\"", "rule `r`: fix: "),
+            ("message = \"m\"\npattern = \"f $X\"\nfix = \"g; $X\"", "rule `r`: fix: not one q expression"),
+            ("message = \"m\"\npattern = \"f $X\"\nfix = \"g f $X\"", "the pattern matches its own fix"),
+            ("message = \"m\"\npattern = \"f $X\"\nfix = \"g f $X\"\nwhere.X = { kind = \"local\" }", "the pattern matches its own fix"),
+            ("message = \"m\"\npattern = \"f $X\"\nfix = \"f g $X\"\nwhere.X = { not_name = \"^z\" }", "the pattern matches its own fix"),
             ("message = \"m\"\npattern = \"`$X\"", "`$X` must stand alone"),
             ("message = \"m\"\npattern = \"$X\"\nwhere.X = { not_name = \"(\" }", "rule `r`: regex parse error"),
         ];

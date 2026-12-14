@@ -28,7 +28,7 @@ use q_analysis::syntax::{code_range, first_token};
 use q_parser::ast::Assign;
 use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 
-use crate::{Level, Source};
+use crate::{Fix, FixKind, Hit, Level, Source};
 
 /// The `[layout]` table.
 #[derive(Debug, Deserialize)]
@@ -49,7 +49,7 @@ fn warning() -> Level {
 
 impl Layout {
     /// Each line `source` lays out otherwise than this says.
-    pub(crate) fn check(&self, source: &Source) -> Vec<(TextRange, String)> {
+    pub(crate) fn check(&self, source: &Source) -> Vec<Hit> {
         let lines = Lines::new(source.text);
         let mut found = Vec::new();
         // Each line's indent once laid out, so a bracket's lines follow
@@ -90,10 +90,8 @@ impl Layout {
                 };
                 let least = if exact { "" } else { "at least " };
                 let range = TextRange::new(size(start), size(at));
-                found.push((
-                    range,
-                    format!("{what} indented {actual}, not {least}{want}"),
-                ));
+                let message = format!("{what} indented {actual}, not {least}{want}");
+                found.push(Hit::new(range, message).fixed_by(indent(range, want)));
             }
         }
         if self.closer_own_line {
@@ -104,22 +102,44 @@ impl Layout {
                 let line = lines.of(&close);
                 let first = lines.starts[line] + lines.indent(line);
                 if line != lines.of(&open) && usize::from(close.text_range().start()) != first {
-                    let message = "a multi-line bracket's closer goes on its own line";
-                    found.push((close.text_range(), message.into()));
+                    let message = "a multi-line bracket's closer goes on its own line".to_string();
+                    // Onto a line of its own, without the blanks before it.
+                    let at = close.text_range().start();
+                    let blanks = source.text[..usize::from(at)]
+                        .trim_end_matches([' ', '\t'])
+                        .len();
+                    let base = lines.indent(lines.of(&open));
+                    let fix = (self.closer_indent)
+                        .and_then(|i| indent(TextRange::new(size(blanks), at), base + i));
+                    let fix = fix.map(|f| Fix {
+                        text: format!("{}{}", eol(source.text), f.text),
+                        ..f
+                    });
+                    found.push(Hit::new(close.text_range(), message).fixed_by(fix));
                 }
             }
         }
         if let Some(want) = self.blank_lines {
             found.extend(blank_lines(source, &lines, want));
         }
-        found.sort_by_key(|(r, _)| r.start());
+        found.sort_by_key(|h| h.range.start());
         found
     }
 }
 
+/// The fix that indents `range` (a line's blanks) to `want`, never to
+/// column 0, where q starts a new statement.
+fn indent(range: TextRange, want: usize) -> Option<Fix> {
+    (want > 0).then(|| Fix {
+        range,
+        text: " ".repeat(want),
+        kind: FixKind::Layout,
+    })
+}
+
 /// Each gap between top-level statements, one of them a multi-line
 /// definition, that doesn't hold `want` blank lines.
-fn blank_lines(source: &Source, lines: &Lines, want: usize) -> Vec<(TextRange, String)> {
+fn blank_lines(source: &Source, lines: &Lines, want: usize) -> Vec<Hit> {
     let statements: Vec<SyntaxNode> = source.root.children().collect();
     let multi_line_definition = |s: &SyntaxNode| {
         let first = first_token(s);
@@ -131,7 +151,8 @@ fn blank_lines(source: &Source, lines: &Lines, want: usize) -> Vec<(TextRange, S
         .filter(|pair| pair.iter().any(multi_line_definition))
         .filter_map(|pair| {
             let start = code_range(&pair[1]).start();
-            let gap = &source.text[TextRange::new(pair[0].text_range().end(), start)];
+            let from = pair[0].text_range().end();
+            let gap = &source.text[TextRange::new(from, start)];
             if !gap.contains('\n') {
                 return None; // on one line (`a:1;f:{`): nothing to part
             }
@@ -148,9 +169,22 @@ fn blank_lines(source: &Source, lines: &Lines, want: usize) -> Vec<(TextRange, S
                 .count();
             let message =
                 format!("{blanks} blank lines around a multi-line definition, not {want}");
-            (blanks != want).then(|| (TextRange::empty(start), message))
+            // The fix sets the blank lines, if all the lines between are blank.
+            let fix = (between.iter().skip(1).all(|l| l.trim().is_empty()))
+                .then(|| between.iter().map(|l| l.len() + 1).collect::<Vec<_>>())
+                .map(|lens| Fix {
+                    range: TextRange::new(from + size(lens[0]), from + size(lens.iter().sum())),
+                    text: eol(source.text).repeat(want),
+                    kind: FixKind::Layout,
+                });
+            (blanks != want).then(|| Hit::new(TextRange::empty(start), message).fixed_by(fix))
         })
         .collect()
+}
+
+/// The line break `text` uses: CRLF if it has one, else LF.
+fn eol(text: &str) -> &'static str {
+    if text.contains("\r\n") { "\r\n" } else { "\n" }
 }
 
 fn size(at: usize) -> TextSize {
