@@ -5,7 +5,7 @@ use crate::document::Document;
 use crate::syntax::{first_token, lambda_at};
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::SyntaxKind;
-use q_parser::ast::{Call, Lambda, compile_order, slots};
+use q_parser::ast::{Call, Lambda, compile_order, slots, unparen};
 use std::collections::{HashMap, HashSet};
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, DiagnosticTag, Range};
 
@@ -18,7 +18,7 @@ pub fn compute_diagnostics(
     syntax_diagnostics(doc)
         .chain(unresolved_reference_warnings(doc, workspace, config))
         .chain(dictionary_dot_warnings(doc, workspace))
-        .chain(rank_warnings(doc, workspace))
+        .chain(node_diagnostics(doc, workspace))
         .chain(unassigned_local_errors(doc))
         .chain(unused_local_hints(doc))
         .chain(repeated_param_warnings(doc))
@@ -164,6 +164,22 @@ fn dictionary_dot_warnings<'a>(
     })
 }
 
+/// The diagnostics a single node shows, in one walk of the tree, which
+/// costs as much as all the checks on it: a call's [rank](rank_warning)
+/// and a lambda's [unreachable statements](unreachable_hint).
+fn node_diagnostics<'a>(
+    doc: &'a Document,
+    workspace: &'a WorkspaceIndex,
+) -> impl Iterator<Item = Diagnostic> + 'a {
+    doc.parse()
+        .syntax()
+        .descendants()
+        .filter_map(move |node| match node.kind() {
+            SyntaxKind::Lambda => unreachable_hint(doc, &Lambda::cast(node)?),
+            _ => rank_warning(doc, workspace, &Call::cast(node)?),
+        })
+}
+
 /// Warn on a call with more arguments than its function takes, as q
 /// signals `'rank`: `{x}[1;2]`, or `f[1;2;3]` where every definition of `f`
 /// (in the workspace, for a global) assigns a lambda of lower rank
@@ -172,43 +188,35 @@ fn dictionary_dot_warnings<'a>(
 /// definitions the binder sees count: one by functional amend
 /// (`` @[`.;`f;:;g] ``) or `value "f:…"` goes unseen, and a callee in a
 /// qSQL clause may be the table's column.
-fn rank_warnings<'a>(
-    doc: &'a Document,
-    workspace: &'a WorkspaceIndex,
-) -> impl Iterator<Item = Diagnostic> + 'a {
+fn rank_warning(doc: &Document, workspace: &WorkspaceIndex, call: &Call) -> Option<Diagnostic> {
     let bindings = doc.bindings();
-    let root = doc.parse().syntax();
-    root.descendants()
-        .filter_map(Call::cast)
-        .filter_map(move |call| {
-            let rank = if let Some(lambda) = call.callee().and_then(Lambda::cast) {
-                bindings.rank(lambda.syntax().text_range().start().into())?
-            } else {
-                let token = call.callee_name()?;
-                let name = bindings
-                    .name_at(token.text_range().start().into())
-                    .filter(|n| n.range == token.text_range() && n.role == Role::Use)?;
-                // `d.f` reading into a defined `d` calls a member, not `d`.
-                let symbol = Some(workspace.target(doc, name).0).filter(|s| *s == name.symbol)?;
-                // Every definition must assign a lambda; the highest rank counts.
-                let ranks: Option<Vec<usize>> = (workspace.every_definition(doc, &symbol))
-                    .map(|(d, off)| d.bindings().def_rank(off))
-                    .collect();
-                ranks?.into_iter().max()?
-            };
-            let list = call.arg_list()?;
-            let args = slots(&list).len();
-            (args > rank).then(|| {
-                let s = if rank == 1 { "" } else { "s" };
-                diagnostic(
-                    doc,
-                    list.text_range().start().into(),
-                    list.text_range().len().into(),
-                    DiagnosticSeverity::WARNING,
-                    format!("takes {rank} argument{s}, given {args}: q signals 'rank"),
-                )
-            })
-        })
+    let rank = if let Some(lambda) = call.callee().and_then(Lambda::cast) {
+        bindings.rank(lambda.syntax().text_range().start().into())?
+    } else {
+        let token = call.callee_name()?;
+        let name = bindings
+            .name_at(token.text_range().start().into())
+            .filter(|n| n.range == token.text_range() && n.role == Role::Use)?;
+        // `d.f` reading into a defined `d` calls a member, not `d`.
+        let symbol = Some(workspace.target(doc, name).0).filter(|s| *s == name.symbol)?;
+        // Every definition must assign a lambda; the highest rank counts.
+        let ranks: Option<Vec<usize>> = (workspace.every_definition(doc, &symbol))
+            .map(|(d, off)| d.bindings().def_rank(off))
+            .collect();
+        ranks?.into_iter().max()?
+    };
+    let list = call.arg_list()?;
+    let args = slots(&list).len();
+    (args > rank).then(|| {
+        let s = if rank == 1 { "" } else { "s" };
+        diagnostic(
+            doc,
+            list.text_range().start().into(),
+            list.text_range().len().into(),
+            DiagnosticSeverity::WARNING,
+            format!("takes {rank} argument{s}, given {args}: q signals 'rank"),
+        )
+    })
 }
 
 /// q compiles code in order ([`compile_order`]) and rejects a lambda
@@ -310,6 +318,29 @@ fn repeated_param_warnings(doc: &Document) -> impl Iterator<Item = Diagnostic> +
                 format!("parameter `{text}` is named twice: q drops one of its arguments"),
             )
         })
+}
+
+/// A faded hint over a lambda's statements after one that returns (`:x`)
+/// or signals (`'e`), which q never runs: `{:1; 2}`.
+fn unreachable_hint(doc: &Document, lambda: &Lambda) -> Option<Diagnostic> {
+    let mut stmts = (lambda.syntax().children()).filter(|c| c.kind() == SyntaxKind::ExprStmt);
+    let exit = stmts.find_map(|s| {
+        let kind = unparen(&s.first_child()?).kind();
+        matches!(kind, SyntaxKind::ReturnExpr | SyntaxKind::SignalExpr).then_some(kind)
+    })?;
+    let start = first_token(&stmts.next()?)?.text_range().start();
+    let end = lambda.syntax().children().last()?.text_range().end();
+    let how = if exit == SyntaxKind::ReturnExpr {
+        "returns"
+    } else {
+        "signals"
+    };
+    Some(faded(
+        doc,
+        start.into(),
+        (end - start).into(),
+        format!("unreachable: the lambda {how} before this"),
+    ))
 }
 
 #[cfg(test)]
@@ -719,6 +750,27 @@ mod tests {
                 "unresolved reference `y.b`: a lambda with a signature takes only the parameters it names",
             ]
         );
+    }
+
+    /// `(source, the text each unreachable hint covers)`.
+    #[rustfmt::skip]
+    const UNREACHABLE: &[(&str, &[&str])] = &[
+        ("{:1; 2}", &["2"]), ("{:1; 2; 3}", &["2; 3"]), ("{'`e; 2}", &["2"]),
+        ("{a:1; :a; b:2;\n c}", &["b:2;\n c"]),
+        ("{:1;}", &[]), ("{:1}", &[]), ("{1; 2}", &[]),
+        ("{(:1); 2}", &["2"]), ("{(('`e)); 2}", &["2"]),      // parentheses change nothing
+        ("{if[x; :1]; 2}", &[]), ("{$[x; :1; 2]; 3}", &[]),     // a path q may skip
+        ("{a:(:1); 2}", &[]),                                   // q returns, but only a statement's own is read
+        ("{f:{:1; 2}; 3}", &["2"]),
+    ];
+
+    #[test]
+    fn unreachable() {
+        for (src, want) in UNREACHABLE {
+            let doc = Document::new((*src).to_string(), 0);
+            let got = flagged(&doc, &WorkspaceIndex::default(), "unreachable: ");
+            assert_eq!(got, *want, "source {src:?}");
+        }
     }
 
     /// q 4.1 defines each `UNASSIGNED` source, or signals `'a` for the
