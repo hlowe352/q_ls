@@ -17,14 +17,14 @@ use crate::workspace_index::{WorkspaceIndex, file_path};
 /// Each diagnostic of the `.q` files under `path`, as
 /// `file:line:column: severity: message` in file and line order: the
 /// file relative to the current directory, line and column from 1 (in
-/// UTF-16 units, as an editor counts). Each config's load status goes to
-/// stderr.
+/// UTF-16 units, as an editor counts), and whether any is an error or a
+/// warning rather than a hint. Each config's load status goes to stderr.
 ///
 /// # Errors
 ///
 /// When `path` or the current directory can't be read, or `path` holds
 /// no indexed `.q` file (none, or all ignored).
-pub fn check(path: &Path) -> io::Result<Vec<String>> {
+pub fn check(path: &Path) -> io::Result<(Vec<String>, bool)> {
     let path = path.canonicalize()?;
     let cwd = std::env::current_dir()?.canonicalize()?;
     let dir = if path.is_file() { path.parent() } else { None };
@@ -50,16 +50,17 @@ pub fn check(path: &Path) -> io::Result<Vec<String>> {
         ));
     }
     files.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    let mut lines = Vec::new();
+    let (mut lines, mut failed) = (Vec::new(), false);
     for (file, doc) in files {
         let shown = file.strip_prefix(&cwd).unwrap_or(&file).display();
         let mut diagnostics = compute_diagnostics(doc, &index, configs.of(&file));
         diagnostics.sort_by_key(|d| (d.range.start.line, d.range.start.character));
         for d in diagnostics {
-            let severity = if d.severity == Some(DiagnosticSeverity::ERROR) {
-                "error"
-            } else {
-                "warning"
+            failed |= d.severity != Some(DiagnosticSeverity::HINT);
+            let severity = match d.severity {
+                Some(DiagnosticSeverity::ERROR) => "error",
+                Some(DiagnosticSeverity::HINT) => "hint",
+                _ => "warning",
             };
             let at = d.range.start;
             let (line, column) = (at.line + 1, at.character + 1);
@@ -69,5 +70,5 @@ pub fn check(path: &Path) -> io::Result<Vec<String>> {
             ));
         }
     }
-    Ok(lines)
+    Ok((lines, failed))
 }

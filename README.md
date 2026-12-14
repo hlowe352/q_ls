@@ -57,7 +57,8 @@ or, in a session, `/plugin marketplace add hlowe352/q_ls` then
 
 `q-ls check [path]` prints the diagnostics of every `.q` file under
 `path` (default `.`) as `file:line:column: severity: message`, indexing its
-nearest git root as the server does, and exits 1 if there are any (2 if
+nearest git root as the server does, and exits 1 if any is an error or a
+warning, not just a hint (2 if
 `path` holds no indexed `.q` file): for CI, a pre-commit hook, or a tool
 with no diagnostics request.
 

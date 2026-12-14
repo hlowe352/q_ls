@@ -359,14 +359,14 @@ fn check(dir: &Path, path: &str) -> (Option<i32>, String, String) {
 
 /// `q-ls check` prints the diagnostics of the files under its path,
 /// relative to the current directory, each with the nearest config above
-/// it, and exits 1 if there are any, 0 if none, 2 if the path holds no
-/// indexed `.q` file.
+/// it, and exits 1 if any is an error or a warning, 0 if none or only
+/// hints, 2 if the path holds no indexed `.q` file.
 #[test]
 fn check_prints_diagnostics_under_a_path() {
     let ws = Workspace::new(
         "check",
         &[
-            ("a.q", "f:{x}\nfoo 1\nf[1"),
+            ("a.q", "f:{u:1;x}\nfoo 1\nf[1"),
             ("b.q", "f 2"),
             ("ign.q", "zz"),
             (".gitignore", "ign.q\n"),
@@ -381,12 +381,17 @@ fn check_prints_diagnostics_under_a_path() {
     };
     let bar = "sub/c.q:1:6: warning: unresolved reference `bar`\n";
     let all = format!(
-        "a.q:2:1: warning: unresolved reference `foo`\n\
+        "a.q:1:4: hint: local `u` is never used\n\
+         a.q:2:1: warning: unresolved reference `foo`\n\
          a.q:3:4: error: expected RBracket\n{bar}"
     );
     assert_eq!(run("."), (Some(1), all));
     assert_eq!(run("sub"), (Some(1), bar.to_string()));
     assert_eq!(run("b.q"), (Some(0), String::new()));
+    ws.write("h.q", "{u:1;2}");
+    let hint = "h.q:1:2: hint: local `u` is never used\n";
+    assert_eq!(run("h.q"), (Some(0), hint.to_string()));
+    std::fs::remove_file(ws.0.join("h.q")).unwrap();
     for path in ["missing", "ign.q", ".gitignore"] {
         assert_eq!(run(path), (Some(2), String::new()), "{path}");
     }

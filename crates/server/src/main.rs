@@ -31,14 +31,15 @@ async fn main() {
     }
 }
 
-/// Print `path`'s diagnostics; exit 1 if there are any, 2 on an error.
+/// Print `path`'s diagnostics; exit 1 if any is an error or a warning, 2
+/// on an error of its own.
 fn check(path: &str) {
     match q_ls::check(path.as_ref()) {
-        Ok(lines) => {
+        Ok((lines, failed)) => {
             // A reader that stops early (`| head`) is no error.
             let mut out = std::io::stdout().lock();
             let _ = lines.iter().try_for_each(|l| writeln!(out, "{l}"));
-            std::process::exit(i32::from(!lines.is_empty()));
+            std::process::exit(i32::from(failed));
         }
         Err(e) => {
             eprintln!("q-ls check: {path}: {e}");

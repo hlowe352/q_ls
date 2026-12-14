@@ -2,12 +2,12 @@ use crate::binder::{Role, Symbol};
 use crate::builtins::in_builtin_namespace;
 use crate::config::Config;
 use crate::document::Document;
-use crate::syntax::first_token;
+use crate::syntax::{first_token, lambda_at};
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::SyntaxKind;
 use q_parser::ast::{Call, Lambda, compile_order, slots};
-use std::collections::HashSet;
-use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, Range};
+use std::collections::{HashMap, HashSet};
+use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, DiagnosticTag, Range};
 
 /// Every diagnostic on `doc`, reading the other files of `workspace`.
 pub fn compute_diagnostics(
@@ -20,6 +20,7 @@ pub fn compute_diagnostics(
         .chain(dictionary_dot_warnings(doc, workspace))
         .chain(rank_warnings(doc, workspace))
         .chain(unassigned_local_errors(doc))
+        .chain(unused_local_hints(doc))
         .collect()
 }
 
@@ -34,6 +35,14 @@ pub fn syntax_diagnostics(doc: &Document) -> impl Iterator<Item = Diagnostic> + 
     errors
         .chain(warnings)
         .map(|(e, severity)| diagnostic(doc, e.offset, e.len, severity, e.message.clone()))
+}
+
+/// A hint tagged unnecessary, which editors fade: code that does nothing.
+fn faded(doc: &Document, offset: usize, len: usize, message: String) -> Diagnostic {
+    Diagnostic {
+        tags: Some(vec![DiagnosticTag::UNNECESSARY]),
+        ..diagnostic(doc, offset, len, DiagnosticSeverity::HINT, message)
+    }
 }
 
 fn diagnostic(
@@ -224,6 +233,53 @@ fn unassigned_local_errors(doc: &Document) -> impl Iterator<Item = Diagnostic> +
                 },
             )
         })
+}
+
+/// A faded hint on each `a:` that assigns a local its lambda never uses.
+/// A [functional query](Call::is_functional_query) its lambda applies
+/// reads that lambda's locals by any symbol in its parse trees, computed
+/// or passed in (`` ?[t;enlist(=;`c;`$"a");0b;()] `` reads the local `a`),
+/// so such a lambda gets none. Parameters, implicit ones included, are
+/// left alone: a caller passes them.
+fn unused_local_hints(doc: &Document) -> impl Iterator<Item = Diagnostic> + '_ {
+    let bindings = doc.bindings();
+    let names = bindings.names();
+    let used: HashSet<&Symbol> = (names.iter())
+        .filter(|n| n.role != Role::Declare && matches!(n.symbol, Symbol::Local { .. }))
+        .map(|n| &n.symbol)
+        .collect();
+    let root = doc.parse().syntax();
+    // Whether each lambda, by start, applies a query of its own.
+    let mut querying = HashMap::new();
+    names.iter().filter_map(move |name| {
+        let Symbol::Local { lambda, name: text } = &name.symbol else {
+            return None;
+        };
+        if name.role != Role::Declare
+            || used.contains(&name.symbol)
+            || bindings.implicit(&name.symbol).is_some()
+        {
+            return None;
+        }
+        let queries = *querying.entry(*lambda).or_insert_with(|| {
+            lambda_at(&root, *lambda).is_some_and(|l| {
+                let calls = l.syntax().descendants().filter_map(Call::cast);
+                calls.filter(Call::is_functional_query).any(|c| {
+                    let own = c.syntax().ancestors().find_map(Lambda::cast);
+                    own.is_some_and(|o| o.syntax() == l.syntax())
+                })
+            })
+        });
+        if queries {
+            return None;
+        }
+        Some(faded(
+            doc,
+            name.range.start().into(),
+            text.len(),
+            format!("local `{text}` is never used"),
+        ))
+    })
 }
 
 #[cfg(test)]
@@ -566,6 +622,39 @@ mod tests {
         let doc = Document::new("f:{b:a;a:1".to_string(), 0);
         let got = flagged(&doc, &WorkspaceIndex::default(), "before it is assigned");
         assert_eq!(got, Vec::<&str>::new());
+    }
+
+    /// `(source, the text of each local assignment never used)`.
+    #[rustfmt::skip]
+    const UNUSED: &[(&str, &[&str])] = &[
+        ("{a:1;2}", &["a"]), ("{a:1;a}", &[]), ("{a:1; a:2}", &["a", "a"]),
+        ("{(a;b):1 2; a}", &["b"]),                              // each name of a pattern
+        ("{a:1;a+:1}", &[]), ("{a:1;a[0]:2}", &[]),              // an amend uses it
+        ("{b:1; select from t where c=b}", &[]),                 // a clause may read it
+        ("{a:t; select from u where c in exec c from a}", &[]),
+        ("{b:1; ?[t;enlist(=;`c;`b);0b;()]}", &[]),              // ...and a query by any symbol
+        ("{e:5; w:enlist(=;`d;`e); ?[t;w;0b;()]}", &[]),
+        ("{e:5; ?[t;enlist(=;`d;`$\"e\");0b;()]}", &[]),
+        ("{e:5; ?[t;enlist parse\"d=e\";0b;()]}", &[]),
+        ("{[w] e:5; ![t;w;0b;`symbol$()]}", &[]),
+        ("{e:5; g`e}", &["e"]), ("{e:5; eval(+;`e;1)}", &["e"]), // ...that it applies itself
+        ("{e:5; {?[t;x;0b;()]}w}", &["e"]), ("{e:5; ?[t;x;y]}", &["e"]),
+        ("{a:1; {a}}", &["a"]),                                  // a nested lambda's is a global
+        ("{x:1}", &[]), ("{[a] a:1}", &[]), ("{[a;b] a}", &[]), // parameters
+        ("a:1", &[]), ("{a::1}", &[]), ("{.a.b:1}", &[]),         // globals
+    ];
+
+    #[test]
+    fn unused_locals() {
+        for (src, want) in UNUSED {
+            let doc = Document::new((*src).to_string(), 0);
+            let got = flagged(&doc, &WorkspaceIndex::default(), "is never used");
+            assert_eq!(got, *want, "source {src:?}");
+        }
+        let doc = Document::new("{a:1;2}".to_string(), 0);
+        let hint = compute_diagnostics(&doc, &WorkspaceIndex::default(), &Config::default());
+        assert_eq!(hint[0].severity, Some(DiagnosticSeverity::HINT));
+        assert_eq!(hint[0].tags, Some(vec![DiagnosticTag::UNNECESSARY]));
     }
 
     /// q 4.1 defines each `UNASSIGNED` source, or signals `'a` for the

@@ -522,6 +522,22 @@ impl Call {
         bracket(&self.0)
     }
 
+    /// Is it a functional query: the verb `?` or `!` with four or more
+    /// arguments (`?[t;c;b;a]`, `![t;c;b;a]`)? q evaluates its parse trees
+    /// in the frame of the lambda applying it, so their symbols read that
+    /// lambda's locals.
+    #[must_use]
+    pub fn is_functional_query(&self) -> bool {
+        self.verb()
+            .is_some_and(|w| matches!(w.text(), "?" | "!") && self.args().len() >= 4)
+    }
+
+    /// The verb it calls, if its callee is one: `$` of `$[a;b;c]`.
+    fn verb(&self) -> Option<SyntaxToken> {
+        let verb = self.callee().filter(|c| c.kind() == K::VerbExpr)?;
+        crate::first_token(&verb)
+    }
+
     /// The control word it calls, which runs its arguments past the first
     /// only as the first says: the name `if`, `do` or `while`, or the verb
     /// `$` with three or more arguments (cond; with two it casts,
@@ -532,8 +548,7 @@ impl Call {
         if let Some(name) = self.callee_name() {
             return matches!(name.text(), "if" | "do" | "while").then_some(name);
         }
-        let verb = self.callee().filter(|c| c.kind() == K::VerbExpr)?;
-        let word = crate::first_token(&verb)?;
+        let word = self.verb()?;
         (word.text() == "$" && self.args().len() > 2).then_some(word)
     }
 }
