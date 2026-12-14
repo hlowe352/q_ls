@@ -10,33 +10,16 @@ pub fn tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> + use<> {
 
 pub use q_parser::first_token;
 
-fn is_qsql_stmt(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::SelectExpr
-            | SyntaxKind::UpdateExpr
-            | SyntaxKind::ExecExpr
-            | SyntaxKind::DeleteExpr
-    )
-}
-
 /// Is `node` in qSQL row context, where a bare name reads the table's
-/// column if it has one? True when the nearest enclosing qSQL statement,
-/// `FromClause`, `LimitClause`, `OrderClause` or lambda is the statement
-/// or the order: `from f[x]` and the count of `select[n]` are ordinary
-/// code, the `>c` of `select[n;>c]` reads like a clause, a query nested inside
-/// that `from` has its own columns, and a lambda is compiled on its own, so
-/// in `` select {a+x} each b from t `` its `a` is a global, not the column.
+/// column if it has one? True under a query's columns, groups, order or
+/// `where` ([`is_query_clause`](q_parser::ast::is_query_clause)), at any
+/// depth up to its lambda: q builds a parse tree from all of it, a query
+/// nested there included (`where c in exec c from a` reads `a` like a
+/// column). A query's own `from` and the count of `select[n]` are ordinary
+/// code, and a lambda is compiled on its own, so in
+/// `` select {a+x} each b from t `` its `a` is a global, not the column.
 pub fn in_row_context(node: &SyntaxNode) -> bool {
     node.ancestors()
-        .find(|n| {
-            matches!(
-                n.kind(),
-                SyntaxKind::FromClause
-                    | SyntaxKind::LimitClause
-                    | SyntaxKind::OrderClause
-                    | SyntaxKind::Lambda
-            ) || is_qsql_stmt(n.kind())
-        })
-        .is_some_and(|n| n.kind() == SyntaxKind::OrderClause || is_qsql_stmt(n.kind()))
+        .take_while(|n| n.kind() != SyntaxKind::Lambda)
+        .any(|n| q_parser::ast::is_query_clause(n.kind()))
 }

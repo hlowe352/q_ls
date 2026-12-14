@@ -3396,7 +3396,7 @@ tablesym Function 172:1-177:3 172:1-172:9
 85:41 u .hb.hb
 85:54 c .hb.procname
 85:71 c .hb.procname
-85:85 u processtab@4241
+85:85 c processtab@4241
 87:1 d .hb.processerror *
 87:16 p processtab@4393
 88:15 u processtab@4393
@@ -3404,7 +3404,7 @@ tablesym Function 172:1-177:3 172:1-172:9
 89:41 u .hb.hb
 89:54 c .hb.procname
 89:71 c .hb.procname
-89:85 u processtab@4393
+89:85 c processtab@4393
 92:1 d .hb.subscribe *
 92:13 p handle@4598
 93:5 u x@4611
@@ -5194,7 +5194,7 @@ checksubs Function 13:1-20:3 13:1-13:10
 161:49 c .sub.proctype
 161:69 c .sub.procname
 161:79 c .sub.proctype
-161:93 u rows@7629
+161:93 c rows@7629
 161:104 c .sub.active
 162:3 d s@7629
 162:5 u s@7629
@@ -13407,7 +13407,7 @@ wo Function 39:1-42:12 39:1-39:3
 242:29 u .servers.SERVERS
 242:52 c .servers.hpup
 242:65 c .servers.hpup
-242:75 u res@14301
+242:75 c res@14301
 243:5 u .servers.register
 243:14 u res@14301
 243:19 u connect@14301
@@ -14065,7 +14065,7 @@ reload Function 2:1-4:14 2:1-2:7
 207:49 c active
 207:57 c checkid
 207:73 c checkid
-207:86 u checkstatus
+207:86 c checkstatus
 207:104 u .z.p
 207:109 c nextrun
 207:121 c running
@@ -15539,7 +15539,7 @@ writedownadvanced Function 104:1-119:4 104:1-104:18
 89:34 u alreadyprocessed
 89:58 c filesize
 89:76 c filesize
-89:90 u x@4539
+89:90 c x@4539
 90:11 u usemd5
 90:18 u x@4539
 90:27 u y@4539
@@ -22010,7 +22010,7 @@ gethandle Function 18:1-21:3 18:1-18:10
 70:1 d KUrt *
 71:46 c i@3775
 71:51 c file
-71:61 u KUT
+71:61 c KUT
 71:72 u KUT
 72:2 d before@3775
 72:15 u KUTR
@@ -23378,7 +23378,7 @@ upd Function 4:1-10:3 4:1-4:4
 64:32 c time
 64:66 c looptime@2904
 64:89 c time
-64:99 u tab@2904
+64:99 c tab@2904
 67:3 d vals@2904
 67:44 c feedtotp
 67:53 c tptoconsumer
