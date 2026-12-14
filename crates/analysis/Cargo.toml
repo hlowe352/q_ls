@@ -1,0 +1,15 @@
+[package]
+name = "q-analysis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+q-parser = { path = "../parser" }
+smol_str = { workspace = true }
+
+[dev-dependencies]
+q-test-support = { path = "../test-support" }
+
+[lints]
+workspace = true

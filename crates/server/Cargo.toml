@@ -16,6 +16,7 @@ bench = false
 [dependencies]
 q-lexer = { path = "../lexer" }
 q-parser = { path = "../parser" }
+q-analysis = { path = "../analysis" }
 tower-lsp-server = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }

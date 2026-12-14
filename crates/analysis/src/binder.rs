@@ -19,7 +19,7 @@
 //! - A backtick symbol before `set`, `upsert` or `insert` (or first in
 //!   `` set[`a;1] ``) assigns that global; `` `..name `` is a root name.
 //! - A qualified symbol q applies reads that global (`` `.ns.f[x] ``,
-//!   `` value(`.ns.f;x) ``, see [`applied`]); an unqualified one reads in
+//!   `` value(`.ns.f;x) ``, see `applied`); an unqualified one reads in
 //!   the namespace current where it runs, unknown inside a lambda.
 //! - Dot notation reads only globals: a dotted use that is not itself
 //!   defined reads into its longest defined prefix at a dot (`t.c` reads
@@ -71,6 +71,7 @@ pub enum Role {
 
 impl Role {
     /// Is this occurrence a definition site?
+    #[must_use]
     pub fn is_def(self) -> bool {
         matches!(self, Role::Param | Role::Declare | Role::Amend)
     }
@@ -86,6 +87,7 @@ pub struct Name {
 
 impl Name {
     /// Is this occurrence a definition site?
+    #[must_use]
     pub fn is_def(&self) -> bool {
         self.role.is_def()
     }
@@ -199,15 +201,18 @@ impl Value {
 }
 
 impl Bindings {
+    #[must_use]
     pub fn build(root: &SyntaxNode) -> Self {
         Builder::default().run(root)
     }
 
+    #[must_use]
     pub fn names(&self) -> &[Name] {
         &self.names
     }
 
     /// The name at byte `offset` (inside it, or just after its last byte).
+    #[must_use]
     pub fn name_at(&self, offset: usize) -> Option<&Name> {
         let off = TextSize::try_from(offset).ok()?;
         let i = self.names.partition_point(|n| n.range.start() <= off);
@@ -223,6 +228,7 @@ impl Bindings {
 
     /// Where `symbol` was last defined before `at`, else its next
     /// definition (q reads right to left: `(c:key d) like c`).
+    #[must_use]
     pub fn definition(&self, symbol: &Symbol, at: TextSize) -> Option<u32> {
         let defs = self.defs(symbol);
         let at: u32 = at.into();
@@ -234,7 +240,8 @@ impl Bindings {
     }
 
     /// What q's dot notation certainly does with the value the definition
-    /// at `offset` assigns ([`Dot::of`]: `d:([a:1])`, `` `d set 1!t ``).
+    /// at `offset` assigns (`Dot::of`: `d:([a:1])`, `` `d set 1!t ``).
+    #[must_use]
     pub fn dot(&self, offset: u32) -> Dot {
         self.values.get(&offset).map_or(Dot::Unknown, |v| v.dot)
     }
@@ -242,6 +249,7 @@ impl Bindings {
     /// The rank of the lambda starting at `lambda`: its signature's slot
     /// count, else the highest implicit parameter it uses (`{z}` takes 3,
     /// `{1}` and `{{y}x}` take 1).
+    #[must_use]
     pub fn rank(&self, lambda: u32) -> Option<usize> {
         self.ranks.get(&lambda).copied()
     }
@@ -249,18 +257,21 @@ impl Bindings {
     /// The argument an implicit parameter is (`x` 1, `y` 2, `z` 3, in a
     /// lambda with no signature): named by its position, so another name
     /// is another argument. `None` for any other symbol.
+    #[must_use]
     pub fn implicit(&self, symbol: &Symbol) -> Option<usize> {
         self.implicit.get(symbol).copied()
     }
 
     /// The rank of the lambda the definition at `offset` assigns
     /// (`f:{x+y}`, `` `f set {x} ``), if it assigns one.
+    #[must_use]
     pub fn def_rank(&self, offset: u32) -> Option<usize> {
         self.rank(self.values.get(&offset)?.lambda?)
     }
 
     /// The lambda the definition at `offset` makes a function from
     /// (`f:{x}`, `f:{x}/`, `` `f set {x} ``), if it makes one.
+    #[must_use]
     pub fn function(&self, offset: u32) -> Option<TextRange> {
         self.values.get(&offset)?.function
     }
@@ -269,6 +280,7 @@ impl Bindings {
     /// encloses byte `offset`, the first of several (`f` of `f:g:{x}`);
     /// `None` at the top level. A lambda no global is defined as
     /// (`{x} each y`, a local `g:{x}`) is part of the function around it.
+    #[must_use]
     pub fn caller(&self, offset: u32) -> Option<u32> {
         // Lambdas nest, so the one enclosing `offset` is the last to start
         // before it or one of that one's parents.
@@ -288,6 +300,7 @@ impl Bindings {
     /// Does the definition at `offset` give its name a whole value (`a:`,
     /// each name of `(a;b):`, `a::`, `` `a set v ``, `` .[`a;();:;v] ``),
     /// rather than change part of it (`a[i]:v`, `a+:1`, `` `a insert x ``)?
+    #[must_use]
     pub fn assigns(&self, offset: u32) -> bool {
         self.values.contains_key(&offset)
     }
@@ -670,6 +683,7 @@ impl Dot {
 
     /// Does dot notation certainly signal on this value when it reads
     /// (`d.k`), or when `assigning` (`d.k:v`)?
+    #[must_use]
     pub fn signals(self, assigning: bool) -> bool {
         match self {
             Self::Unknown => false,
@@ -893,13 +907,20 @@ fn qualify(name: &str, ns: &str) -> SmolStr {
 
 #[cfg(test)]
 mod tests {
-    use crate::workspace_index::tests::{doc, markers};
+    use super::Bindings;
+
+    /// The bindings of `src`.
+    fn bindings(src: &str) -> Bindings {
+        Bindings::build(&q_parser::parse(src).syntax())
+    }
+
+    use q_test_support::markers;
 
     #[test]
     fn namespace_applies_inside_cond_progn() {
         // torq.q defines `cp` inside `$[c; [cp:…]; …]` under `\d .proc`.
-        let d = doc("\\d .proc\n$[1b;[cp:{.z.p};cd:{.z.d}];[cp:{.z.P};cd:{.z.D}]];\n\\d .");
-        let globals: Vec<_> = d.bindings().globals().map(|(n, _)| n).collect();
+        let b = bindings("\\d .proc\n$[1b;[cp:{.z.p};cd:{.z.d}];[cp:{.z.P};cd:{.z.D}]];\n\\d .");
+        let globals: Vec<_> = b.globals().map(|(n, _)| n).collect();
         assert!(
             globals.contains(&".proc.cp") && !globals.contains(&"cp"),
             "{globals:?}"
@@ -926,8 +947,7 @@ mod tests {
         ];
         for case in cases {
             let (src, _, want) = markers(case);
-            let d = doc(&src);
-            let b = d.bindings();
+            let b = bindings(&src);
             let defs = b.names().iter().filter(|n| n.is_def());
             let got: Vec<usize> = defs
                 .map(|n| n.range.start())
@@ -961,8 +981,8 @@ mod tests {
             ("@[`.;`.z9`b;:;7 8]", &["b"]),
         ];
         for (src, want) in cases {
-            let d = doc(src);
-            let got: Vec<_> = d.bindings().globals().map(|(n, _)| n).collect();
+            let b = bindings(src);
+            let got: Vec<_> = b.globals().map(|(n, _)| n).collect();
             assert_eq!(got, want, "{src}");
         }
     }
@@ -994,8 +1014,7 @@ mod tests {
         ];
         for case in cases {
             let (src, at, want) = markers(case);
-            let d = doc(&src);
-            let got = d.bindings().caller(u32::try_from(at).unwrap());
+            let got = bindings(&src).caller(u32::try_from(at).unwrap());
             assert_eq!(got.map(|c| c as usize), want.first().copied(), "{case}");
         }
     }
@@ -1003,8 +1022,7 @@ mod tests {
     #[test]
     fn rank_only_of_a_lambda_itself() {
         // `f:{x+y}/` makes a function from `{x+y}`, but not of its rank.
-        let d = doc("f:{x+y}/; g:{x+y}");
-        let b = d.bindings();
+        let b = bindings("f:{x+y}/; g:{x+y}");
         let defs = [0, 10].map(|off| (b.function(off).is_some(), b.def_rank(off)));
         assert_eq!(defs, [(true, None), (true, Some(2))]);
     }

@@ -150,9 +150,7 @@ fn fixture_statements() -> Vec<String> {
                         .is_some_and(|p| matches!(p.kind(), K::Root | K::Lambda))
             });
             for stmt in statements {
-                let first = q_parser::first_token(&stmt).map(|t| t.text_range());
-                let start: usize = first.unwrap_or(stmt.text_range()).start().into();
-                let src = &text[start..usize::from(stmt.text_range().end())];
+                let src = &text[crate::syntax::code_range(&stmt)];
                 if src.len() <= MAX_LEN && q_parser::parse(src).errors.is_empty() {
                     out.insert(src.to_string());
                 }

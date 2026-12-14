@@ -415,12 +415,14 @@ const BUILTIN_NS: &[&str] = &[".q", ".Q", ".h", ".j", ".z", ".m"];
 
 /// True if `name` is a q built-in (verb, keyword, reserved word, or
 /// member of a built-in namespace).
+#[must_use]
 pub fn is_builtin(name: &str) -> bool {
     lookup_doc(name).is_some() || in_builtin_namespace(name)
 }
 
 /// True if `name` is a built-in namespace or one of its members (`.q`,
 /// `.q.til`, `.z.pg`). q defines them, but a script may assign them too.
+#[must_use]
 pub fn in_builtin_namespace(name: &str) -> bool {
     BUILTIN_NS.iter().any(|ns| {
         name.strip_prefix(ns)
@@ -429,6 +431,7 @@ pub fn in_builtin_namespace(name: &str) -> bool {
 }
 
 /// Doc string for a built-in, if one is registered.
+#[must_use]
 pub fn lookup_doc(name: &str) -> Option<&'static str> {
     let i = BUILTINS.binary_search_by_key(&name, |(n, _)| n).ok()?;
     Some(BUILTINS[i].1)
