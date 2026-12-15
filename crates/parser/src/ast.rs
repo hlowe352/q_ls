@@ -539,6 +539,12 @@ impl Call {
         crate::first_token(&verb)
     }
 
+    /// The verb `@` or `.` it calls, which applies, traps or amends by how
+    /// many arguments it has ([`Application`], [`Amend`]).
+    fn at_or_dot(&self) -> Option<SyntaxToken> {
+        self.verb_word().filter(|v| matches!(v.text(), "@" | "."))
+    }
+
     /// The control word it calls, which runs its arguments past the first
     /// only as the first says: the name `if`, `do` or `while`, or the verb
     /// `$` with three or more arguments (cond; with two it casts,
@@ -583,20 +589,23 @@ impl Return {
 /// see, so it casts a trap too: a caller that needs an amend checks the
 /// target is data (a symbol names a global).
 #[derive(Clone, Debug)]
-pub struct Amend(Call, Vec<SyntaxNode>);
+pub struct Amend {
+    deep: bool,
+    args: Vec<SyntaxNode>,
+}
 
 impl Amend {
     #[must_use]
     pub fn cast(node: SyntaxNode) -> Option<Self> {
         let call = Call::cast(node)?;
-        let verb = call.callee().filter(|c| c.kind() == K::VerbExpr)?;
-        let args: Vec<SyntaxNode> = call
-            .args()
+        let verb = call.at_or_dot()?;
+        let args: Vec<SyntaxNode> = unparen_all(call.args())
             .into_iter()
-            .map(|a| a.map(|a| unparen(&a)))
             .collect::<Option<_>>()?;
-        (matches!(crate::first_token(&verb)?.text(), "@" | ".") && (3..=4).contains(&args.len()))
-            .then_some(Self(call, args))
+        (3..=4).contains(&args.len()).then(|| Self {
+            deep: verb.text() == ".",
+            args,
+        })
     }
 
     /// The amend `node` is an argument of, and its index (0 for `d`).
@@ -606,42 +615,34 @@ impl Amend {
         Some((Self::cast(call.syntax().clone())?, i))
     }
 
-    #[must_use]
-    pub fn syntax(&self) -> &SyntaxNode {
-        self.0.syntax()
-    }
-
     /// Is it `.`, which indexes at depth?
     #[must_use]
     pub fn is_deep(&self) -> bool {
-        self.0
-            .callee()
-            .and_then(|v| crate::first_token(&v))
-            .is_some_and(|t| t.text() == ".")
+        self.deep
     }
 
     /// What it amends, `d`, without parentheses.
     #[must_use]
     pub fn target(&self) -> &SyntaxNode {
-        &self.1[0]
+        &self.args[0]
     }
 
     /// The index `i`.
     #[must_use]
     pub fn index(&self) -> &SyntaxNode {
-        &self.1[1]
+        &self.args[1]
     }
 
     /// The function `f`.
     #[must_use]
     pub fn function(&self) -> &SyntaxNode {
-        &self.1[2]
+        &self.args[2]
     }
 
     /// The right argument `y`, with four arguments.
     #[must_use]
     pub fn value(&self) -> Option<&SyntaxNode> {
-        self.1.get(3)
+        self.args.get(3)
     }
 
     /// Does it assign `y` to what `i` selects: `f` is `:`, with a `y`?
@@ -695,15 +696,14 @@ impl Application {
             }
             K::IndexExpr => {
                 let call = Call(syntax.clone());
-                let args = call.args();
-                let verb = call.verb_word().filter(|v| matches!(v.text(), "@" | "."));
-                match (verb, args.as_slice()) {
+                let args = unparen_all(call.args());
+                match (call.at_or_dot(), args.as_slice()) {
                     (Some(v), [Some(f), Some(x)]) => (v, f.clone(), x.clone(), false),
                     (Some(v), [Some(f), Some(x), Some(_)]) => (v, f.clone(), x.clone(), true),
                     _ => {
                         return Some(Self {
                             function: call.callee()?,
-                            args: unparen_all(args),
+                            args,
                             trapped: false,
                             syntax,
                         });
