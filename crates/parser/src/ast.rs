@@ -709,7 +709,7 @@ impl Application {
         // `written` reads only these for an item of a list.
         let mut iterated = Binary::cast(syntax.clone())
             .and_then(|b| b.verb()?.into_token())
-            .is_some_and(|t| is_each(&t));
+            .is_some_and(|t| infix_iterator(&t).is_some());
         let mut trapped = false;
         let mut filled = false;
         loop {
@@ -835,7 +835,8 @@ pub enum Place {
 pub enum Arg {
     /// Without parentheses.
     Written(SyntaxNode),
-    /// An item of a list that is not written out: each of `x` in `f each x`.
+    /// An item of a list that is not written out, each of `x` in `f each x`,
+    /// or the item before one, which `f':` gives too.
     Item,
 }
 
@@ -869,12 +870,14 @@ fn written(syntax: SyntaxNode, focus: Option<&SyntaxNode>) -> Option<(SyntaxNode
         K::BinExpr => {
             let bin = Binary(syntax);
             let (x, y) = (unparen(&bin.left()?), unparen(&bin.right()?));
-            match bin.verb()? {
+            let verb = bin.verb()?;
+            if let Some(iterator) = verb.as_token().and_then(infix_iterator) {
+                let args = each(&x, iterator, &[Arg::Written(y)], focus?)?;
+                return Some((x, args));
+            }
+            match verb {
                 SyntaxElement::Node(derived) => {
                     Some((derived, [x, y].map(|a| Some(Arg::Written(a))).into()))
-                }
-                SyntaxElement::Token(t) if is_each(&t) => {
-                    Some((x, row(&[Arg::Written(y)], focus?)?))
                 }
                 SyntaxElement::Token(t) => Some((x, arguments(takes_list(&t)?, &Arg::Written(y))?)),
             }
@@ -902,30 +905,57 @@ fn reduce(function: &SyntaxNode, args: &Slots) -> Option<(SyntaxNode, Slots, boo
 /// What `function`, one an iterator derives, applies when given `args`: the
 /// function it is derived from, and its arguments for the items `focus` is
 /// in. `None` if it is no such function, is still a projection, or is given
-/// no items. With one argument `f':` applies as `f'` does. The accumulators
-/// (`f/`, `f\`) are none: what they give their function after the first step
-/// is a result.
+/// no items.
 fn iterate(function: &SyntaxNode, args: &Slots, focus: &SyntaxNode) -> Option<(SyntaxNode, Slots)> {
     let args: Vec<Arg> = args.iter().cloned().collect::<Option<_>>()?;
     if args.len() < least_rank(function) {
         return None;
     }
-    let each = name_of(Some(function.clone())).is_some_and(|f| is_each(&f));
-    let (f, iterator, args) = match args.as_slice() {
-        [Arg::Written(f), x @ ..] if each => (f.clone(), K::Each, x),
-        args => {
+    let infix = name_of(Some(function.clone())).and_then(|f| infix_iterator(&f));
+    let (f, iterator, args) = match (infix, args.as_slice()) {
+        (Some(iterator), [Arg::Written(f), x @ ..]) => (f.clone(), iterator, x),
+        (_, args) => {
             let (f, iterator) = derived(function)?;
             (f, iterator, args)
         }
     };
+    let args = each(&f, iterator, args, focus)?;
+    Some((f, args))
+}
+
+/// The arguments `iterator` gives `f` for the items `focus` is in, when the
+/// function it derives is given `args`. `f':` is parallel each where `f`
+/// takes one argument, and each prior where it takes two: an item and the one
+/// before it, which for the first is the left argument, if any. The
+/// accumulators (`f/`, `f\`) give none: what they pass after the first step
+/// is a result.
+fn each(f: &SyntaxNode, iterator: K, args: &[Arg], focus: &SyntaxNode) -> Option<Slots> {
     let whole = |arg: &Arg| vec![Some(arg.clone())];
-    let args = match (iterator, args) {
-        (K::Each, args) | (K::EachPrior, args @ [_]) => row(args, focus)?,
+    let atom = |arg: &Arg| arg.node().is_some_and(is_atom);
+    Some(match (iterator, args) {
+        (K::Each, args) => row(args, focus)?,
         (K::EachLeft, [x, y]) => [row(from_ref(x), focus)?, whole(y)].concat(),
         (K::EachRight, [x, y]) => [whole(x), row(from_ref(y), focus)?].concat(),
+        (K::EachPrior, [x]) if rank_left(f) < 2 => row(from_ref(x), focus)?,
+        // An atom has no items: `f` runs once on both arguments, or not at all.
+        (K::EachPrior, [x]) if atom(x) => return None,
+        (K::EachPrior, [x, y]) if atom(y) => [whole(x), whole(y)].concat(),
+        (K::EachPrior, [x] | [_, x]) => [row(from_ref(x), focus)?, whole(&Arg::Item)].concat(),
         _ => return None,
-    };
-    Some((f, args))
+    })
+}
+
+/// The fewest arguments `function` still needs: of a projection, those not
+/// given, else its [`least_rank`].
+fn rank_left(function: &SyntaxNode) -> usize {
+    let projection = Application::cast(function.clone()).filter(Application::is_projection);
+    projection.map_or_else(
+        || least_rank(function),
+        |p| {
+            let given = p.args.iter().flatten().count();
+            p.args.len().max(least_rank(&p.function)) - given
+        },
+    )
 }
 
 /// The function and the iterator of a derived function: `f` and `'` of `f'`.
@@ -937,9 +967,14 @@ fn derived(function: &SyntaxNode) -> Option<(SyntaxNode, K)> {
     Some((unparen(&function.first_child()?), iterator))
 }
 
-/// Is `word` the infix `each` or `peach`, which apply as `'` does?
-fn is_each(word: &SyntaxToken) -> bool {
-    matches!(word.text(), "each" | "peach")
+/// The iterator that `word` applies as, if it is one written infix: `each`
+/// and `peach` as `'`, `prior` as `':`.
+fn infix_iterator(word: &SyntaxToken) -> Option<K> {
+    match word.text() {
+        "each" | "peach" => Some(K::Each),
+        "prior" => Some(K::EachPrior),
+        _ => None,
+    }
 }
 
 /// `args` with each list replaced by one of its items: the one `focus` is
@@ -1020,8 +1055,9 @@ fn is_atom(node: &SyntaxNode) -> bool {
         K::LiteralExpr => crate::first_token(node)
             .is_some_and(|t| !matches!(t.kind(), K::String | K::ByteList | K::BooleanList)),
         K::IdentExpr => is_reserved(node),
-        // A list that has no `spans` is a projection of `enlist`.
-        K::FileSymbolExpr | K::Lambda | K::VerbExpr | K::AdverbExpr | K::ListExpr => true,
+        // A projection of `enlist`.
+        K::ListExpr => spans(node).is_none(),
+        K::FileSymbolExpr | K::Lambda | K::VerbExpr | K::AdverbExpr => true,
         _ => false,
     }
 }
@@ -1879,10 +1915,23 @@ mod tests {
             ("f each 0x", "none"),
             ("f each 0x0102", "f: ?"),
             ("f each enlist . x", "f: ?"),
-            ("f':[`a`i]", "f: `i"), // as `f'` does
+            // Parallel each of a function of one argument, each prior of two.
+            ("f':[`a`i]", "f: `i"),
+            ("set':[`a`i]", "set: `i ?"),
+            ("set':[(`a;`i)]", "set: `i ?"),
+            ("1 set':`a`i", "set: `i ?"),
+            ("`i set':1", "set: `i 1"),
+            ("`i set':1 2", "none"),    // only the first item's prior
+            ("set':[`i]", "set':: `i"), // an atom has no items
+            ("set[;1]':[`a`i]", "set: `i 1"),
+            ("{[a;b]a}':[`a`i]", "{[a;b]a}: `i ?"),
+            ("{[a;b;c]a}[;;0]':[`a`i]", "{[a;b;c]a}: `i ? 0"),
+            ("@[`b;;:;]':[`a`i]", "@: `b `i : ?"),
+            ("(set)prior`a`i", "set: `i ?"),
+            ("prior[set;`a`i]", "set: `i ?"),
+            ("f prior`a`i", "f: `i"),
             // An accumulator's arguments are results after the first step.
             ("f/[`i;1 2]", "f/: `i 1 2"),
-            ("f':[`i;1 2]", "f':: `i 1 2"),
         ] {
             let name = if src.contains("`i") { "`i" } else { "f" };
             let node = first(src, |n| {
