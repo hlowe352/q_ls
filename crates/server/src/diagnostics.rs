@@ -265,6 +265,9 @@ mod tests {
         ("f:{[a] x}", &["x"]), ("f:{z}", &[]),              // implicit only without a signature
         ("t:([]a:1); select .nope.b from t", &[".nope.b"]),  // `.` starts no column
         ("`.nope.f[]; `.nope.f; `nope[]", &[".nope.f"]),        // only an applied qualified symbol
+        ("err:{x}\n@[system;\"d .ns\";{err x}]\nerr", &["err"]),   // the handler is read in the root
+        ("@[value;`.nope.f]", &[".nope.f"]),
+        ("@[value;`.nope.f;0]", &[]),                           // trapped: q gives the default
         ("f:{[x] count x}", &[]),                           // builtin
         ("f:{[t;q] aj0[`time;t;q]}", &[]),                  // reserved builtin
         ("f:{[x] x+1}", &[]),                               // param

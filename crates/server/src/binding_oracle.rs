@@ -275,6 +275,39 @@ fn bindings_match_q() {
     );
 }
 
+/// Applications of `system` to a `d` command, and some that don't apply it.
+const SWITCHES: &[&str] = &[
+    "system \"d .ns\"",
+    "system[\"d .ns\"]",
+    "(system)[(\"d .ns\")]",
+    "(system)@\"d .ns\"",
+    "@[system;\"d .ns\"]",
+    "(@)[system;\"d .ns\"]",
+    "@[system;\"d .ns\";{x}]",
+    "@[system;\"d .ns\";h:{x}]",
+    "@[system;\"d .ns\";{h::x} 1]",
+    "system[\"d .ns\";]",
+    "@[system;\"d .ns\";]",
+    "system[\"d .\"]",
+    "@[system;\"d\"]",
+];
+
+/// In and after each of [`SWITCHES`], a bare name is in the namespace q puts
+/// it in.
+#[test]
+fn namespace_switches_match_q() {
+    let Some(q) = q_test_support::q_bin() else {
+        eprintln!("skipping: no q binary (set Q_BIN)");
+        return;
+    };
+    let cands = candidates(&["a", "h"]);
+    for switch in SWITCHES {
+        let src = format!("\n{switch}\na:1\n");
+        let ours = ours(&src, 0..src.len(), &cands);
+        assert_eq!(theirs(&q, &src, &cands), Ok(ours), "{switch}");
+    }
+}
+
 /// Every lambda in the `real_q` and `corpus` fixtures that parses cleanly
 /// has the rank ([`crate::binder::Bindings::rank`]) q gives it: the count
 /// of its parameters, `count (value f) 1`.
