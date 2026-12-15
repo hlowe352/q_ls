@@ -288,7 +288,7 @@ fn fill(template: &SyntaxNode, bound: &Bound, source: &str) -> Option<String> {
 }
 
 /// `node` with every pair of parentheses around it.
-fn parenthesised(node: &SyntaxNode) -> SyntaxNode {
+pub(crate) fn parenthesised(node: &SyntaxNode) -> SyntaxNode {
     (node.ancestors().skip(1))
         .take_while(|a| matches!(a.kind(), SyntaxKind::ParenExpr | SyntaxKind::ExprStmt))
         .filter(|a| a.kind() == SyntaxKind::ParenExpr)

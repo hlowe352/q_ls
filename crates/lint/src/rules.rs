@@ -4,10 +4,12 @@
 use std::collections::HashSet;
 
 use q_analysis::binder::{Role, Symbol, namespace_change};
-use q_analysis::syntax::code_range;
-use q_parser::ast::{Assign, Call, Lambda, unparen};
-use q_parser::{SyntaxKind, TextRange};
+use q_analysis::builtins::is_builtin;
+use q_analysis::syntax::{code_range, first_token, word};
+use q_parser::ast::{Application, Assign, Binary, Call, Lambda, unparen};
+use q_parser::{SyntaxKind, SyntaxNode, TextRange};
 
+use crate::patterns::parenthesised;
 use crate::{Fix, FixKind, Hit, Level, Source};
 
 /// A built-in rule: its id in config and output, and the level it reports
@@ -44,6 +46,11 @@ pub const RULES: &[Rule] = &[
         level: Level::Warning,
         check: namespace_switches,
     },
+    Rule {
+        id: "enlisted-argument",
+        level: Level::Warning,
+        check: enlisted_arguments,
+    },
 ];
 
 /// Each switch into a namespace (`\d .ns`, `system "d .ns"`), after which
@@ -58,6 +65,92 @@ fn namespace_switches(source: &Source) -> Vec<Hit> {
             Some(Hit::new(code_range(&switch), message))
         })
         .collect()
+}
+
+/// Each `.` or `.Q.trpd` given its function's one argument in a list made
+/// for it, which `@` or `.Q.trp` takes as it is: `.[f;enlist x;e]` is
+/// `@[f;x;e]`, `f . enlist x` is `f @ x`, and `.Q.trpd[f;enlist x;g]` is
+/// `.Q.trp[f;x;g]`. The same goes for an index: `.[d;enlist i;:;v]` is
+/// `@[d;i;:;v]`.
+fn enlisted_arguments(source: &Source) -> Vec<Hit> {
+    (source.root.descendants())
+        .filter_map(|node| enlisted_argument(source, &node))
+        .collect()
+}
+
+fn enlisted_argument(source: &Source, node: &SyntaxNode) -> Option<Hit> {
+    let (word, list) = if let Some(binary) = Binary::cast(node.clone()) {
+        (binary.verb()?.into_token()?, binary.right()?)
+    } else {
+        let call = Call::cast(node.clone())?;
+        // Not a verb made from it: `.'[f;enlist x]` takes each of a list.
+        let callee = (call.callee())
+            .filter(|c| matches!(c.kind(), SyntaxKind::VerbExpr | SyntaxKind::IdentExpr))?;
+        let word = first_token(&callee)?;
+        (word, call.args().into_iter().nth(1)??)
+    };
+    let plain = match word.text() {
+        "." => "@",
+        ".Q.trpd" => ".Q.trp",
+        _ => return None,
+    };
+    let argument = enlisted(&list)?;
+    // A bracket's slot holds any expression, and `@` takes an operand:
+    // `f @ +/` is a projection, where `f @ (+/)` applies `f`.
+    let slot = (argument.parent()).is_some_and(|p| p.kind() == SyntaxKind::ExprStmt);
+    let bare = node.kind() == SyntaxKind::BinExpr && slot && !is_operand(&argument);
+    let range = code_range(node);
+    let text = |from, to| &source.text[TextRange::new(from, to)];
+    let (word, list) = (word.text_range(), code_range(&list));
+    let argument = &source.text[code_range(&argument)];
+    let argument = match bare {
+        // `([1;2])` is a dictionary, so a block has no such form.
+        true if argument.starts_with('[') => None,
+        true => Some(format!("({argument})")),
+        false => Some(argument.to_string()),
+    };
+    let fix = argument.map(|argument| Fix {
+        range,
+        text: [
+            text(range.start(), word.start()),
+            plain,
+            text(word.end(), list.start()),
+            &argument,
+            text(list.end(), range.end()),
+        ]
+        .concat(),
+        kind: FixKind::Safe,
+    });
+    let word = &source.text[word];
+    let message = format!("`{word}` with one argument enlisted: `{plain}` takes it as it is");
+    Some(Hit::new(range, message).fixed_by(fix))
+}
+
+/// Does `node` stay one noun wherever it is written: in parentheses or
+/// braces, a literal, or a name that is none of q's words (`in` is infix)?
+/// One a script adds to them (`.q.f:{x+y}`) counts as a name, as it does to
+/// the parser.
+fn is_operand(node: &SyntaxNode) -> bool {
+    match node.kind() {
+        SyntaxKind::ParenExpr
+        | SyntaxKind::ListExpr
+        | SyntaxKind::LiteralExpr
+        | SyntaxKind::VectorExpr
+        | SyntaxKind::Lambda => true,
+        SyntaxKind::IdentExpr => first_token(node).is_some_and(|t| !is_builtin(t.text())),
+        _ => false,
+    }
+}
+
+/// The one thing `node` enlists, with its parentheses: `x` of `enlist x` or
+/// `enlist[x]`.
+fn enlisted(node: &SyntaxNode) -> Option<SyntaxNode> {
+    let enlist = Application::cast(unparen(node))
+        .filter(|a| !a.trapped && word(&a.function, &["enlist"]))?;
+    let [argument] = enlist.args.as_slice() else {
+        return None;
+    };
+    argument.as_ref().map(parenthesised)
 }
 
 /// Each `a:` that assigns a local its lambda never uses. A functional
@@ -263,6 +356,27 @@ mod tests {
         ("\\d .", &[]), ("\\d", &[]), ("system \"d\"", &[]),         // the root, or show it
         (".ns.a:1", &[]),
     ];
+
+    /// `(source, what each `.` or `.Q.trpd` given a list of one covers)`.
+    #[rustfmt::skip]
+    const ENLISTED: &[(&str, &[&str])] = &[
+        (".[f;enlist x;e]", &[".[f;enlist x;e]"]), ("1+.[f;(enlist[x])]", &[".[f;(enlist[x])]"]),
+        (".Q.trpd[f;enlist x;g]", &[".Q.trpd[f;enlist x;g]"]), ("f . enlist x", &["f . enlist x"]),
+        (".[d;enlist`k;:;1]", &[".[d;enlist`k;:;1]"]),        // an index too
+        (".[f;(x;y);e]", &[]), (".[f;enlist[x;y];e]", &[]), (".[f;x;e]", &[]),
+        (".[f;enlist;e]", &[]), (".[f;enlist[];e]", &[]), (".[f;@[enlist;x;0];e]", &[]),
+        ("@[f;enlist x;e]", &[]), (".Q.trp[f;enlist x;g]", &[]), ("f enlist x", &[]), // a list is the argument
+        (".'[f;enlist x]", &[]), ("f ./:enlist x", &[]),       // derived verbs take lists of lists
+        ("f . enlist ::", &[]), (".[f;enlist +;e]", &[]),      // a projection of the verb
+        (".[enlist f;x]", &[]), ("g[f;enlist x]", &[]),
+    ];
+
+    #[test]
+    fn enlisted_arguments() {
+        for (src, want) in ENLISTED {
+            assert_eq!(found(src, "enlisted-argument"), *want, "source {src:?}");
+        }
+    }
 
     #[test]
     fn namespace_switches() {

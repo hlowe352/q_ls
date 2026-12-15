@@ -12,7 +12,8 @@ pub fn tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> + use<> {
 pub use q_parser::first_token;
 
 /// Is `node` one of `words` alone: a name or a verb, not `value[d]`?
-pub(crate) fn word(node: &SyntaxNode, words: &[&str]) -> bool {
+#[must_use]
+pub fn word(node: &SyntaxNode, words: &[&str]) -> bool {
     matches!(node.kind(), SyntaxKind::IdentExpr | SyntaxKind::VerbExpr)
         && first_token(node).is_some_and(|t| words.contains(&t.text()))
 }
