@@ -147,6 +147,18 @@ pub mod tests {
         "r: /c\n @[ /c\n system;\"d .ns\"]\n»a:1\n\\d .\n«.ns.a",
         "\\d .ns\nsystem[\"d .\"]\n»a:1\n«a",
         "»a:1\nsystem[\"d .ns\";]\n@[system;\"d .ns\";]\n«a",  // projections
+        "»b:1\n\\d .ns\nb:2\n;{b}[]\n\\d .\n«b",              // a line may start with a `;`
+        "\\d .ns\n»b:2\n;{«b}[]",
+        "\\d .ns\nv::{x}\n»a:1\n\\d .\n«.ns.a",                // a view's line leaves the namespace alone
+        "r:select a from {system \"d .ns\";x}[t] where a<`»h set 1;\n\\d .\n«.ns.h",  // `from` runs before `where`
+        "r:select[1;>`»h set 1] a+{system \"d .ns\"}[] from t;\n\\d .\n«h",
+        "{[x;y]system \"d .ns\"}[1]\n»a:1\n\\d .\n«a",          // a projection runs nothing
+        "(»a:1;system \"d .ns\");\n«a",                        // q runs a list right to left
+        "(system \"d .ns\";»a:1);\n\\d .\n«a",
+        "»r:system \"d .ns\"\n«r",
+        "»b:1\nsystem \"d .ns\";{«b}[]",                       // a line's lambdas compile before it runs
+        "f:{system \"d .ns\"; «b};\n»b:1",                     // ...and their bodies run when called
+        "{system \"d .ns\"}[]\n»a:1\n\\d .\n«.ns.a",
         "system . enlist \"d .ns\"\n»a:1\n\\d .\n«.ns.a",
         ".[system;enlist \"d .ns\"]\n»a:1\n\\d .\n«.ns.a",
         ".[(system);(enlist[\"d .ns\"]);{x}]\n»a:1\n\\d .\n«.ns.a",

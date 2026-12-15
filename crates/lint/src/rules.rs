@@ -53,9 +53,9 @@ pub const RULES: &[Rule] = &[
 fn namespace_switches(source: &Source) -> Vec<Hit> {
     (source.root.descendants())
         .filter_map(|node| {
-            let ns = namespace_change(&node).filter(|ns| !ns.is_empty())?;
+            let (switch, ns) = namespace_change(&node).filter(|(_, ns)| !ns.is_empty())?;
             let message = format!("switches to `{ns}`: name its globals in full (`{ns}.a`)");
-            Some(Hit::new(code_range(&node), message))
+            Some(Hit::new(code_range(&switch), message))
         })
         .collect()
 }
