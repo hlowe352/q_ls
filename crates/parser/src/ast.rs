@@ -401,6 +401,12 @@ impl Assign {
         self.0.left().map(|t| unparen(&t))
     }
 
+    /// The token of its [`op`](Self::op).
+    #[must_use]
+    pub fn verb(&self) -> Option<SyntaxElement> {
+        self.0.verb()
+    }
+
     /// `Colon`, `ColonColon` or `CompoundAssign`.
     #[must_use]
     pub fn op(&self) -> K {

@@ -1,7 +1,9 @@
 //! The safe fixes against q. For an unused local, in every context a value
 //! may sit in, q's `parse` of the fixed code must be that of the code before,
 //! with the assignment's value in its place. For an enlisted argument, the
-//! fixed code must give what the code before gives.
+//! fixed code must give what the code before gives. A blank after an
+//! assignment's `:` must leave the parse tree as it was, and `system "l f"`
+//! must load what `\l f` does.
 //!
 //! Needs a q binary (see `q_test_support::q_bin`) and is skipped without
 //! one.
@@ -238,4 +240,63 @@ fn enlisted_argument_fixes_match_q() {
     assert!(differ.is_empty(), "{} differ: {differ:#?}", differ.len());
     let same = results.iter().filter(|r| **r == "same").count();
     assert!(same > 2500, "q ran only {same} of {} cases", cases.len());
+}
+
+#[test]
+fn assign_space_fixes_match_q() {
+    let Some(q) = q_bin() else {
+        eprintln!("skipped: no q binary");
+        return;
+    };
+    let config = Config::parse("[layout]\nassign_space = true").unwrap();
+    let mut script = String::from(
+        "p:{@[{(1b;parse(),x)};x;{(0b;x)}]}\n\
+         c:{b:p x;-1 $[not b 0;\"-\";b~p y;\"same\";\"differs\"];}\n",
+    );
+    let mut cases = Vec::new();
+    for context in CONTEXTS {
+        for target in ["a:", "a::", "a+:", "a,:", "a[0]:", "(a;b):", "a:b:"] {
+            for value in VALUES {
+                let before = context.replace('@', &format!("{target}{value}"));
+                let after = fix(&before, &config, false);
+                // `a:[1;2]` applies `:`, so it is no assignment.
+                if after != before {
+                    writeln!(script, "c[{};{}];", qstr(&before), qstr(&after)).unwrap();
+                    cases.push((before, after));
+                }
+            }
+        }
+    }
+    let out = run_q(&q, &script).unwrap_or_else(|e| panic!("q failed:\n{e}"));
+    let results: Vec<&str> = out.lines().collect();
+    assert_eq!(results.len(), cases.len());
+    let differ: Vec<_> = (cases.iter().zip(&results))
+        .filter(|(_, r)| **r == "differs")
+        .map(|(c, _)| c)
+        .collect();
+    assert!(differ.is_empty(), "{} differ: {differ:#?}", differ.len());
+    let same = results.iter().filter(|r| **r == "same").count();
+    assert!(same > 3000, "q read only {same} of {} cases", cases.len());
+}
+
+#[test]
+fn load_command_fixes_match_q() {
+    let Some(q) = q_bin() else {
+        eprintln!("skipped: no q binary");
+        return;
+    };
+    let config = Config::parse("[rules]\nload-command = \"warning\"").unwrap();
+    let file = concat!(env!("CARGO_TARGET_TMPDIR"), "/loaded.q");
+    std::fs::write(file, "n+:1\n").unwrap();
+    for form in ["\\l F", "\\l  F ", "\\l\tF", "k)\\l F", "\\l F / why"] {
+        let before = form.replace('F', file);
+        let after = fix(&before, &config, false);
+        let script = format!(
+            "n:0\nvalue {};\nvalue {};\n-1 string n;\n",
+            qstr(&before),
+            qstr(&after)
+        );
+        let out = run_q(&q, &script).unwrap_or_else(|e| panic!("q failed on {after:?}:\n{e}"));
+        assert_eq!(out.trim(), "2", "{before:?} as {after:?}");
+    }
 }
