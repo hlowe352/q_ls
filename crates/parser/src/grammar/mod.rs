@@ -7,7 +7,7 @@ pub mod qsql;
 mod validate;
 mod vectors;
 
-pub use validate::validate;
+pub use validate::{column_names, validate};
 pub use vectors::joins_to_vector;
 
 use crate::parser::Parser;

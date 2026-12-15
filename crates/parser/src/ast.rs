@@ -316,6 +316,8 @@ views! {
     Table: TableExpr;
     /// `select … by … from …`.
     Select: SelectExpr;
+    /// A qSQL query: `select`, `exec`, `update` or `delete`.
+    Query: SelectExpr | ExecExpr | UpdateExpr | DeleteExpr;
     /// `f x`: a function applied to one argument, or indexing (`` d`k ``).
     Apply: ApplyExpr;
     /// `:x`, a return.
@@ -350,6 +352,14 @@ impl Binary {
     #[must_use]
     pub fn right(&self) -> Option<SyntaxNode> {
         self.part(2)?.into_node()
+    }
+
+    /// `n` of `n!t`, which keys a table's first `n` columns (`0!t` unkeys
+    /// it). `None` for another verb or left argument: `k!v` is a dictionary.
+    #[must_use]
+    pub fn key_count(&self) -> Option<i64> {
+        self.verb().filter(|v| v.kind() == K::Bang)?;
+        Literal::cast(unparen(&self.left()?))?.integer()
     }
 }
 
@@ -1331,6 +1341,12 @@ impl Dict {
     pub fn entries(&self) -> Vec<Option<SyntaxNode>> {
         bracket_slots(&self.0)
     }
+
+    /// The names q gives its keys.
+    #[must_use]
+    pub fn key_names(&self) -> Vec<String> {
+        crate::grammar::column_names(self.entries().into_iter().flatten())
+    }
 }
 
 impl Table {
@@ -1351,19 +1367,28 @@ impl Table {
     pub fn columns(&self) -> Vec<Option<SyntaxNode>> {
         slots(&self.0)
     }
+
+    /// The names q gives its columns, keys first.
+    #[must_use]
+    pub fn column_names(&self) -> Vec<String> {
+        let entries = self.keys().into_iter().chain(self.columns());
+        crate::grammar::column_names(entries.flatten())
+    }
 }
 
 impl Select {
-    /// Its column list, `a,b` of `select a,b by c from t`.
-    #[must_use]
-    pub fn columns(&self) -> Option<SyntaxNode> {
-        column_list(&self.0)
-    }
-
     /// Does it have a `by` clause, making a keyed table?
     #[must_use]
     pub fn is_grouped(&self) -> bool {
         self.0.children().any(|c| c.kind() == K::ByClause)
+    }
+}
+
+impl Query {
+    /// Its column list, `a,b` of `select a,b by c from t`.
+    #[must_use]
+    pub fn columns(&self) -> Option<SyntaxNode> {
+        column_list(&self.0)
     }
 
     /// Its group list, `c` of `select a by c from t`.
@@ -1371,6 +1396,22 @@ impl Select {
     pub fn groups(&self) -> Option<SyntaxNode> {
         let by = self.0.children().find(|c| c.kind() == K::ByClause)?;
         column_list(&by)
+    }
+
+    /// The names q gives the columns its column and group lists make.
+    #[must_use]
+    pub fn column_names(&self) -> Vec<String> {
+        let lists = self.columns().into_iter().chain(self.groups());
+        lists
+            .flat_map(|l| crate::grammar::column_names(l.children()))
+            .collect()
+    }
+
+    /// The table it reads, without parentheses: `t` of `select a from (t)`.
+    #[must_use]
+    pub fn from(&self) -> Option<SyntaxNode> {
+        let from = self.0.children().find(|c| c.kind() == K::FromClause)?;
+        from.first_child().map(|t| unparen(&t))
     }
 }
 

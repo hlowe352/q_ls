@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use super::keywords;
 use crate::ast::{
-    Apply, Assign, Binary, Call, Dict, Lambda, Projection, Return, Select, Table, entry_value,
+    Apply, Assign, Binary, Call, Dict, Lambda, Projection, Query, Return, Table, entry_value,
     parts, runs_as_names, slots, unparen,
 };
 use crate::execution::Runs;
@@ -384,14 +384,14 @@ fn deleted_columns(stmt: &SyntaxNode, errors: &mut Vec<ParseError>) {
 /// q rejects a `select` whose column and group share a name ("dup names
 /// for cols/groups"): such a group gets an error covering it.
 fn name_clash(select: &SyntaxNode, errors: &mut Vec<ParseError>) {
-    let Some(select) = Select::cast(select.clone()) else {
+    let Some(select) = Query::cast(select.clone()) else {
         return;
     };
     let Some(groups) = select.groups() else {
         return;
     };
-    let columns: Vec<String> = select.columns().map_or_else(Vec::new, |l| names(&l));
-    for (group, name) in groups.children().zip(names(&groups)) {
+    let columns = (select.columns()).map_or_else(Vec::new, |l| column_names(l.children()));
+    for (group, name) in groups.children().zip(column_names(groups.children())) {
         if columns.contains(&name) {
             let message = format!("`{name}` names both a column and a group");
             errors.push(ParseError::covering(&group, message));
@@ -399,12 +399,13 @@ fn name_clash(select: &SyntaxNode, errors: &mut Vec<ParseError>) {
     }
 }
 
-/// The names q gives the items of a column list: each item's
-/// [`column_name`], with the `n`th repeat of a name suffixed `n` (`a, a, a`
-/// is `a a1 a2`; q does not avoid other names: `a, a1, a` is `a a1 a1`).
-fn names(list: &SyntaxNode) -> Vec<String> {
+/// The names q gives the columns of a query or a table, made by `items`: the
+/// `n`th repeat of a name is suffixed `n` (`a, a, a` is `a a1 a2`; q does not
+/// avoid other names: `a, a1, a` is `a a1 a1`).
+#[must_use]
+pub fn column_names(items: impl Iterator<Item = SyntaxNode>) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
-    list.children()
+    items
         .map(|item| {
             let name = column_name(&item);
             let repeats = seen.iter().filter(|n| **n == name).count();

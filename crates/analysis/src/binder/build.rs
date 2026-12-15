@@ -3,13 +3,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use q_parser::ast::{self, Application, Assign, Lambda, Place, Target};
+use q_parser::ast::{self, Application, Assign, Dict, Lambda, Place, Table, Target};
 use q_parser::execution;
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
 use smol_str::SmolStr;
 
 use super::namespace::{namespace_change, qualify};
-use super::symbols::named_symbol;
+use super::symbols::{applied, named_symbol};
 use super::value::Value;
 use super::{Bindings, Function, Name, Role, Symbol};
 use crate::builtins::lookup_doc;
@@ -55,6 +55,8 @@ pub(super) struct Builder {
     /// What each assignment target that gets a whole new value is given,
     /// by token offset.
     values: HashMap<u32, Value>,
+    /// Where each name is spelled as a column's, for [`Bindings::columns`].
+    columns: HashMap<SmolStr, Vec<u32>>,
 }
 
 impl Builder {
@@ -112,7 +114,17 @@ impl Builder {
                     });
                     work.push(Step::Leave((!called).then(|| ns.clone())));
                 }
-                SyntaxKind::BinExpr => self.assignment(&node, lambda),
+                SyntaxKind::BinExpr => {
+                    let entry = Assign::cast(node.clone()).filter(Assign::is_entry);
+                    let name = entry.and_then(|a| first_token(&a.target()?));
+                    self.column(&node, name.iter().map(SyntaxToken::text));
+                    self.assignment(&node, lambda);
+                }
+                SyntaxKind::TableExpr | SyntaxKind::DictExpr => {
+                    let names = (Table::cast(node.clone()).map(|t| t.column_names()))
+                        .or_else(|| Dict::cast(node.clone()).map(|d| d.key_names()));
+                    self.column(&node, names.iter().flatten().map(String::as_str));
+                }
                 SyntaxKind::IdentExpr | SyntaxKind::Namespace => {
                     if let Some(token) = first_token(&node).filter(|t| is_name(&node, t)) {
                         let off = token.text_range().start().into();
@@ -127,7 +139,13 @@ impl Builder {
                     }
                 }
                 SyntaxKind::LiteralExpr => {
-                    if let Some(named) = named_symbol(&node) {
+                    let token = first_token(&node).filter(|t| t.kind() == SyntaxKind::Symbol);
+                    let symbol = token.as_ref().and_then(|t| t.text().strip_prefix('`'));
+                    let application = token.as_ref().and_then(|_| Application::of(&node));
+                    // One q applies or evaluates names a global.
+                    let applied = applied(&node, application.as_ref());
+                    self.column(&node, symbol.filter(|_| applied.is_none()).into_iter());
+                    if let Some(named) = named_symbol(&node, application.as_ref(), applied) {
                         if let Some(value) = named.value {
                             self.values
                                 .insert(named.token.text_range().start().into(), value);
@@ -146,6 +164,14 @@ impl Builder {
             );
         }
         self.resolve()
+    }
+
+    /// Record `names`, spelled in `node` as columns' may be.
+    fn column<'a>(&mut self, node: &SyntaxNode, names: impl Iterator<Item = &'a str>) {
+        for name in names {
+            let sites = self.columns.entry(SmolStr::new(name)).or_default();
+            sites.push(node.text_range().start().into());
+        }
     }
 
     /// Open a lambda scope, recording its parameters' names, which the walk
@@ -230,7 +256,10 @@ impl Builder {
 
     /// Resolve every pending name now that all lambdas' locals are known.
     fn resolve(self) -> Bindings {
-        let mut out = Bindings::default();
+        let mut out = Bindings {
+            columns: self.columns,
+            ..Bindings::default()
+        };
         for scope in &self.lambdas {
             out.ranks.insert(scope.start, scope.slots.unwrap_or(1));
         }

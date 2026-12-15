@@ -6,6 +6,7 @@ mod backend;
 mod binding_oracle;
 mod call_hierarchy;
 mod check;
+mod columns;
 mod completion;
 mod config;
 mod diagnostics;
