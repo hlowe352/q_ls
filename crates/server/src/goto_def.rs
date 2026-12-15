@@ -129,6 +129,10 @@ pub mod tests {
         "insert[`»t]each 1 2;\n«t",                       // ...or applied where its value goes
         "f:upsert[`»t;];\n«t",
         "$[c;set[`»t;];0]1;\n«t",
+        "`a`»t set'1 2;\n«t",                              // an iterator applies it to each item
+        "set'[`a`»t;x];\n«t",
+        "@[`.;;:;]'[`a`»t;f x];\n«t",
+        "`»t set 1;\nset'[();`t];\n«t",
         "`»t set 1;\nset `t;\n«t",                       // an error, as `set` is infix
         "`»t set 1;\nset@`t;\n«t",
         "`»t set 1;\nset[`t;1;2];\n«t",                  // ...or given too many

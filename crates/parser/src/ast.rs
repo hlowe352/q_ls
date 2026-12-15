@@ -8,16 +8,19 @@
 //! error), an item of vector notation (`(1) 2` applies `1`), and a view
 //! ([`Assign::is_view`]).
 
+use std::slice::from_ref;
+
 use crate::execution::{Runs, is_line_statement, runs, starts_line};
 use crate::grammar::keywords;
-use crate::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken};
+use crate::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange};
+use rowan::Language;
 
 /// Is `node` a literal q runs as names: one ending in a word with the type
 /// letter `s` (`1s` reads the name `1`, `1 2s` is the call `1[2]`)? An
 /// item of a vector is not one: the vector is.
 #[must_use]
 pub fn runs_as_names(node: &SyntaxNode) -> bool {
-    use rowan::{Language, NodeOrToken};
+    use rowan::NodeOrToken;
     if !matches!(node.kind(), K::LiteralExpr | K::VectorExpr) {
         return false;
     }
@@ -236,7 +239,7 @@ fn leaf_target(leaf: &SyntaxNode) -> Option<Target> {
 fn is_constant(node: &SyntaxNode) -> bool {
     match node.kind() {
         K::LiteralExpr | K::VectorExpr | K::VerbExpr => true,
-        K::IdentExpr => crate::first_token(node).is_some_and(|t| keywords::is_reserved(t.text())),
+        K::IdentExpr => is_reserved(node),
         _ => false,
     }
 }
@@ -264,6 +267,11 @@ fn bracket_slots(node: &SyntaxNode) -> Vec<Option<SyntaxNode>> {
 /// `node`'s `[…]`, if it has one.
 fn bracket(node: &SyntaxNode) -> Option<SyntaxNode> {
     node.children().find(|c| c.kind() == K::ArgList)
+}
+
+/// Is `node` a name q reserves, so its own function: `count`?
+fn is_reserved(node: &SyntaxNode) -> bool {
+    name_of(Some(node.clone())).is_some_and(|t| keywords::is_reserved(t.text()))
 }
 
 /// The name a callee is, if it is one: `f`, not `f'` or `{x}`.
@@ -584,7 +592,10 @@ impl Return {
 #[derive(Clone, Debug)]
 pub struct Amend {
     deep: bool,
-    args: Vec<SyntaxNode>,
+    target: SyntaxNode,
+    index: Arg,
+    function: Arg,
+    value: Option<Arg>,
 }
 
 impl Amend {
@@ -593,8 +604,27 @@ impl Amend {
     pub fn of(application: &Application) -> Option<Self> {
         let verb = verb_of(&application.function)?;
         let deep = takes_list(&verb)?;
-        let args: Vec<SyntaxNode> = application.args.iter().cloned().collect::<Option<_>>()?;
-        (3..=4).contains(&args.len()).then_some(Self { deep, args })
+        let [
+            Some(Arg::Written(target)),
+            Some(index),
+            Some(function),
+            y @ ..,
+        ] = application.args.as_slice()
+        else {
+            return None;
+        };
+        let value = match y {
+            [] => None,
+            [Some(y)] => Some(y.clone()),
+            _ => return None,
+        };
+        Some(Self {
+            deep,
+            target: target.clone(),
+            index: index.clone(),
+            function: function.clone(),
+            value,
+        })
     }
 
     /// Is it `.`, which indexes at depth?
@@ -606,39 +636,39 @@ impl Amend {
     /// What it amends, `d`, without parentheses.
     #[must_use]
     pub fn target(&self) -> &SyntaxNode {
-        &self.args[0]
+        &self.target
     }
 
-    /// The index `i`.
+    /// The index `i`, if it is written out.
     #[must_use]
-    pub fn index(&self) -> &SyntaxNode {
-        &self.args[1]
+    pub fn index(&self) -> Option<&SyntaxNode> {
+        self.index.node()
     }
 
-    /// The function `f`.
+    /// The function `f`, if it is written out.
     #[must_use]
-    pub fn function(&self) -> &SyntaxNode {
-        &self.args[2]
+    pub fn function(&self) -> Option<&SyntaxNode> {
+        self.function.node()
     }
 
-    /// The right argument `y`, with four arguments.
+    /// The right argument `y`, with four arguments and if it is written out.
     #[must_use]
     pub fn value(&self) -> Option<&SyntaxNode> {
-        self.args.get(3)
+        self.value.as_ref()?.node()
     }
 
     /// Does it assign `y` to what `i` selects: `f` is `:`, with a `y`?
     #[must_use]
     pub fn assigns(&self) -> bool {
-        self.value().is_some()
-            && self.function().kind() == K::VerbExpr
-            && crate::first_token(self.function()).is_some_and(|t| t.kind() == K::Colon)
+        self.value.is_some()
+            && (self.function().and_then(verb_of)).is_some_and(|t| t.kind() == K::Colon)
     }
 
     /// Does `i` select the whole of `d`: `.` with the empty index `()`?
     #[must_use]
     pub fn selects_all(&self) -> bool {
-        self.is_deep() && self.index().kind() == K::ListExpr && self.index().first_child().is_none()
+        self.is_deep()
+            && (self.index()).is_some_and(|i| i.kind() == K::ListExpr && i.first_child().is_none())
     }
 }
 
@@ -647,36 +677,48 @@ impl Amend {
 /// `@[f;x;e]`, `.[f;(x;y);e]`, `.Q.trp[f;x;e]` and `.Q.trpd[f;(x;y);e]`, one
 /// of these applying another (`.[@;(f;x;e)]`), or a projection of any given
 /// its other arguments (`f[;y]x`, `@[f;;e]x`). Where `f` is data, `@`
-/// and `.` index or [amend](Amend) it instead.
+/// and `.` index or [amend](Amend) it instead. An iterator applies its
+/// function once for each item, so [`Application::of`] reads the one that a
+/// node is in, and [`Application::cast`] none.
 #[derive(Clone, Debug)]
 pub struct Application {
     pub syntax: SyntaxNode,
     /// `f`, without parentheses.
     pub function: SyntaxNode,
-    /// `x` and `y`, without parentheses, `None` for an empty slot. There are
-    /// none where `.` is given anything but a list written out, `(x;y)`,
-    /// `enlist x` or `enlist[x;y]`.
-    pub args: Vec<Option<SyntaxNode>>,
+    /// `x` and `y`, `None` for an empty slot. There are none where `.` is
+    /// given anything but a list written out, `(x;y)`, `enlist x`,
+    /// `enlist[x;y]` or a vector.
+    pub args: Vec<Option<Arg>>,
     /// Is it a trap, which handles an error the function signals?
     pub trapped: bool,
+    /// Is it one of several an iterator makes?
+    iterated: bool,
 }
 
 impl Application {
     #[must_use]
     pub fn cast(syntax: SyntaxNode) -> Option<Self> {
-        Self::reduced(syntax, MAX_ARGS)
+        Self::reduced(syntax, MAX_ARGS, None)
     }
 
     /// The application `syntax` is, its function at most `steps` projections
-    /// of one another.
-    fn reduced(syntax: SyntaxNode, steps: usize) -> Option<Self> {
-        let (mut function, mut args) = written(syntax.clone())?;
+    /// of one another, and, where an iterator makes several, the one that
+    /// `focus` is in.
+    fn reduced(syntax: SyntaxNode, steps: usize, focus: Option<&SyntaxNode>) -> Option<Self> {
+        let (mut function, mut args) = written(syntax.clone(), focus)?;
+        // `written` reads only these for an item of a list.
+        let mut iterated = Binary::cast(syntax.clone())
+            .and_then(|b| b.verb()?.into_token())
+            .is_some_and(|t| is_each(&t));
         let mut trapped = false;
         let mut filled = false;
         loop {
             if let Some((f, x, traps)) = reduce(&function, &args) {
                 (function, args, filled) = (f, x, false);
                 trapped |= traps;
+            } else if let Some((f, x)) = focus.and_then(|n| iterate(&function, &args, n)) {
+                (function, args, filled) = (f, x, false);
+                iterated = true;
             } else if filled {
                 break; // no projection itself, so only `reduce` goes on
             } else if let Some((f, x)) = fill(&function, &args, steps) {
@@ -690,6 +732,7 @@ impl Application {
             function,
             args,
             trapped,
+            iterated,
         })
     }
 
@@ -706,30 +749,27 @@ impl Application {
     }
 
     /// The application `node` is the function or an argument of, and which:
-    /// itself, as an item of the list `.` applies a function to, or in a
-    /// projection it applies. Of one in another, the outer (`f` is the
-    /// function of `.[@;enlist[f;x]]`, not an argument of `enlist`).
+    /// itself, as an item of the list `.` or an iterator applies a function
+    /// to, or in a projection or derived function it applies. Of one in
+    /// another, the outer (`f` is the function of `.[@;enlist[f;x]]`, not an
+    /// argument of `enlist`).
     #[must_use]
     pub fn of(node: &SyntaxNode) -> Option<(Self, Place)> {
         let mut found = None;
-        // `node`, and the lists and projections it is in: one that is an
-        // argument of a projection is still to be applied.
+        // `node`, and what it is a part of: one that is a part of a
+        // projection is still to be applied.
         let mut parts = vec![node.clone()];
         let mut next = around(node);
         while let Some(outer) = next {
-            let application = Self::cast(outer.clone());
-            let list = outer.kind() == K::ListExpr
-                || application.as_ref().is_some_and(Self::applies_enlist);
-            let projection = (application.as_ref())
-                .is_some_and(|a| a.is_projection() && (a.function == *node || a.holds(&parts)));
+            let application = Self::reduced(outer.clone(), MAX_ARGS, Some(node));
+            let unapplied = matches!(outer.kind(), K::ListExpr | K::VectorExpr | K::AdverbExpr)
+                || (application.as_ref()).is_some_and(|a| a.is_unapplied(&parts));
             if let Some(a) = application
                 && let Some(place) = a.place(node)
             {
                 found = Some((a, place));
             }
-            next = ((list || projection) && may_be_applied(&outer))
-                .then(|| around(&outer))
-                .flatten();
+            next = unapplied.then(|| around(&outer)).flatten();
             parts.push(outer);
         }
         found
@@ -740,7 +780,7 @@ impl Application {
     pub fn of_arg(node: &SyntaxNode) -> Option<(Self, usize)> {
         match Self::of(node)? {
             (a, Place::Arg(i)) => Some((a, i)),
-            (_, Place::Function) => None,
+            _ => None,
         }
     }
 
@@ -753,16 +793,22 @@ impl Application {
         !called && (empty || self.args.len() < least_rank(&self.function))
     }
 
-    fn holds(&self, parts: &[SyntaxNode]) -> bool {
-        self.args.iter().flatten().any(|a| parts.contains(a))
+    /// Does it leave one of `parts` to what it is itself a part of: as an
+    /// item of the list it makes, or in a projection?
+    fn is_unapplied(&self, parts: &[SyntaxNode]) -> bool {
+        let mut of = (self.args.iter().flatten().filter_map(Arg::node)).chain([&self.function]);
+        !self.iterated
+            && (self.applies_enlist() || (self.is_projection() && of.any(|a| parts.contains(a))))
     }
 
     fn place(&self, node: &SyntaxNode) -> Option<Place> {
         if self.function == *node {
             return Some(Place::Function);
         }
-        let i = (self.args.iter()).position(|a| a.as_ref() == Some(node))?;
-        Some(Place::Arg(i))
+        let arg = |node: &SyntaxNode| {
+            (self.args.iter()).position(|a| a.as_ref().and_then(Arg::node) == Some(node))
+        };
+        (arg(node).map(Place::Arg)).or_else(|| Some(Place::ItemOf(arg(&vector_of(node)?)?)))
     }
 
     fn applies_enlist(&self) -> bool {
@@ -780,20 +826,41 @@ pub enum Place {
     Function,
     /// The argument at this index.
     Arg(usize),
+    /// An item of the vector that is the argument at this index.
+    ItemOf(usize),
 }
 
-/// The slots of a bracket or a list, each without parentheses.
-type Slots = Vec<Option<SyntaxNode>>;
+/// An argument of an [`Application`].
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Arg {
+    /// Without parentheses.
+    Written(SyntaxNode),
+    /// An item of a list that is not written out: each of `x` in `f each x`.
+    Item,
+}
+
+impl Arg {
+    #[must_use]
+    pub fn node(&self) -> Option<&SyntaxNode> {
+        match self {
+            Self::Written(node) => Some(node),
+            Self::Item => None,
+        }
+    }
+}
+
+/// The slots of a bracket or a list.
+type Slots = Vec<Option<Arg>>;
 
 /// The function and arguments `syntax` writes: `@` and `f`, `x` of `@[f;x]`,
-/// but `f` and `x` of `f@x`.
-fn written(syntax: SyntaxNode) -> Option<(SyntaxNode, Slots)> {
+/// but `f` and `x` of `f@x`, and of `f each x` those `focus` is in.
+fn written(syntax: SyntaxNode, focus: Option<&SyntaxNode>) -> Option<(SyntaxNode, Slots)> {
     match syntax.kind() {
         K::ApplyExpr => {
             let apply = Apply(syntax);
             // `(@) x` is k's monadic `@`, which applies nothing.
             let function = apply.callee().filter(|f| f.kind() != K::VerbExpr)?;
-            Some((function, vec![apply.arg()]))
+            Some((function, vec![apply.arg().map(Arg::Written)]))
         }
         K::IndexExpr => {
             let call = Call(syntax);
@@ -801,9 +868,16 @@ fn written(syntax: SyntaxNode) -> Option<(SyntaxNode, Slots)> {
         }
         K::BinExpr => {
             let bin = Binary(syntax);
-            let deep = takes_list(&bin.verb()?.into_token()?)?;
-            let (f, x) = (bin.left()?, bin.right()?);
-            Some((unparen(&f), arguments(deep, &unparen(&x))?))
+            let (x, y) = (unparen(&bin.left()?), unparen(&bin.right()?));
+            match bin.verb()? {
+                SyntaxElement::Node(derived) => {
+                    Some((derived, [x, y].map(|a| Some(Arg::Written(a))).into()))
+                }
+                SyntaxElement::Token(t) if is_each(&t) => {
+                    Some((x, row(&[Arg::Written(y)], focus?)?))
+                }
+                SyntaxElement::Token(t) => Some((x, arguments(takes_list(&t)?, &Arg::Written(y))?)),
+            }
         }
         _ => None,
     }
@@ -818,11 +892,138 @@ fn reduce(function: &SyntaxNode, args: &Slots) -> Option<(SyntaxNode, Slots, boo
     let is_verb = verb.is_some();
     let deep = takes_list(&verb.or_else(|| name_of(Some(function.clone())))?)?;
     let (f, x, traps) = match args.as_slice() {
-        [Some(f), Some(x)] if is_verb => (f, x, false),
-        [Some(f), Some(x), Some(_)] if !(is_verb && is_data(f)) => (f, x, true),
+        [Some(Arg::Written(f)), Some(x)] if is_verb => (f, x, false),
+        [Some(Arg::Written(f)), Some(x), Some(_)] if !(is_verb && is_data(f)) => (f, x, true),
         _ => return None,
     };
     Some((f.clone(), arguments(deep, x)?, traps))
+}
+
+/// What `function`, one an iterator derives, applies when given `args`: the
+/// function it is derived from, and its arguments for the items `focus` is
+/// in. `None` if it is no such function, is still a projection, or is given
+/// no items. With one argument `f':` applies as `f'` does. The accumulators
+/// (`f/`, `f\`) are none: what they give their function after the first step
+/// is a result.
+fn iterate(function: &SyntaxNode, args: &Slots, focus: &SyntaxNode) -> Option<(SyntaxNode, Slots)> {
+    let args: Vec<Arg> = args.iter().cloned().collect::<Option<_>>()?;
+    if args.len() < least_rank(function) {
+        return None;
+    }
+    let each = name_of(Some(function.clone())).is_some_and(|f| is_each(&f));
+    let (f, iterator, args) = match args.as_slice() {
+        [Arg::Written(f), x @ ..] if each => (f.clone(), K::Each, x),
+        args => {
+            let (f, iterator) = derived(function)?;
+            (f, iterator, args)
+        }
+    };
+    let whole = |arg: &Arg| vec![Some(arg.clone())];
+    let args = match (iterator, args) {
+        (K::Each, args) | (K::EachPrior, args @ [_]) => row(args, focus)?,
+        (K::EachLeft, [x, y]) => [row(from_ref(x), focus)?, whole(y)].concat(),
+        (K::EachRight, [x, y]) => [whole(x), row(from_ref(y), focus)?].concat(),
+        _ => return None,
+    };
+    Some((f, args))
+}
+
+/// The function and the iterator of a derived function: `f` and `'` of `f'`.
+fn derived(function: &SyntaxNode) -> Option<(SyntaxNode, K)> {
+    if function.kind() != K::AdverbExpr {
+        return None;
+    }
+    let iterator = function.last_token()?.kind();
+    Some((unparen(&function.first_child()?), iterator))
+}
+
+/// Is `word` the infix `each` or `peach`, which apply as `'` does?
+fn is_each(word: &SyntaxToken) -> bool {
+    matches!(word.text(), "each" | "peach")
+}
+
+/// `args` with each list replaced by one of its items: the one `focus` is
+/// in, and those paired with it; the last of each where it is in none, as
+/// that application runs last, so what it assigns stays; where the rows hold
+/// different functions, what the others do goes unseen. An atom goes with
+/// every item. `None` if nothing runs: a list is empty, or two differ in
+/// length.
+fn row(args: &[Arg], focus: &SyntaxNode) -> Option<Slots> {
+    let lists: Vec<_> = (args.iter()).map(|a| spans(a.node()?)).collect();
+    let mut written = lists.iter().flatten();
+    let len = written.clone().next().map_or(1, Vec::len);
+    if len == 0 || written.any(|l| l.len() != len) {
+        return None;
+    }
+    let focus = focus.text_range();
+    let nth = (lists.iter().flatten())
+        .find_map(|l| l.iter().position(|span| span.contains_range(focus)))
+        .unwrap_or(len - 1);
+    let pick = |(arg, list): (&Arg, &Option<Vec<TextRange>>)| match (arg.node(), list) {
+        (Some(node), Some(spans)) => {
+            item_at(node, spans[nth]).map_or(Arg::Item, |i| Arg::Written(unparen(&i)))
+        }
+        (Some(node), None) if is_atom(node) => arg.clone(),
+        _ => Arg::Item,
+    };
+    Some(args.iter().zip(&lists).map(pick).map(Some).collect())
+}
+
+/// Where each item of a list written out is: `(x;y)`, a vector, `enlist x`,
+/// `enlist[x;y]`, `""` or `0x`. `None` of anything else, a projection of a
+/// list (`(;y)`) included. Read in the green tree, as a script may hold a
+/// list of thousands, read once for each symbol in it.
+fn spans(list: &SyntaxNode) -> Option<Vec<TextRange>> {
+    match list.kind() {
+        K::ListExpr | K::VectorExpr => {
+            let (mut spans, mut separators) = (Vec::new(), 0);
+            let mut start = list.text_range().start();
+            for child in list.green().children() {
+                let span = TextRange::at(start, child.text_len());
+                start = span.end();
+                // An empty slot may be an empty `ExprStmt`.
+                if child.as_node().is_some() && !span.is_empty() {
+                    spans.push(span);
+                } else if child.kind() == crate::QLang::kind_to_raw(K::Semi) {
+                    separators += 1;
+                }
+            }
+            (separators == 0 || spans.len() == separators + 1).then_some(spans)
+        }
+        K::LiteralExpr => crate::first_token(list)
+            .is_some_and(|t| matches!(t.text(), "\"\"" | "0x"))
+            .then(Vec::new),
+        _ => {
+            let enlist = Application::cast(list.clone()).filter(Application::applies_enlist)?;
+            let spans: Option<Vec<_>> = (enlist.args.iter())
+                .map(|a| Some(a.as_ref()?.node()?.text_range()))
+                .collect();
+            spans.filter(|s| !s.is_empty()) // `enlist . x`
+        }
+    }
+}
+
+/// The item of `list` at `span`, one of its [`spans`].
+fn item_at(list: &SyntaxNode, span: TextRange) -> Option<SyntaxNode> {
+    if matches!(list.kind(), K::ListExpr | K::VectorExpr) {
+        return list.child_or_token_at_range(span)?.into_node();
+    }
+    let args = Application::cast(list.clone())?.args;
+    let mut nodes = args.iter().flatten().filter_map(Arg::node);
+    nodes.find(|n| n.text_range() == span).cloned()
+}
+
+/// Is `node` written as something with no items: a literal but a string or
+/// bytes, or a function, q's own by name?
+fn is_atom(node: &SyntaxNode) -> bool {
+    match node.kind() {
+        K::LiteralExpr => crate::first_token(node)
+            .is_some_and(|t| !matches!(t.kind(), K::String | K::ByteList | K::BooleanList)),
+        K::IdentExpr => is_reserved(node),
+        // A list that has no `spans` is a projection of `enlist`.
+        K::FileSymbolExpr | K::Lambda | K::VerbExpr | K::AdverbExpr | K::ListExpr => true,
+        _ => false,
+    }
 }
 
 /// The function that the projection `function` is of, when given `args` too:
@@ -833,8 +1034,8 @@ fn fill(function: &SyntaxNode, args: &Slots, steps: usize) -> Option<(SyntaxNode
     if steps == 0 || args.iter().all(Option::is_none) {
         return None;
     }
-    let projection =
-        Application::reduced(function.clone(), steps - 1).filter(Application::is_projection)?;
+    let projection = Application::reduced(function.clone(), steps - 1, None)
+        .filter(Application::is_projection)?;
     let most = match verb_of(&projection.function) {
         Some(verb) if takes_list(&verb).is_some() => projection.args.len().max(2),
         _ => MAX_ARGS,
@@ -849,8 +1050,16 @@ fn fill(function: &SyntaxNode, args: &Slots, steps: usize) -> Option<(SyntaxNode
 }
 
 /// The fewest arguments that `function` runs with, as far as its text says:
-/// a verb two, and a lambda as many as its signature has.
+/// a verb two, a lambda as many as its signature has, and a function `'`
+/// derives as many as the one it is derived from.
 fn least_rank(function: &SyntaxNode) -> usize {
+    if let Some((f, iterator)) = derived(function) {
+        return match iterator {
+            K::Each => least_rank(&f),
+            K::EachLeft | K::EachRight => 2,
+            _ => 1,
+        };
+    }
     if let Some(lambda) = Lambda::cast(function.clone()) {
         return lambda.param_slots().unwrap_or(1);
     }
@@ -880,33 +1089,23 @@ fn is_data(node: &SyntaxNode) -> bool {
 
 /// The arguments `x` gives a function: the items of a list where the word
 /// applying it [takes one](takes_list), else `x` alone.
-fn arguments(list: bool, x: &SyntaxNode) -> Option<Slots> {
-    if list {
-        items(x)
-    } else {
-        Some(vec![Some(x.clone())])
+/// `None` for a projection of a list (`(;y)`), which is no list, and for one
+/// longer than [`MAX_ARGS`], which is a `rank` error.
+fn arguments(list: bool, x: &Arg) -> Option<Slots> {
+    if !list {
+        return Some(vec![Some(x.clone())]);
     }
+    let x = x.node();
+    if x.is_some_and(|x| x.children().nth(MAX_ARGS).is_some()) {
+        return None;
+    }
+    let items = x.and_then(items).unwrap_or_default();
+    (!has_hole(&items)).then_some(items)
 }
 
 /// The verb `node` is, without parentheses: `$`.
 fn verb_of(node: &SyntaxNode) -> Option<SyntaxToken> {
     (node.kind() == K::VerbExpr).then(|| crate::first_token(node))?
-}
-
-/// Can `node` be the function some word applies, or the list of arguments it
-/// applies one to? They are its first and second arguments, so the first two
-/// items where its own are a list too: `.[.;(f;(x;y);e)]`. The rows past
-/// them in a list of rows are not.
-fn may_be_applied(node: &SyntaxNode) -> bool {
-    let slot = (node.ancestors().skip(1))
-        .take_while(|a| matches!(a.kind(), K::ExprStmt | K::ParenExpr))
-        .last();
-    slot.is_none_or(|s| {
-        s.siblings_with_tokens(rowan::Direction::Prev)
-            .filter(|e| e.kind() == K::Semi)
-            .nth(1)
-            .is_none()
-    })
 }
 
 /// The expression `node` is a part of: the call, for its argument.
@@ -919,25 +1118,27 @@ fn around(node: &SyntaxNode) -> Option<SyntaxNode> {
     }
 }
 
-/// The items of a list written out, `(x;y)`, `enlist x` or `enlist[x;y]`,
-/// without parentheses, and none of anything else. `None` for a projection
-/// of one (`(;y)`), which is no list.
+/// The items of a list written out: `(x;y)`, `enlist x`, `enlist[x;y]` or a
+/// vector. `None` of anything else.
 fn items(list: &SyntaxNode) -> Option<Slots> {
-    let items = if list.kind() == K::ListExpr {
-        unparen_all(slots(list))
-    } else {
-        Application::cast(list.clone())
+    match list.kind() {
+        K::ListExpr => Some(unparen_all(slots(list))),
+        K::VectorExpr => Some(list.children().map(|i| Some(Arg::Written(i))).collect()),
+        _ => Application::cast(list.clone())
             .filter(Application::applies_enlist)
-            .map_or_else(Vec::new, |a| a.args)
-    };
-    let projection = items.len() > 1 && items.iter().any(Option::is_none);
-    (!projection).then_some(items)
+            .map(|a| a.args),
+    }
+}
+
+/// Is a list of `items` a projection of one: `(;y)`, not `()`?
+fn has_hole(items: &[Option<Arg>]) -> bool {
+    items.len() > 1 && items.iter().any(Option::is_none)
 }
 
 /// `slots`, each without parentheses.
-fn unparen_all(slots: Slots) -> Slots {
+fn unparen_all(slots: Vec<Option<SyntaxNode>>) -> Slots {
     (slots.into_iter())
-        .map(|s| s.map(|s| unparen(&s)))
+        .map(|s| s.map(|s| Arg::Written(unparen(&s))))
         .collect()
 }
 
@@ -1147,7 +1348,7 @@ mod tests {
     use super::*;
 
     /// The first node in `src` that `cast` accepts.
-    fn first<T>(src: &str, cast: fn(SyntaxNode) -> Option<T>) -> T {
+    fn first<T>(src: &str, cast: impl FnMut(SyntaxNode) -> Option<T>) -> T {
         crate::parse(src)
             .syntax()
             .descendants()
@@ -1250,8 +1451,8 @@ mod tests {
                 let t = |n: &SyntaxNode| n.text().to_string().trim().to_string();
                 (
                     t(a.target()),
-                    t(a.index()),
-                    t(a.function()),
+                    t(a.index().expect("an index")),
+                    t(a.function().expect("a function")),
                     a.value().map_or_else(|| "-".to_string(), t),
                     a.is_deep(),
                     a.assigns(),
@@ -1595,8 +1796,110 @@ mod tests {
     /// Reading a nested application costs its depth, not a power of it.
     #[test]
     fn nested_applications_are_cheap() {
-        for (open, close) in [(".[;", "]enlist"), (".[enlist;;][", ";0]")] {
+        for (open, close) in [
+            (".[;", "]enlist"),
+            (".[enlist;;][", ";0]"),
+            ("f'[", ";x]"),
+            ("(", ")f'x"),
+        ] {
             let src = format!("{}`.a.b{}", open.repeat(60), close.repeat(60));
+            for node in crate::parse(&src).syntax().descendants() {
+                let _ = Application::of(&node);
+            }
+        }
+    }
+
+    /// `a`'s function and arguments, `_` for an empty slot and `?` for an
+    /// item that is not written out.
+    fn written_out(a: Application) -> String {
+        let mut out = text(Some(a.function)) + ":";
+        for arg in a.args {
+            out += " ";
+            out += &match arg {
+                Some(Arg::Written(x)) => text(Some(x)),
+                Some(Arg::Item) => "?".into(),
+                None => "_".into(),
+            };
+        }
+        out + if a.trapped { " trapped" } else { "" }
+    }
+
+    /// The application that the symbol `i` of each source is in, or the name
+    /// `f` where it has no such symbol.
+    #[test]
+    fn iterated_applications() {
+        for (src, want) in [
+            ("f each `a`i", "f: `i"),
+            ("f peach (`a;`i)", "f: `i"),
+            ("f each enlist `i", "f: `i"),
+            ("f each `i", "f: `i"),
+            ("f'[`a`i;1 2]", "f: `i 2"),
+            ("`a`i f'(1;x)", "f: `i x"),
+            ("`a`i f'x", "f: `i ?"),
+            ("`a`i f'5", "f: `i 5"),
+            ("`a`i f'{x}", "f: `i {x}"),
+            ("`a`i f'\"xy\"", "f: `i ?"),
+            ("`i f'(;1)", "f: `i (;1)"), // a projection is an atom
+            ("`i f'( 1; )", "f: `i ( 1; )"),
+            ("`i f'1 2", "f: `i 2"), // the last row, where it is in all
+            ("`a`i f\\:1 2", "f: `i 1 2"),
+            ("1 2 f/:`a`i", "f: 1 2 `i"),
+            ("f/:[x;`a`i]", "f: x `i"),
+            ("`a`i f/:\\:1 2", "f: `i 2"),
+            ("f''[(`a`b;`c`i)]", "f: `i"),
+            ("each[f;`a`i]", "f: `i"),
+            ("peach[f]`a`i", "f: `i"),
+            ("(f')`a`i", "f: `i"),
+            (".[f';(`a`i;1 2)]", "f: `i 2"),
+            ("@[f';`a`i;e]", "f: `i trapped"),
+            ("f[;1]each `a`i", "f: `i 1"),
+            ("f[`i]each 1 2", "f: `i"), // `f` may take one argument
+            ("set[`i]each 1 2", "set: `i 2"),
+            ("f'[;1 2]`a`i", "f: `i 2"),
+            ("@[f;;e]each `a`i", "f: `i trapped"),
+            (".[f]each((`a;1);(`b;2);(`i;3))", "f: `i 3"),
+            (".[f]each(`a`b;`c`i)", "f: `c `i"),
+            (".'[set;(`a`b;`c`i)]", "set: `c `i"),
+            (".'[f;(`a`b;`c`i)]", ".: ? `c`i"), // `f` may be a list of functions
+            ("@[`i;;:;]'[`a`b;1 2]", "@: `i `b : 2"),
+            ("(f;g)@'`a`i", "g: `i"),
+            ("(f;g)@\\:`i", "g: `i"),
+            // The function may run, unless there is nothing to run it on.
+            ("f each 1 2", "f: 2"),
+            ("f each x", "f: ?"),
+            ("f'[1 2;3 4]", "f: 2 4"),
+            ("f'[;1]", "none"), // a projection, not yet applied
+            ("f each()", "none"),
+            ("f'[();1]", "none"),
+            ("`a`b f'(`i;1;2)", "none"),
+            ("`a f'(1;2;`i)", "f: `a `i"),
+            ("1 2 f'(1;2;`i)", "none"), // a 'length error
+            ("`a`i f'1 2 3", "f': `a`i 1 2 3"),
+            ("f each\"\"", "none"),
+            ("f each 0x", "none"),
+            ("f each 0x0102", "f: ?"),
+            ("f each enlist . x", "f: ?"),
+            ("f':[`a`i]", "f: `i"), // as `f'` does
+            // An accumulator's arguments are results after the first step.
+            ("f/[`i;1 2]", "f/: `i 1 2"),
+            ("f':[`i;1 2]", "f':: `i 1 2"),
+        ] {
+            let name = if src.contains("`i") { "`i" } else { "f" };
+            let node = first(src, |n| {
+                let leaf = matches!(n.kind(), K::LiteralExpr | K::IdentExpr);
+                (leaf && n.text().to_string().trim() == name).then_some(n)
+            });
+            let got = Application::of(&node).map_or("none".into(), |(a, _)| written_out(a));
+            assert_eq!(got, want, "source {src:?}");
+        }
+    }
+
+    /// Reading every item of a long list costs its length, not its square
+    /// (times what a byte of the green tree does).
+    #[test]
+    fn wide_applications_are_cheap() {
+        let items = "`a;".repeat(5000) + "`a";
+        for src in [format!("({items})f'x"), format!("f .({items})")] {
             for node in crate::parse(&src).syntax().descendants() {
                 let _ = Application::of(&node);
             }
@@ -1658,14 +1961,17 @@ mod tests {
             (".[f;enlist[;y]]", ".: f enlist[;y]"),
             (".[f;enlist[;y]x]", "f: x y"),
             ("((@)f)x", "(@)f: x"), // `(@)f` is monadic
+            // A vector is a list, and an iterator's function has no one row.
+            (".[f;`a`b]", "f: `a `b"),
+            ("f . 1 2", "f: 1 2"),
+            (".[f;(1;2;3;4;5;6;7;8)]", "f: 1 2 3 4 5 6 7 8"),
+            (".[f;1 2 3 4 5 6 7 8 9]", ".: f 1 2 3 4 5 6 7 8 9"), // a 'rank error
+            ("f'[x;y]", "f': x y"),
+            ("x f'y", "f': x y"),
+            ("each[f;x]", "each: f x"),
+            ("f'[;y]x", "f': x y"),
         ] {
-            let a = first(src, Application::cast);
-            let mut got = text(Some(a.function)) + ":";
-            for arg in a.args {
-                got += " ";
-                got += &arg.map_or("_".into(), |x| text(Some(x)));
-            }
-            got += if a.trapped { " trapped" } else { "" };
+            let got = written_out(first(src, Application::cast));
             assert_eq!(got, want, "source {src:?}");
         }
     }
