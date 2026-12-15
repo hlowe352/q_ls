@@ -299,6 +299,47 @@ const SWITCHES: &[&str] = &[
     "@[system;\"d .ns\";]",
     "system[\"d .\"]",
     "@[system;\"d\"]",
+    // q runs the parts of an expression right to left, statements in order
+    "(system \"d .ns\";h:1)",
+    "(h:1;system \"d .ns\")",
+    "(h:1;(k:2;system \"d .ns\");r:3)",
+    "r:system \"d .ns\"",
+    "r:@[system;\"d .ns\"]",
+    "(h:1),(system \"d .ns\"),k:2",
+    "{y}[h:1;system \"d .ns\"]",
+    "h::system \"d .ns\"",
+    "(`h set 1;system \"d .ns\")",
+    "if[1b;system \"d .ns\";h:1]",
+    "$[[system \"d .ns\";1b];h:1;0]",
+    "[h:1;system \"d .ns\";k:2]",
+    "h:1;system \"d .ns\";k:2",
+    // ...but compiles the lambdas of a line before it runs it, and runs a
+    // lambda's body only when it is called
+    "({h::x} 1;system \"d .ns\")",
+    "system \"d .ns\";{h::x} 1",
+    "system \"d .ns\";\n {h::x} 1",
+    "{system \"d .ns\";h::1}[]",
+    "{system \"d .ns\";`h set 1}[]",
+    "h:{system \"d .ns\"}",
+    "({system \"d .ns\"};h:1)",
+    "(h:1;{system \"d .ns\"}[])",
+    "@[{system \"d .ns\"};1;0];h:1",
+    ".[{system \"d .ns\";x};enlist 1];h:1",
+    "{[x;y]system \"d .ns\"}[1];h:1",
+    "{[x;y]system \"d .ns\"}[;1];h:1",
+    "{[x;y]system \"d .ns\"}[1;2];h:1",
+    "{[x;y]system \"d .ns\"} . 1 2;h:1",
+    "@[{[x;y]system \"d .ns\"};1];h:1",
+    // A query runs its count, `from`, `where`, order, `by`, then its columns
+    "r:select from {system \"d .ns\";x}[([]a:1 2)] where a<(count `h set 1 2 3)",
+    "r:select[(count `h set 1 2 3);>a] a from {system \"d .ns\";x}[([]a:1 2)]",
+    "r:select from ([]a:1 2) where a>{system \"d .ns\";x}[0],a<(count `h set 1 2 3)",
+    "r:select a+{system \"d .ns\";x}[0],b:(count `h set 1 2 3) from ([]a:1 2)",
+    "r:select a by b:{system \"d .ns\";x}[a] from ([]a:1 2) where a<(count `h set 1 2 3)",
+    "r:select a+(count `h set 1 2 3) by b:a+{system \"d .ns\";x}[0] from ([]a:1 2)",
+    "r:select[1;>a+(count `h set 1 2 3)] a+{system \"d .ns\";x}[0] from ([]a:1 2)",
+    "r:select[1;>a+{system \"d .ns\";x}[0]] a from ([]a:1 2) where a<(count `h set 1 2 3)",
+    "r:select (a+{system \"d .ns\";x}[0])+(count `h set 1 2 3) from ([]a:1 2)",
 ];
 
 /// In and after each of [`SWITCHES`], a bare name is in the namespace q puts
@@ -309,7 +350,7 @@ fn namespace_switches_match_q() {
         eprintln!("skipping: no q binary (set Q_BIN)");
         return;
     };
-    let cands = candidates(&["a", "h"]);
+    let cands = candidates(&["a", "h", "k", "r"]);
     for switch in SWITCHES {
         let src = format!("\n{switch}\na:1\n");
         let ours = ours(&src, 0..src.len(), &cands);

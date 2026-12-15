@@ -11,9 +11,11 @@
 //!   in that lambda's body: q fixes locals when a lambda compiles, and a
 //!   lambda never sees an enclosing lambda's names.
 //! - Every other name is a **global**, qualified by the `\d` namespace in
-//!   effect: inside `\d .ns` a bare `a` means `.ns.a` (root `a` is not
-//!   visible), a name starting with `.` is absolute, and only a top-level
-//!   `name::` assigns the root. A name containing a dot is never local.
+//!   effect where q runs it ([`ast::run_order`]), or for a lambda's names
+//!   where its q line starts, as q compiles a line before running it. Inside
+//!   `\d .ns` a bare `a` means `.ns.a` (root `a` is not visible), a name
+//!   starting with `.` is absolute, and only a top-level `name::` assigns
+//!   the root. A name containing a dot is never local.
 //! - `::`, `+:`, `+::` and `a[i]:` amend: they change the local if the name
 //!   is one, else the global.
 //! - A backtick symbol before `set`, `upsert` or `insert` (or first in
@@ -361,39 +363,54 @@ impl Builder {
         // Iterative DFS: real q files nest deeper than the default stack.
         enum Step {
             Visit(SyntaxNode),
-            Switch(SmolStr),
-            Leave,
+            /// Leave a lambda, for this namespace unless it is called where
+            /// it is written: only a call runs its body.
+            Leave(Option<SmolStr>),
         }
         let mut work = vec![Step::Visit(root.clone())];
         let mut stack: Vec<usize> = Vec::new();
-        let (mut ns, root_ns) = (SmolStr::default(), SmolStr::default());
-        let mut view = false;
+        let mut ns = SmolStr::default();
+        // The q line the walk is in, by its first thing, whether it is a
+        // view's, and the namespace q compiles its lambdas in.
+        let (mut line, mut view, mut line_ns) = (None, false, SmolStr::default());
         while let Some(step) = work.pop() {
             let node = match step {
-                Step::Leave => {
+                Step::Leave(outside) => {
                     stack.pop();
-                    continue;
-                }
-                Step::Switch(new_ns) => {
-                    ns = new_ns;
+                    ns = outside.unwrap_or(ns);
                     continue;
                 }
                 Step::Visit(node) => node,
             };
-            // q evaluates the arguments, a trap's handler too, before the
-            // call that switches.
-            work.extend(namespace_change(&node).map(Step::Switch));
             if ast::is_line_statement(&node) {
-                view = ast::in_view_line(&node);
+                let head = ast::line_head(&node);
+                if head != line {
+                    line = head;
+                    // A view's line binds in the root whatever `\d` says: its
+                    // name, and its body, which runs when the view is read.
+                    view = ast::in_view_line(&node);
+                    line_ns = if view { SmolStr::default() } else { ns.clone() };
+                }
             }
-            // A view's line binds in the root whatever `\d` says: its name,
-            // and its body, which runs when the view is read.
-            let ns = if view { &root_ns } else { &ns };
+            if let Some((_, new_ns)) = namespace_change(&node).filter(|_| !view) {
+                ns = new_ns;
+            }
             let lambda = stack.last().copied();
+            // A symbol names a global where it runs, but a lambda's names are
+            // compiled before any of its line runs.
+            let symbol_ns = if view { &line_ns } else { &ns };
+            let name_ns = if lambda.is_some() {
+                &line_ns
+            } else {
+                symbol_ns
+            };
             match node.kind() {
                 SyntaxKind::Lambda => {
-                    stack.push(self.lambda(&node));
-                    work.push(Step::Leave);
+                    let scope = self.lambda(&node);
+                    stack.push(scope);
+                    let called = Application::of_function(&node)
+                        .is_some_and(|a| a.fills(self.lambdas[scope].slots.unwrap_or(1)));
+                    work.push(Step::Leave((!called).then(|| ns.clone())));
                 }
                 SyntaxKind::BinExpr => self.assignment(&node, lambda),
                 SyntaxKind::IdentExpr | SyntaxKind::Namespace => {
@@ -406,7 +423,7 @@ impl Builder {
                                 Role::Use
                             }
                         });
-                        self.push(token, false, role, lambda, ns);
+                        self.push(token, false, role, lambda, name_ns);
                     }
                 }
                 SyntaxKind::LiteralExpr => {
@@ -415,14 +432,13 @@ impl Builder {
                             self.values
                                 .insert(named.token.text_range().start().into(), value);
                         }
-                        let ns = named.ns.unwrap_or_else(|| ns.clone());
+                        let ns = named.ns.unwrap_or_else(|| symbol_ns.clone());
                         self.push(named.token, true, named.role, lambda, &ns);
                     }
                 }
                 _ => {}
             }
-            let children: Vec<SyntaxNode> = node.children().collect();
-            work.extend(children.into_iter().rev().map(Step::Visit));
+            work.extend(ast::run_order(&node).into_iter().rev().map(Step::Visit));
         }
         self.resolve()
     }
@@ -833,32 +849,31 @@ fn amended_namespace(amend: &Amend) -> Option<SmolStr> {
     }
 }
 
-/// The namespace `node` switches to: `\d .ns` / `\d .`, or `system`
-/// applied to `"d .ns"` ([`Application`]). A bare `\d` (`system "d"`) only
-/// shows the current one, and `\d.ns` is a shell command: `d` takes its
-/// namespace after a blank, and only the first word (`\d .ns x` is
-/// `\d .ns`). A newline is no blank: with ` x` on a line q joins to it, the
-/// namespace is `.ns` and a newline.
+/// The expression that switches namespace by the command `node`, and the
+/// namespace: `\d .ns` / `\d .`, or the string `"d .ns"` that `system` is
+/// [applied](Application) to. A bare `\d` (`system "d"`) only shows the
+/// current one, and `\d.ns` is a shell command: `d` takes its namespace
+/// after a blank, and only the first word (`\d .ns x` is `\d .ns`). A
+/// newline is no blank: with ` x` on a line q joins to it, the namespace is
+/// `.ns` and a newline.
 #[must_use]
-pub fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
-    let cmd = if node.kind() == SyntaxKind::SystemCmdStmt {
+pub fn namespace_change(node: &SyntaxNode) -> Option<(SyntaxNode, SmolStr)> {
+    let (switch, command) = if node.kind() == SyntaxKind::SystemCmdStmt {
         // q drops each line's `\r` before joining lines to a command.
         let t = tokens(node).find(|t| t.kind() == SyntaxKind::SystemCmd)?;
-        t.text()[1..].replace("\r\n", "\n")
+        (node.clone(), t.text()[1..].replace("\r\n", "\n"))
     } else {
-        let call = Application::cast(node.clone())?;
-        let [Some(x)] = call.args.as_slice() else {
-            return None;
-        };
-        let command = Literal::cast(x.clone())?.chars()?;
-        word(&call.function, &["system"]).then_some(command)?
+        let command = Literal::cast(node.clone())?.chars()?;
+        let (call, _) = Application::of_arg(node)
+            .filter(|(c, _)| c.args.len() == 1 && word(&c.function, &["system"]))?;
+        (call.syntax, command)
     };
-    let directive = cmd
+    let directive = command
         .strip_prefix('d')
         .filter(|d| d.starts_with(COMMAND_BLANKS))?;
     match directive.split(COMMAND_BLANKS).find(|w| !w.is_empty())? {
-        "." => Some(SmolStr::default()),
-        ns if ns.starts_with('.') => Some(SmolStr::new(ns)),
+        "." => Some((switch, SmolStr::default())),
+        ns if ns.starts_with('.') => Some((switch, SmolStr::new(ns))),
         _ => None,
     }
 }
