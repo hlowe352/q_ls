@@ -150,7 +150,7 @@ fn enlisted(node: &SyntaxNode) -> Option<SyntaxNode> {
     let [argument] = enlist.args.as_slice() else {
         return None;
     };
-    argument.as_ref().map(parenthesised)
+    argument.as_ref()?.node().map(parenthesised)
 }
 
 /// Each `a:` that assigns a local its lambda never uses. A functional

@@ -338,6 +338,11 @@ mod tests {
         (".n.d:([a:1]); value`.n.d.a; @[value;`.n.d.a;0]", &[".n.d.a"]), // trapped: q gives the default
         ("\\d .ns\nd:([a:1])\nd.a", &["d.a"]),
         ("t:([]a:1 2); t.a", &[]),
+        ("`d set/:(1;([]a:1 2)); d.a", &[]),                // the last row's value stays
+        ("set[`d]each(1;([]a:1 2)); d.a", &[]),
+        ("@[`.;`d;:;]each(1;([]a:1 2)); d.a", &[]),
+        ("`d set/:(([]a:1 2);1); d.a", &["d.a"]),
+        ("`d set/:x; d.a", &[]),
         ("d:([a:1]); d:([]a:1 2); d.a", &[]),               // not only a dictionary
         ("d:get`:f; d.a", &[]),                             // value unknown
         ("d:([a:1]); @[`.;`d;:;([]a:1 2)]; d.a", &[]),      // functional amend replaces it
@@ -441,6 +446,8 @@ mod tests {
     const RANK: &[(&str, &[&str])] = &[
         ("f:{x}; f[1;2]", &["[1;2]"]),
         ("f:{x+y}; f[1;2]", &[]),
+        ("set[`f]each({x};{x+y}); f[1;2]", &[]),            // the last row's value stays
+        ("`g`f set'({x+y};{x}); f[1;2]", &["[1;2]"]),
         ("f:{x}; @[`.;`f;:;{x+y}]; f[1;2]", &[]),           // functional amend replaces it
         ("f:{x}; .[`f;();:;{x+y}]; f[1;2]", &[]),
         ("f:{x}; @[`f;0;:;1]; f[1;2]", &[]),                // ...or changes it

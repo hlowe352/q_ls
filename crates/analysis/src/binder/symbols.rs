@@ -1,7 +1,7 @@
 //! Which backtick symbols name a global: one that is assigned, amended or
 //! applied, or is a query's table.
 
-use q_parser::ast::{self, Amend, Application, Binary, Literal, Place, unparen};
+use q_parser::ast::{self, Amend, Application, Arg, Binary, Literal, Place, unparen};
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken};
 use smol_str::SmolStr;
 
@@ -31,16 +31,11 @@ pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
         .symbol()
         .filter(|s| !matches!(s.as_str(), "" | "." | ".."))?;
     let token = symbol.token()?;
-    // A symbol vector is one argument, and its items are no operands.
-    let vector = ast::vector_of(lit);
-    let application = Application::of(vector.as_ref().unwrap_or(lit));
-    if let Some((a, Place::Arg(i))) = &application
-        && let Some(named) = amended(a, *i, vector.is_some(), &token, &name)
+    let application = Application::of(lit);
+    if let Some((a, place)) = &application
+        && let Some(named) = amended(a, *place, &token, &name)
     {
         return Some(named);
-    }
-    if vector.is_some() {
-        return None;
     }
     let named = |role, value| NamedSymbol {
         token: token.clone(),
@@ -60,10 +55,12 @@ pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
     }
     // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q, and
     // an item of a vector is no operand or argument, so neither match has it.
-    let infix = Binary::cast(outer).filter(|b| b.left().map(|l| unparen(&l)).as_ref() == Some(lit));
-    let (verb, value) = if let Some(bin) = infix {
+    let infix = Binary::cast(outer)
+        .filter(|b| b.left().map(|l| unparen(&l)).as_ref() == Some(lit))
+        .and_then(|b| Some((b.verb()?.into_token()?, b.right())));
+    let (verb, value) = if let Some(infix) = infix {
         // `` `t verb x ``, `` (`t) verb x ``
-        (bin.verb()?.into_token()?, bin.right())
+        infix
     } else {
         // `` verb[`t;x] ``, `` .[verb;(`t;x)] ``, `` verb[;x]`t ``, or a
         // projection, which assigns `t` once applied (`` verb[`t]each x ``);
@@ -75,7 +72,7 @@ pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
         let name = Some(call.function).filter(|f| f.kind() == SyntaxKind::IdentExpr)?;
         let value = match call.args.as_slice() {
             [_] if bracket => None,
-            [_, value] => value.clone(),
+            [_, value] => value.as_ref().and_then(Arg::node).cloned(),
             _ => return None,
         };
         (first_token(&name)?, value)
@@ -102,6 +99,7 @@ fn applied(lit: &SyntaxNode, application: Option<&(Application, Place)>) -> Opti
     match application {
         Some((a, Place::Function)) => Some(role(a)),
         Some((a, Place::Arg(_))) => evaluated(a),
+        Some((_, Place::ItemOf(_))) => None,
         None => ast::outer(lit)
             .filter(|l| l.kind() == SyntaxKind::ListExpr && first(l))
             .and_then(|l| evaluated(&Application::of_arg(&l)?.0)),
@@ -109,32 +107,30 @@ fn applied(lit: &SyntaxNode, application: Option<&(Application, Place)>) -> Opti
 }
 
 /// A global that a functional [`Amend`] changes, named by the symbol `name`
-/// at `token`, which is argument `i` of `application` or, `in_vector`, an
-/// item of it: the amend's target (`` @[`a;0;neg] ``), or,
-/// where that is a [namespace](amended_namespace), each symbol of the
-/// index, which names an entry of it (`` @[`.;`f;:;v] `` is root `f`,
-/// `` @[`.ns;`a`b;…] `` is `.ns.a` and `.ns.b`); a symbol holding a `.`
-/// names an entry no name reads, as q reads a dotted name as a path
-/// (`` @[`.ns;`.x;…] `` makes no `.x`, `` @[`.;`c.d;…] `` no `c.d`). A
-/// namespace indexed by
-/// anything else is itself the global changed (`` @[`.ns;k;:;v] ``): its
-/// entry can't be named. The value is known where the amend assigns the
-/// whole of it: `` .[`f;();:;v] ``, `` @[`.;`f;:;v] ``. Even an amend that
-/// selects no item changes the global, defining it as `()` if it is
-/// undefined (`` @[`p;();:;1] ``).
+/// at `token`, which is at `place` in `application`: the amend's target
+/// (`` @[`a;0;neg] ``), or, where that is a [namespace](amended_namespace),
+/// each symbol of the index, which names an entry of it (`` @[`.;`f;:;v] ``
+/// is root `f`, `` @[`.ns;`a`b;…] `` is `.ns.a` and `.ns.b`); a symbol
+/// holding a `.` names an entry no name reads, as q reads a dotted name as a
+/// path (`` @[`.ns;`.x;…] `` makes no `.x`, `` @[`.;`c.d;…] `` no `c.d`). A
+/// namespace indexed by anything else is itself the global changed
+/// (`` @[`.ns;k;:;v] ``): its entry can't be named. The value is known where
+/// the amend assigns the whole of it: `` .[`f;();:;v] ``,
+/// `` @[`.;`f;:;v] ``. Even an amend that selects no item changes the
+/// global, defining it as `()` if it is undefined (`` @[`p;();:;1] ``).
 fn amended(
     application: &Application,
-    i: usize,
-    in_vector: bool,
+    place: Place,
     token: &SyntaxToken,
     name: &str,
 ) -> Option<NamedSymbol> {
     let amend = Amend::of(application)?;
     // Whether it replaces the whole global, and whether the value is the
     // global's, not an item's of a vector the index names.
-    let (whole, known, ns) = match (i, amended_namespace(&amend)) {
-        (0, None) if !in_vector => (amend.selects_all(), true, None),
-        (1, Some(ns)) if !name.contains('.') => (true, !in_vector, Some(ns)),
+    let (whole, known, ns) = match (place, amended_namespace(&amend)) {
+        (Place::Arg(0), None) => (amend.selects_all(), true, None),
+        (Place::Arg(1), Some(ns)) if !name.contains('.') => (true, true, Some(ns)),
+        (Place::ItemOf(1), Some(ns)) if !name.contains('.') => (true, false, Some(ns)),
         _ => return None,
     };
     Some(NamedSymbol {
@@ -150,7 +146,7 @@ fn amended(
 /// (`` @[`.ns;`a`b;…] ``). q rejects `` `.. `` there, and `.` with a symbol
 /// index (`` .[`.ns;`a;…] ``).
 fn amended_namespace(amend: &Amend) -> Option<SmolStr> {
-    if amend.is_deep() || ast::symbols(amend.index()).is_none() {
+    if amend.is_deep() || amend.index().and_then(ast::symbols).is_none() {
         return None;
     }
     let target = Literal::cast(amend.target().clone())?.symbol()?;

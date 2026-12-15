@@ -90,11 +90,14 @@ mod tests {
         "«».n.f:{x}; @[@[value;;0];`».n.f]; .Q.trp[value;;{0}]`».n.f; .[;enlist`».n.f;0]value; .[@[;;0];(value;`».n.f)]",
         "«».n.f:{x}; (0;1;(value) . enlist `».n.f); .Q.trp[g;0;{[e;b](value) . enlist `».n.f}]; $[0;1;(value) . (enlist `».n.f)]",
         "«».n.f:{x}; .[value;enlist . enlist `».n.f]; .[value;.[enlist;enlist`».n.f]]",
+        // ...or an iterator, which applies it to each item
+        "«».n.f:{x}; value each`a`».n.f; @[value;;0]each`».n.f`a; value each((`a;1);(`b;2);(`».n.f;3)); value'[enlist`».n.f]; value' `».n.f; @'[`».n.f;2]; @[value';`a`».n.f;0]; @[;;0]'[(value;count);`».n.f`.n.f]",
+        "«».n.f:{x}; `».n.f each 1 2; `».n.f@'1 2; `».n.f'[1 2]; each[`».n.f;1 2]",
         // ...which applies its function to a symbol that is data
         "«».n.f:{x}; @[count;`.n.f;0]; .[value;(`.n.f;2);0]; @[value;(2;`.n.f);0]; @[{x};0;`.n.f]",
         // ...not one it passes as data, nor an unqualified one
         "«».n.f:{x}; (`.n.f;`); g[`.n.f]; `.n.f`.n.g 2; value(2;`.n.f); `.n.f+2",
-        "«».n.f:{x}; value[`d] `.n.f; value[`d](`.n.f;`x); value' `.n.f; @'[`.n.f;2]",
+        "«».n.f:{x}; value[`d] `.n.f; value[`d](`.n.f;`x)",
         "«»f:{x}; `f[2]; value `f; @[value;`f;0]",
         // Qualified and bare forms are the same symbol
         "\\d .cache\n»cache:1\nf:{exec size from »cache}\n\\d .\nshow «».cache.cache",

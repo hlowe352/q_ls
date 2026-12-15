@@ -22567,6 +22567,9 @@ KUinvalidf Variable 159:1-159:46 159:1-159:11
 16:25 d err@38
 16:29 u reclogs@38
 16:43 u reclogs@38
+17:4 a results
+17:12 a fails
+17:18 a errors
 17:31 u results@38
 17:39 u errors@38
 17:46 u logerr@38
@@ -23446,6 +23449,8 @@ upd Function 4:1-10:3 4:1-4:4
 45:26 u output@1839
 46:3 d stats2@1839
 46:25 u output@1839
+47:4 a transit
+47:12 a mps
 47:22 u stats1@1839
 47:29 u stats2@1839
 48:35 u .observer
