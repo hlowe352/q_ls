@@ -1,3 +1,6 @@
+//! The grammar: one function per rule, from the file's statements down.
+//! [`validate()`] then rejects what parses but q can't run.
+
 pub mod expressions;
 pub mod keywords;
 pub mod qsql;

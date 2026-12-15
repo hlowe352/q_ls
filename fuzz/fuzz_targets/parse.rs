@@ -1,12 +1,13 @@
+//! Fuzz the parser. Invariants:
+//! 1. `parse` never panics on any input.
+//! 2. The CST is lossless: concatenating all token text equals the input.
+//! 3. Every error and warning span lies inside the input on char
+//!    boundaries, since the server slices the source with it.
+
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 
-// Fuzz the parser. Invariants:
-// 1. `parse` never panics on any input.
-// 2. The CST is lossless: concatenating all token text equals the input.
-// 3. Every error and warning span lies inside the input on char
-//    boundaries, since the server slices the source with it.
 fuzz_target!(|data: &[u8]| {
     let Ok(input) = std::str::from_utf8(data) else {
         return;

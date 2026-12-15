@@ -1,3 +1,6 @@
+//! Diagnostics: the parser's errors and warnings, and checks on names and
+//! calls, some of which read the other files of the workspace.
+
 use crate::binder::{Role, Symbol};
 use crate::builtins::in_builtin_namespace;
 use crate::config::Config;

@@ -1,3 +1,7 @@
+//! The parser's cursor over the tokens, which the grammar rules drive.
+//! Rules open and close nodes with markers, recorded as [`Event`]s, and
+//! report [`ParseError`]s.
+
 use smol_str::SmolStr;
 
 use crate::lex::{LexedToken, indents, lex};

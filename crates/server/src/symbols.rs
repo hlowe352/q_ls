@@ -1,3 +1,5 @@
+//! `textDocument/documentSymbol`: the names a file assigns, as an outline.
+
 use crate::document::Document;
 use crate::syntax::code_range;
 use q_parser::ast::{Assign, lambda_of, unparen};

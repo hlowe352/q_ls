@@ -1,3 +1,5 @@
+//! Prints a q file's syntax tree and errors (`cargo qtree`).
+
 mod support;
 
 use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode};

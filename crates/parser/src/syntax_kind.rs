@@ -1,3 +1,5 @@
+//! The kinds of token and node in the tree, and rowan's tree types for q.
+
 /// Defines [`SyntaxKind`]: the lexer's token kinds (listed once, mirrored
 /// 1-to-1 from [`q_lexer::Token`] together with `from_token`), the synthetic
 /// `Whitespace` token, then the parser's composite node kinds.

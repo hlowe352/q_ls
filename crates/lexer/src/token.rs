@@ -1,3 +1,5 @@
+//! The tokens of q, with the `logos` patterns that match them.
+
 use logos::Logos;
 
 /// All tokens produced by the q/kdb+ 4.1 lexer.

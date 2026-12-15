@@ -1,3 +1,5 @@
+//! qSQL: `select`, `exec`, `update` and `delete`, and their clauses.
+
 use super::expressions::{at_qsql_stop, at_separator, expr, with_qsql_flags};
 use crate::parser::{CompletedMarker, Parser, QsqlStop};
 use crate::syntax_kind::SyntaxKind;

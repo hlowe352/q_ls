@@ -1,3 +1,5 @@
+//! `textDocument/completion`: builtins, and the names in the workspace.
+
 use crate::binder::Symbol;
 use crate::builtins::{BUILTIN_MEMBERS, BUILTINS};
 use crate::document::Document;

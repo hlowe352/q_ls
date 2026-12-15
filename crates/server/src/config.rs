@@ -1,3 +1,5 @@
+//! `.q-ls.json`: its settings, and which file's config applies where.
+
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
