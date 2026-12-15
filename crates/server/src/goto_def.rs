@@ -136,6 +136,7 @@ pub mod tests {
         "»a:1\n\\d.ns\n«a",                                     // `\d.ns` is a shell command
         "\\d\t.ns\n»a:1\n\\d .\n«.ns.a",                        // a tab is a blank too
         "»a:1\nsystem \"d.ns\"\n«a",
+        "\\d .ns\n@[system;\"d foo\";{x}]\n»a:1\n\\d .\n«.ns.a",  // an error: a namespace starts with a dot
         // ...however `system` is applied to its one argument
         "system[\"d .ns\"]\n»a:1\n\\d .\n«.ns.a",
         "(system)[(\"d .ns\")]\n»a:1\n\\d .\n«.ns.a",

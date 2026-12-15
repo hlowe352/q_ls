@@ -299,6 +299,7 @@ const SWITCHES: &[&str] = &[
     "@[system;\"d .ns\";]",
     "system[\"d .\"]",
     "@[system;\"d\"]",
+    "@[system;\"d foo\";{x}]",
     // q runs the parts of an expression right to left, statements in order
     "(system \"d .ns\";h:1)",
     "(h:1;system \"d .ns\")",
