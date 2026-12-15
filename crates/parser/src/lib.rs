@@ -13,12 +13,15 @@
 //! ```
 //!
 //! # Architecture
+//! - `ast` — typed views over the tree
+//! - `execution` — when q runs and compiles the parts of a tree
 //! - `grammar` — grammar rules (noun/verb terms read right to left, no precedence)
 //! - `parser` — event-driven parser driver and token-stream fix-ups
 //! - `sink` — converts events into a rowan `GreenNode`
 //! - `syntax_kind` — all token + node kind discriminants
 
 pub mod ast;
+pub mod execution;
 mod grammar;
 mod lex;
 mod parser;

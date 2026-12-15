@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use q_parser::ast::{self, Application, Assign, Lambda, Target};
+use q_parser::execution;
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
 use smol_str::SmolStr;
 
@@ -80,13 +81,13 @@ impl Builder {
                 }
                 Step::Visit(node) => node,
             };
-            if ast::is_line_statement(&node) {
-                let head = ast::line_head(&node);
+            if execution::is_line_statement(&node) {
+                let head = execution::line_head(&node);
                 if head != line {
                     line = head;
                     // A view's line binds in the root whatever `\d` says: its
                     // name, and its body, which runs when the view is read.
-                    view = ast::in_view_line(&node);
+                    view = execution::in_view_line(&node);
                     line_ns = if view { SmolStr::default() } else { ns.clone() };
                 }
             }
@@ -136,7 +137,12 @@ impl Builder {
                 }
                 _ => {}
             }
-            work.extend(ast::run_order(&node).into_iter().rev().map(Step::Visit));
+            work.extend(
+                execution::run_order(&node)
+                    .into_iter()
+                    .rev()
+                    .map(Step::Visit),
+            );
         }
         self.resolve()
     }

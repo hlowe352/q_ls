@@ -6,9 +6,10 @@ use std::collections::HashSet;
 
 use super::keywords;
 use crate::ast::{
-    Apply, Assign, Binary, Call, Dict, Lambda, Projection, Return, Runs, Select, Table,
-    entry_value, parts, runs_as_names, slots, unparen,
+    Apply, Assign, Binary, Call, Dict, Lambda, Projection, Return, Select, Table, entry_value,
+    parts, runs_as_names, slots, unparen,
 };
+use crate::execution::Runs;
 use crate::first_token;
 use crate::parser::ParseError;
 use crate::syntax_kind::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken};
@@ -216,14 +217,14 @@ fn read_only_assignment(
 
 /// Report `error`, which q signals at when it runs `node`: as an error
 /// where it always does, and as a warning where it may not
-/// ([`runs`](crate::ast::runs): in a lambda, a branch or a view's body).
+/// ([`runs`](crate::execution::runs): in a lambda, a branch or a view's body).
 fn signals(
     mut error: ParseError,
     node: &SyntaxNode,
     errors: &mut Vec<ParseError>,
     warnings: &mut Vec<ParseError>,
 ) {
-    match crate::ast::runs(node) {
+    match crate::execution::runs(node) {
         Runs::Always => errors.push(error),
         Runs::Maybe => {
             error.message.push_str(" if it runs it");
