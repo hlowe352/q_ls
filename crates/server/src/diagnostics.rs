@@ -2,7 +2,7 @@ use crate::binder::{Role, Symbol};
 use crate::builtins::in_builtin_namespace;
 use crate::config::Config;
 use crate::document::Document;
-use crate::syntax::first_token;
+use crate::syntax::{first_token, lambda_at};
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::SyntaxKind;
 use q_parser::ast::{Call, Lambda, compile_order, slots};
@@ -89,12 +89,21 @@ fn unresolved_reference_warnings<'a>(
                 names.any(|n| n.starts_with(&member))
             };
         (!resolved).then(|| {
+            // An implicit parameter's name, in a lambda that names its own.
+            let signed = matches!(text.split('.').next(), Some("x" | "y" | "z"))
+                && lambda_at(&doc.parse().syntax(), name.range.start().into())
+                    .is_some_and(|l| l.param_slots().is_some());
+            let why = if signed {
+                ": a lambda with a signature takes only the parameters it names"
+            } else {
+                ""
+            };
             diagnostic(
                 doc,
                 name.range.start().into(),
                 text.len(),
                 DiagnosticSeverity::WARNING,
-                format!("unresolved reference `{text}`"),
+                format!("unresolved reference `{text}`{why}"),
             )
         })
     })
@@ -243,7 +252,7 @@ mod tests {
             .into_iter()
             .filter_map(|d| {
                 let name = d.message.strip_prefix("unresolved reference `")?;
-                Some(name.trim_end_matches('`').to_string())
+                Some(name.split('`').next()?.to_string())
             })
             .collect()
     }
@@ -253,6 +262,7 @@ mod tests {
     #[rustfmt::skip]
     const UNRESOLVED: &[(&str, &[&str])] = &[
         ("f:{[x] x+y}", &["y"]),
+        ("f:{[a] x}", &["x"]), ("f:{z}", &[]),              // implicit only without a signature
         ("t:([]a:1); select .nope.b from t", &[".nope.b"]),  // `.` starts no column
         ("`.nope.f[]; `.nope.f; `nope[]", &[".nope.f"]),        // only an applied qualified symbol
         ("f:{[x] count x}", &[]),                           // builtin
@@ -631,6 +641,26 @@ mod tests {
         for (src, want) in UNRESOLVED {
             assert_eq!(unresolved(src), *want, "source {src:?}");
         }
+    }
+
+    /// An unresolved `x`, `y` or `z`, or a name under one, in a lambda with
+    /// a signature says why: q signals `'x` for `{[a] x}[1]`.
+    #[test]
+    fn unresolved_implicit_in_a_signed_lambda() {
+        let doc = Document::new("f:{[a] x}; g:{y}; h:{[a] y.b}".to_string(), 0);
+        let messages: Vec<_> =
+            compute_diagnostics(&doc, &WorkspaceIndex::default(), &Config::default())
+                .into_iter()
+                .map(|d| d.message)
+                .collect();
+        let why = ": a lambda with a signature takes only the parameters it names";
+        assert_eq!(
+            messages,
+            [
+                format!("unresolved reference `x`{why}"),
+                format!("unresolved reference `y.b`{why}"),
+            ]
+        );
     }
 
     #[test]

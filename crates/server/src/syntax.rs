@@ -1,5 +1,6 @@
 //! CST query helpers shared by the LSP features.
 
+use q_parser::ast::Lambda;
 use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
 /// All tokens under `node`, in source order (trivia included).
@@ -22,4 +23,11 @@ pub fn in_row_context(node: &SyntaxNode) -> bool {
     node.ancestors()
         .take_while(|n| n.kind() != SyntaxKind::Lambda)
         .any(|n| q_parser::ast::is_query_clause(n.kind()))
+}
+
+/// The innermost lambda around the token starting at `offset` under
+/// `root`.
+pub fn lambda_at(root: &SyntaxNode, offset: u32) -> Option<Lambda> {
+    let token = root.token_at_offset(offset.into()).right_biased()?;
+    token.parent_ancestors().find_map(Lambda::cast)
 }
