@@ -258,6 +258,7 @@ mod tests {
         ("system \"d .ns\"; system \"d .\"", &["system \"d .ns\""]),
         ("f:{system \"d .ns\"}", &["system \"d .ns\""]),
         ("system[\"d .ns\"]", &["system[\"d .ns\"]"]),
+        (".[system;enlist\"d .ns\";{x}]", &[".[system;enlist\"d .ns\";{x}]"]),
         ("r:@[system;\"d .ns\"]", &["@[system;\"d .ns\"]"]),
         ("\\d .", &[]), ("\\d", &[]), ("system \"d\"", &[]),         // the root, or show it
         (".ns.a:1", &[]),

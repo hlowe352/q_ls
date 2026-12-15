@@ -774,6 +774,120 @@ impl Amend {
     }
 }
 
+/// A function applied to its arguments, however q writes it: `f x`,
+/// `f[x;y]`, `f@x`, `f . (x;y)`, `@[f;x]`, `.[f;(x;y)]` and the traps
+/// `@[f;x;e]` and `.[f;(x;y);e]`. Where `f` is data, these index or
+/// [amend](Amend) it instead.
+#[derive(Clone, Debug)]
+pub struct Application {
+    pub syntax: SyntaxNode,
+    /// `f`, without parentheses.
+    pub function: SyntaxNode,
+    /// `x` and `y`, without parentheses, `None` for an empty slot. There are
+    /// none where `.` is given anything but a list written out, `(x;y)`,
+    /// `enlist x` or `enlist[x;y]`.
+    pub args: Vec<Option<SyntaxNode>>,
+    /// Is it a trap, which handles an error the function signals?
+    pub trapped: bool,
+}
+
+impl Application {
+    #[must_use]
+    pub fn cast(syntax: SyntaxNode) -> Option<Self> {
+        let (verb, f, x, trapped) = match syntax.kind() {
+            K::ApplyExpr => {
+                let apply = Apply(syntax);
+                return Some(Self {
+                    function: apply.callee()?,
+                    args: vec![apply.arg()],
+                    trapped: false,
+                    syntax: apply.0,
+                });
+            }
+            K::BinExpr => {
+                let bin = Binary(syntax.clone());
+                (bin.verb()?.into_token()?, bin.left()?, bin.right()?, false)
+            }
+            K::IndexExpr => {
+                let call = Call(syntax.clone());
+                let args = call.args();
+                let verb = call.verb_word().filter(|v| matches!(v.text(), "@" | "."));
+                match (verb, args.as_slice()) {
+                    (Some(v), [Some(f), Some(x)]) => (v, f.clone(), x.clone(), false),
+                    (Some(v), [Some(f), Some(x), Some(_)]) => (v, f.clone(), x.clone(), true),
+                    _ => {
+                        return Some(Self {
+                            function: call.callee()?,
+                            args: unparen_all(args),
+                            trapped: false,
+                            syntax,
+                        });
+                    }
+                }
+            }
+            _ => return None,
+        };
+        let args = match verb.text() {
+            "@" => vec![Some(unparen(&x))],
+            "." => items(&unparen(&x)),
+            _ => return None,
+        };
+        Some(Self {
+            syntax,
+            function: unparen(&f),
+            args,
+            trapped,
+        })
+    }
+
+    /// The application whose function is `node`.
+    #[must_use]
+    pub fn of_function(node: &SyntaxNode) -> Option<Self> {
+        Self::cast(around(node)?).filter(|a| a.function == *node)
+    }
+
+    /// The application `node` is an argument of, and its index: itself, or
+    /// as an item of the list `.` applies a function to.
+    #[must_use]
+    pub fn of_arg(node: &SyntaxNode) -> Option<(Self, usize)> {
+        let near = around(node)?;
+        let far = around(&near);
+        far.into_iter().chain([near]).find_map(|n| {
+            let applied = Self::cast(n)?;
+            let i = (applied.args.iter()).position(|a| a.as_ref() == Some(node))?;
+            Some((applied, i))
+        })
+    }
+}
+
+/// The expression `node` is a part of: the call, for its argument.
+fn around(node: &SyntaxNode) -> Option<SyntaxNode> {
+    let outer = outer(node)?;
+    if outer.kind() == K::ArgList {
+        outer.parent()
+    } else {
+        Some(outer)
+    }
+}
+
+/// The items of a list written out, `(x;y)`, `enlist x` or `enlist[x;y]`,
+/// without parentheses; none of anything else.
+fn items(list: &SyntaxNode) -> Vec<Option<SyntaxNode>> {
+    if list.kind() == K::ListExpr {
+        return unparen_all(slots(list));
+    }
+    Application::cast(list.clone())
+        .filter(|a| name_of(Some(a.function.clone())).is_some_and(|f| f.text() == "enlist"))
+        .map_or_else(Vec::new, |a| a.args)
+}
+
+/// `slots`, each without parentheses.
+fn unparen_all(slots: Vec<Option<SyntaxNode>>) -> Vec<Option<SyntaxNode>> {
+    (slots.into_iter())
+        .map(|s| s.map(|s| unparen(&s)))
+        .collect()
+}
+
 /// The vector literal `node` is an item of: `` `a`b `` for its `` `b ``.
 #[must_use]
 pub fn vector_of(node: &SyntaxNode) -> Option<SyntaxNode> {
@@ -1404,5 +1518,33 @@ mod tests {
                 .then_some(n)))
             .is_none()
         );
+    }
+
+    /// `(source, the function and arguments of its first application)`.
+    #[test]
+    fn applications() {
+        for (src, want) in [
+            ("f x", "f: x"),
+            ("(f)@(x)", "f: x"),
+            ("f[x;;(y)]", "f: x _ y"),
+            ("f[]", "f: _"),
+            ("f . (x;(y))", "f: x y"),
+            ("f . enlist x", "f: x"),
+            ("f . x", "f:"),
+            ("@[f;x]", "f: x"),
+            ("@[f;x;e]", "f: x trapped"),
+            (".[f;enlist[x;y];e]", "f: x y trapped"),
+            ("@[f;;e]", "@: f _ e"),
+            ("@[f;x;g;y]", "@: f x g y"),
+        ] {
+            let a = first(src, Application::cast);
+            let mut got = text(Some(a.function)) + ":";
+            for arg in a.args {
+                got += " ";
+                got += &arg.map_or("_".into(), |x| text(Some(x)));
+            }
+            got += if a.trapped { " trapped" } else { "" };
+            assert_eq!(got, want, "source {src:?}");
+        }
     }
 }

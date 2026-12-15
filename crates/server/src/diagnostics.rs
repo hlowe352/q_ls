@@ -267,6 +267,7 @@ mod tests {
         ("`.nope.f[]; `.nope.f; `nope[]", &[".nope.f"]),        // only an applied qualified symbol
         ("err:{x}\n@[system;\"d .ns\";{err x}]\nerr", &["err"]),   // the handler is read in the root
         ("@[value;`.nope.f]", &[".nope.f"]),
+        (".[value;enlist`.nope.f;0]", &[]),
         ("@[value;`.nope.f;0]", &[]),                           // trapped: q gives the default
         ("f:{[x] count x}", &[]),                           // builtin
         ("f:{[t;q] aj0[`time;t;q]}", &[]),                  // reserved builtin
