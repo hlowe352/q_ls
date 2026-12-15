@@ -41,8 +41,10 @@ pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
         ns: None,
     };
     // Only a qualified symbol names one global wherever it runs.
-    if name.starts_with('.') && applied(lit) {
-        return Some(named(Role::Use, None));
+    if name.starts_with('.')
+        && let Some(role) = applied(lit)
+    {
+        return Some(named(role, None));
     }
     // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q, and
     // an item of a vector is no operand or argument, so the match rejects it.
@@ -71,22 +73,28 @@ pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
         .then(|| named(Role::Amend, set.then(|| Value::of(value.as_ref()))))
 }
 
-/// Is the symbol `lit` applied, which reads the global it names? It is
-/// the function of an [`Application`], or what `value`, `get`, `eval` or
-/// `reval` evaluates: the symbol (`` value `f ``) or the first item of a
-/// list (`` value(`f;x) ``). Not in a trap, which may try a name that isn't
-/// defined (`` @[value;`.a.b;0] ``).
-fn applied(lit: &SyntaxNode) -> bool {
+/// The role of the symbol `lit` if it is applied, which reads the global it
+/// names. It is the function of an [`Application`], or what `value`, `get`,
+/// `eval` or `reval` evaluates: the symbol (`` value `f ``) or the first item
+/// of a list (`` value(`f;x) ``). A trap evaluates it too
+/// (`` @[value;`.a.b;0] ``), but never applies a symbol itself:
+/// `` @[`.a.b;i;f] `` amends.
+fn applied(lit: &SyntaxNode) -> Option<Role> {
+    if Application::of_function(lit).is_some_and(|a| !a.trapped) {
+        return Some(Role::Use);
+    }
     let evaluated = |n: &SyntaxNode| {
-        Application::of_arg(n).is_some_and(|(a, _)| {
-            !a.trapped && a.args.len() == 1 && word(&a.function, &["value", "get", "eval", "reval"])
-        })
+        let (a, _) = Application::of_arg(n)?;
+        let evaluates = a.args.len() == 1 && word(&a.function, &["value", "get", "eval", "reval"]);
+        let role = if a.trapped { Role::Trapped } else { Role::Use };
+        evaluates.then_some(role)
     };
     let first = |list: &SyntaxNode| ast::slots(list)[0].as_ref().map(unparen).as_ref() == Some(lit);
-    Application::of_function(lit).is_some_and(|a| !a.trapped)
-        || evaluated(lit)
-        || ast::outer(lit)
-            .is_some_and(|l| l.kind() == SyntaxKind::ListExpr && first(&l) && evaluated(&l))
+    evaluated(lit).or_else(|| {
+        ast::outer(lit)
+            .filter(|l| l.kind() == SyntaxKind::ListExpr && first(l))
+            .and_then(|l| evaluated(&l))
+    })
 }
 
 /// A global that a functional [`Amend`] changes, named by the symbol

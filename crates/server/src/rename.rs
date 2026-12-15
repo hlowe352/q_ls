@@ -178,6 +178,7 @@ mod tests {
          "\\d .cache\ntbl:1\nf:{`.cache.tbl upsert (1;2)}"),
         ("\\d .cache\n«cache:1\n\\d .\nshow .cache.cache", "tbl",
          "\\d .cache\ntbl:1\n\\d .\nshow .cache.tbl"),
+        ("«.n.a:@[value;`.n.a;10]", "b", ".n.b:@[value;`.n.b;10]"),
         ("f:{«a:1; a}", "b", "f:{b:1; b}"),
         ("f:{[«k] select from t where a<k}", "j", "f:{[j] select from t where a<j}"),
         ("f:{[«x] x+1}", "y", "f:{[y] y+1}"),          // a signature fixes the rank

@@ -21,8 +21,9 @@
 //! - A backtick symbol before `set`, `upsert` or `insert` (or first in
 //!   `` set[`a;1] ``) assigns that global; `` `..name `` is a root name.
 //! - A qualified symbol q applies reads that global (`` `.ns.f[x] ``,
-//!   `` value(`.ns.f;x) ``, see `symbols::applied`); an unqualified one reads in
-//!   the namespace current where it runs, unknown inside a lambda.
+//!   `` value(`.ns.f;x) ``, see `symbols::applied`), in a trap too
+//!   ([`Role::Trapped`]); an unqualified one reads in the namespace current
+//!   where it runs, unknown inside a lambda.
 //! - Dot notation reads only globals: a dotted use that is not itself
 //!   defined reads into its longest defined prefix at a dot (`t.c` reads
 //!   column `c` of `t`; `.ns.t.a` reads `.ns.t`), see [`Name::target`].
@@ -74,6 +75,9 @@ pub enum Role {
     /// A read in a qSQL clause: the table's column if it has one, which
     /// only the table knows, else this symbol.
     Column,
+    /// A symbol that a trapped `value`, `get`, `eval` or `reval` evaluates
+    /// (`` @[value;`.ns.a;0] ``): the trap handles the error if that fails.
+    Trapped,
 }
 
 impl Role {
@@ -81,6 +85,13 @@ impl Role {
     #[must_use]
     pub fn is_def(self) -> bool {
         matches!(self, Role::Param | Role::Declare | Role::Amend)
+    }
+
+    /// May reading the symbol fail with no error: the name is the table's
+    /// column instead, or a trap handles it?
+    #[must_use]
+    pub fn may_fail(self) -> bool {
+        matches!(self, Role::Column | Role::Trapped)
     }
 }
 
