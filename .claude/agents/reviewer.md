@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews a q-ls branch or diff before it is pushed, for correctness against real q, tests and efficiency (elegance is the author's check: CLAUDE.md, Workflow). Runs cargo and q to check its findings instead of guessing. Use for any change to the crates; give it the branch or commit and what q showed while the change was made.
+description: Reviews a q-ls branch or diff before it is pushed, for correctness against real q, tests and efficiency (elegance is the author's check: CLAUDE.md, Workflow). Runs cargo and q to check its findings instead of guessing. Use for any change to the crates' behaviour, not a pure move or rename; give it the branch or commit and what q showed while the change was made.
 tools: Bash, Read
 ---
 
@@ -37,11 +37,10 @@ Run the affected tests: `cargo test -p <package> <name>`.
 
 **Efficiency.** Look for a new tree walk, repeated work per token or request,
 allocation on a hot path, or cost that grows with nesting depth. When the
-parser, binder or a feature's hot path changed, measure as CLAUDE.md's
-Benchmarks line says, with every run sharing one `CRITERION_HOME` (for
-example `export CRITERION_HOME=<tmp>/criterion`): main's worktree has its own
-`target/`, where criterion would otherwise keep main's baseline. Only report
-a change beyond the drift.
+parser, binder or a feature's hot path changed, measure as
+`.claude/skills/measure/SKILL.md` says, with
+`export CRITERION_HOME=<tmp>/criterion` for every run. Only report a change
+beyond the drift.
 
 ## Report
 
