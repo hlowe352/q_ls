@@ -79,10 +79,16 @@ mod tests {
         "«».n.f:{x}; value `».n.f; get(`».n.f); value(`».n.f;2); value[`».n.f]; value@(`».n.f;2)",
         "«».n.f:{x}; eval(`».n.f;2); reval[(`».n.f;2)]; value[(`».n.f)]",
         "«».n.f:{x}; @[value;`».n.f]; @ /c\n [value;`».n.f]; @[eval;(`».n.f;2)]; (value)@`».n.f; .[value;enlist`».n.f]",
+        // ...through a trap too
+        "«».n.f:{x}; @[value;`».n.f;0]; @[get;(`».n.f);{x}]; .[eval;enlist`».n.f;`e]; `».n.f 2",
+        "«».n.f:{x}; @[value;(`».n.f;2);0]; .[reval;enlist(`».n.f;2);0]",
+        "«».n.a:@[value;`».n.a;10]",
+        // ...which applies its function to a symbol that is data
+        "«».n.f:{x}; @[count;`.n.f;0]; .[value;(`.n.f;2);0]; @[value;(2;`.n.f);0]; @[{x};0;`.n.f]",
         // ...not one it passes as data, nor an unqualified one
         "«».n.f:{x}; (`.n.f;`); g[`.n.f]; `.n.f`.n.g 2; value(2;`.n.f); `.n.f+2",
         "«».n.f:{x}; value[`d] `.n.f; value[`d](`.n.f;`x); value' `.n.f; @'[`.n.f;2]",
-        "«»f:{x}; `f[2]; value `f",
+        "«»f:{x}; `f[2]; value `f; @[value;`f;0]",
         // Qualified and bare forms are the same symbol
         "\\d .cache\n»cache:1\nf:{exec size from »cache}\n\\d .\nshow «».cache.cache",
         "\\d .cache\n«»cache:1\nf:{if[1b; exec size from »cache; 0]}",

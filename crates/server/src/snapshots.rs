@@ -24,6 +24,7 @@ fn render(doc: &Document) -> String {
             Role::Declare => 'd',
             Role::Amend => 'a',
             Role::Column => 'c',
+            Role::Trapped => 't',
         };
         let symbol = match &name.symbol {
             Symbol::Global(q) => q.to_string(),

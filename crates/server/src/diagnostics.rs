@@ -62,8 +62,9 @@ fn diagnostic(
 /// for a bare `a` under `\d .ns`). A name spelled in a built-in
 /// namespace (`.z.s`) is q's. A name is also defined when
 /// it is a prefix of one at a dot (`.u` and `ab` are namespaces once `.u.x`
-/// or `ab.b` exist). A name in a qSQL clause may be the table's column, so
-/// it is never unresolved.
+/// or `ab.b` exist). A name in a qSQL clause may be the table's column, and
+/// a [trapped](Role::Trapped) symbol gives the trap's default, so neither is
+/// ever unresolved.
 fn unresolved_reference_warnings<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
@@ -74,7 +75,7 @@ fn unresolved_reference_warnings<'a>(
         let Symbol::Global(qualified) = &name.symbol else {
             return None;
         };
-        if name.role == Role::Column {
+        if name.role.may_fail() {
             return None;
         }
         let text = &doc.text()[name.range];
@@ -119,14 +120,15 @@ fn unresolved_reference_warnings<'a>(
 /// assigns (`d.k:v`) only into namespaces (not `d:([]a:1 2)` either).
 /// Every definition counts, wherever it is, so `d.k:1; d:5` warns though
 /// `d` is still a namespace when `d.k:1` runs. In a qSQL clause `d` may be
-/// a column (`s.name`, through a foreign key), so a clause never warns.
+/// a column (`s.name`, through a foreign key), and a trap handles the error
+/// of a [trapped](Role::Trapped) symbol, so neither warns.
 fn dictionary_dot_warnings<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
 ) -> impl Iterator<Item = Diagnostic> + 'a {
     let bindings = doc.bindings();
     bindings.names().iter().filter_map(move |name| {
-        if name.role == Role::Column {
+        if name.role.may_fail() {
             return None;
         }
         let assigning = name.is_def();
@@ -273,6 +275,8 @@ mod tests {
         ("@[value;`.nope.f]", &[".nope.f"]),
         (".[value;enlist`.nope.f;0]", &[]),
         ("@[value;`.nope.f;0]", &[]),                           // trapped: q gives the default
+        ("@[eval;(`.nope.f;2);{x}]", &[]),
+        ("@[value;(`.nope.f;.nope.x);0]", &[".nope.x"]),        // ...but reads the argument first
         ("f:{[x] count x}", &[]),                           // builtin
         ("f:{[t;q] aj0[`time;t;q]}", &[]),                  // reserved builtin
         ("f:{[x] x+1}", &[]),                               // param
@@ -329,6 +333,7 @@ mod tests {
         ("d:([a:1;b:2]); d.a", &["d.a"]),
         ("k:([k:1 2] v:3 4); k.v", &["k.v"]),
         ("`d set ([a:1]); d.a", &["d.a"]),
+        (".n.d:([a:1]); value`.n.d.a; @[value;`.n.d.a;0]", &[".n.d.a"]), // trapped: q gives the default
         ("\\d .ns\nd:([a:1])\nd.a", &["d.a"]),
         ("t:([]a:1 2); t.a", &[]),
         ("d:([a:1]); d:([]a:1 2); d.a", &[]),               // not only a dictionary
