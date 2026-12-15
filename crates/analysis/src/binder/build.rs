@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use q_parser::ast::{self, Application, Assign, Lambda, Target};
+use q_parser::ast::{self, Application, Assign, Lambda, Place, Target};
 use q_parser::execution;
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
 use smol_str::SmolStr;
@@ -107,8 +107,9 @@ impl Builder {
                 SyntaxKind::Lambda => {
                     let scope = self.lambda(&node);
                     stack.push(scope);
-                    let called = Application::of_function(&node)
-                        .is_some_and(|a| a.fills(self.lambdas[scope].slots.unwrap_or(1)));
+                    let called = Application::of(&node).is_some_and(|(a, place)| {
+                        place == Place::Function && a.fills(self.lambdas[scope].slots.unwrap_or(1))
+                    });
                     work.push(Step::Leave((!called).then(|| ns.clone())));
                 }
                 SyntaxKind::BinExpr => self.assignment(&node, lambda),
