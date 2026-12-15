@@ -299,6 +299,9 @@ mod tests {
     const LAYOUT: &str =
         "[layout]\nindent = 4\ncloser_indent = 2\ncloser_own_line = true\nblank_lines = 1";
 
+    const SPACE: &str = "[layout]\nassign_space = true";
+    const LOAD: &str = "[rules]\nload-command = \"warning\"";
+
     /// `(config, source, fixed with safe fixes, fixed with unsafe ones too)`.
     #[rustfmt::skip]
     const FIXES: &[(&str, &str, &str, &str)] = &[
@@ -372,6 +375,10 @@ mod tests {
         ("", "f:{a:1; 2}\ng:{x -a:1}\nh:{a:1; 2}", "f:{1; 2}\ng:{x -a:1}\nh:{1; 2}", "f:{1; 2}\ng:{x -a:1}\nh:{1; 2}"),
         ("[[rule]]\nid = \"c\"\nmessage = \"m\"\npattern = \"$X+0\"\nfix = \"$X\"",
             "select a+0 from t; 1 (2+0)", "select a from t; 1 (2)", "select a from t; 1 (2)"), // a lone column
+        (SPACE, "f:{[x]a:-1;b::a;\"\",c+:1}", "f: {[x]a: -1;b:: a;\"\",c+: 1}", "f: {[x]a: -1;b:: a;\"\",c+: 1}"),
+        (SPACE, "a:b:([k:1]v:2)\nv::a", "a: b: ([k: 1]v: 2)\nv:: a", "a: b: ([k: 1]v: 2)\nv:: a"),
+        (LOAD, "\\l a.q\n\\l  db \na:1", "system \"l a.q\"\nsystem \"l db\"\na:1", "system \"l a.q\"\nsystem \"l db\"\na:1"),
+        (LOAD, "\\l a.q / why", "\\l a.q / why", "\\l a.q / why"), // a comment stays
         ("[layout]\nindent = 0", "f:{\n  1\n  }", "f:{\n  1\n  }", "f:{\n  1\n  }"), // never to column 0
     ];
 

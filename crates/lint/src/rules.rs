@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use q_analysis::binder::{Role, Symbol, namespace_change};
 use q_analysis::builtins::is_builtin;
-use q_analysis::syntax::{code_range, first_token, word};
+use q_analysis::syntax::{code_range, first_token, in_row_context, word};
 use q_parser::ast::{Application, Assign, Binary, Call, Lambda, unparen};
 use q_parser::{SyntaxKind, SyntaxNode, TextRange};
 
@@ -33,7 +33,7 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         id: "repeated-param",
-        level: Level::Warning,
+        level: Level::Error,
         check: repeated_params,
     },
     Rule {
@@ -43,26 +43,181 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         id: "namespace-switch",
-        level: Level::Warning,
+        level: Level::Off,
         check: namespace_switches,
     },
     Rule {
         id: "enlisted-argument",
-        level: Level::Warning,
+        level: Level::Hint,
         check: enlisted_arguments,
+    },
+    Rule {
+        id: "load-command",
+        level: Level::Off,
+        check: load_commands,
+    },
+    Rule {
+        id: "comparison-in-and",
+        level: Level::Warning,
+        check: comparisons_in_and,
+    },
+    Rule {
+        id: "count-of-comparison",
+        level: Level::Warning,
+        check: counts_of_comparisons,
+    },
+    Rule {
+        id: "self-comparison",
+        level: Level::Warning,
+        check: self_comparisons,
+    },
+    Rule {
+        id: "assignment-as-condition",
+        level: Level::Warning,
+        check: assignments_as_conditions,
     },
 ];
 
 /// Each switch into a namespace (`\d .ns`, `system "d .ns"`), after which
 /// a bare name means `.ns.name`: code that names its globals in full
 /// (`.ns.a`) reads the same wherever it runs. `\d .` and `system "d ."`,
-/// back to the root, are fine.
+/// back to the root, are fine. Off unless the config turns it on: many
+/// codebases switch on purpose.
 fn namespace_switches(source: &Source) -> Vec<Hit> {
     (source.root.descendants())
         .filter_map(|node| {
             let (switch, ns) = namespace_change(&node).filter(|(_, ns)| !ns.is_empty())?;
             let message = format!("switches to `{ns}`: name its globals in full (`{ns}.a`)");
             Some(Hit::new(code_range(&switch), message))
+        })
+        .collect()
+}
+
+/// Each `\l file`, which `system "l file"` does too. Off unless the config
+/// turns it on: the two differ only in style.
+fn load_commands(source: &Source) -> Vec<Hit> {
+    (source.root.descendants())
+        .filter(|node| node.kind() == SyntaxKind::SystemCmdStmt)
+        .filter_map(|node| {
+            let range = code_range(&node);
+            let file = source.text[range].strip_prefix("\\l")?;
+            let file = file.strip_prefix([' ', '\t'])?.trim();
+            // Not a comment after the file, nor a character a string escapes.
+            let plain = !file.contains(|c: char| c.is_whitespace() || matches!(c, '"' | '\\'));
+            let fix = plain.then(|| Fix {
+                range,
+                text: format!("system \"l {file}\""),
+                kind: FixKind::Safe,
+            });
+            let message = "`\\l` loads a file: write `system \"l ...\"`".to_string();
+            Some(Hit::new(range, message).fixed_by(fix))
+        })
+        .collect()
+}
+
+/// The verbs that compare, each giving booleans.
+const COMPARISONS: &[&str] = &["=", "<>", "<", ">", "<=", ">=", "~", "in", "within", "like"];
+
+/// `node` as a dyadic use of one of `verbs`, parentheses around it aside.
+fn binary_of(node: &SyntaxNode, verbs: &[&str]) -> Option<Binary> {
+    Binary::cast(unparen(node))
+        .filter(|b| (b.verb()).is_some_and(|v| verbs.contains(&v.to_string().as_str())))
+}
+
+/// Each comparison that takes in the `and` or `or` after it, which joins it
+/// to another: q reads right to left, so `a>1 and b<2` is `a>(1 and b<2)`.
+/// With no comparison on its right, `&` or `|` may be the lesser or greater
+/// of two values (`a>b|c`).
+fn comparisons_in_and(source: &Source) -> Vec<Hit> {
+    let joined = |node: &SyntaxNode| binary_of(node, &["and", "or", "&", "|"]);
+    (source.root.descendants())
+        .filter(|node| node.kind() == SyntaxKind::BinExpr)
+        .filter_map(|node| {
+            let comparison = binary_of(&node, COMPARISONS)?;
+            // Written without parentheses, which would say it is meant.
+            let right = (comparison.right()).filter(|r| r.kind() == SyntaxKind::BinExpr)?;
+            let join = joined(&right)?;
+            let mut last = join.right()?;
+            while let Some(next) = joined(&last).and_then(|j| j.right()) {
+                last = next;
+            }
+            binary_of(&last, COMPARISONS)?;
+            let (verb, join) = (comparison.verb()?, join.verb()?);
+            let message = format!(
+                "`{verb}` compares with all that follows, `{join}` included: parenthesise the comparison before `{join}`"
+            );
+            Some(Hit::new(code_range(&node), message))
+        })
+        .collect()
+}
+
+/// Each `count` of a comparison, which counts its booleans, true or not:
+/// `count x>0` is `count x` where `x` is a list.
+fn counts_of_comparisons(source: &Source) -> Vec<Hit> {
+    (source.root.descendants())
+        .filter_map(Application::cast)
+        .filter(|a| word(&a.function, &["count"]))
+        .filter_map(|a| {
+            let [Some(argument)] = a.args.as_slice() else {
+                return None;
+            };
+            let verb = binary_of(argument.node()?, COMPARISONS)?.verb()?;
+            let message = format!(
+                "counts the booleans `{verb}` gives, true or not: `count[x]{verb}y` compares a count, `sum` counts the true"
+            );
+            Some(Hit::new(code_range(&a.syntax), message))
+        })
+        .collect()
+}
+
+/// Each comparison of a name with itself. In a query both are the column,
+/// where one was often meant as a local of its name:
+/// `{[sym] select from t where sym=sym}` selects every row.
+fn self_comparisons(source: &Source) -> Vec<Hit> {
+    let name = |node: SyntaxNode| {
+        let node = unparen(&node);
+        (node.kind() == SyntaxKind::IdentExpr).then(|| first_token(&node))?
+    };
+    (source.root.descendants())
+        .filter(|node| node.kind() == SyntaxKind::BinExpr)
+        .filter_map(|node| {
+            let comparison = binary_of(&node, COMPARISONS)?;
+            let (left, right) = (name(comparison.left()?)?, name(comparison.right()?)?);
+            let why = if in_row_context(&node) {
+                ": in a query a column hides a local of its name"
+            } else {
+                ""
+            };
+            let message = format!("compares `{left}` with itself{why}");
+            (left.text() == right.text()).then(|| Hit::new(code_range(&node), message))
+        })
+        .collect()
+}
+
+/// Each condition of an `if`, `while` or `$[…]` that assigns a constant,
+/// so always goes the same way: `if[x:1;…]` for `if[x=1;…]`. One that
+/// assigns anything else tests what it assigns (`$[n:count x;n;0]`).
+fn assignments_as_conditions(source: &Source) -> Vec<Hit> {
+    (source.root.descendants())
+        .filter_map(Call::cast)
+        .flat_map(|call| {
+            let args = call.args();
+            let conditions = match call.control_word() {
+                Some(w) if w.text() == "$" => args.len() - 1,
+                Some(w) if matches!(w.text(), "if" | "while") => 1,
+                _ => 0,
+            };
+            (args.into_iter().take(conditions).step_by(2).flatten()).collect::<Vec<_>>()
+        })
+        .filter_map(|condition| {
+            let assign = Assign::cast(unparen(&condition))
+                .filter(|a| a.op() != SyntaxKind::CompoundAssign)?;
+            let constant = matches!(
+                unparen(&assign.value()?).kind(),
+                SyntaxKind::LiteralExpr | SyntaxKind::VectorExpr
+            );
+            let message = "assigns a constant, so always goes the same way: `=` compares";
+            constant.then(|| Hit::new(code_range(assign.syntax()), message.to_string()))
         })
         .collect()
 }
@@ -281,7 +436,9 @@ mod tests {
 
     /// The text each finding of rule `id` on `src` covers.
     fn found<'a>(src: &'a str, id: &str) -> Vec<&'a str> {
-        let findings = lint(src, &Config::default());
+        let config =
+            Config::parse("[rules]\nload-command = \"hint\"\nnamespace-switch = \"hint\"").unwrap();
+        let findings = lint(src, &config);
         let of_rule = findings.into_iter().filter(|f| f.rule == id);
         of_rule.map(|f| &src[f.range]).collect()
     }
@@ -384,6 +541,70 @@ mod tests {
         for (src, want) in SWITCHES {
             assert_eq!(found(src, "namespace-switch"), *want, "source {src:?}");
         }
+    }
+
+    /// `(source, the text of each comparison that takes in an `and`)`.
+    #[rustfmt::skip]
+    const JOINED: &[(&str, &[&str])] = &[
+        ("a>1 and b<2", &["a>1 and b<2"]), ("if[a=1 or b~2;c]", &["a=1 or b~2"]),
+        ("a in 1 2|(b=1)", &["a in 1 2|(b=1)"]), ("a=1 and b and c=2", &["a=1 and b and c=2"]),
+        ("a=1 and b=2 and c=3", &["a=1 and b=2 and c=3", "b=2 and c=3"]),
+        ("select from t where a=1, b>2 and c<3", &["b>2 and c<3"]),
+        ("(a>1) and b<2", &[]), ("a and b<2", &[]), ("a>(1 and b<2)", &[]),
+        ("a>b|c", &[]), ("a>b and c", &[]), ("a+1 and b<2", &[]), ("a>1+b<2", &[]),
+    ];
+
+    /// `(source, the text of each count of a comparison)`.
+    #[rustfmt::skip]
+    const COUNTS: &[(&str, &[&str])] = &[
+        ("count x>0", &["count x>0"]), ("if[count[x=0];1]", &["count[x=0]"]), ("count (x in y)", &["count (x in y)"]),
+        ("count[x]>0", &[]), ("(count x)>0", &[]), ("count where x>0", &[]), ("count each x>0", &[]),
+        ("sum x>0", &[]), ("count x+1", &[]), ("count", &[]),
+    ];
+
+    /// `(source, the text of each comparison of a name with itself)`.
+    #[rustfmt::skip]
+    const SELVES: &[(&str, &[&str])] = &[
+        ("{[sym] select from t where sym=sym}", &["sym=sym"]), ("select from t where a, b in (b)", &["b in (b)"]),
+        ("x~x", &["x~x"]), ("x=y", &[]), ("x=x+1", &[]), ("x[0]=x 0", &[]), ("x+x", &[]), ("x='x", &[]), ("1=1", &[]),
+    ];
+
+    /// `(source, the text of each condition that assigns a constant)`.
+    #[rustfmt::skip]
+    const CONDITIONS: &[(&str, &[&str])] = &[
+        ("if[x:1;2]", &["x:1"]), ("while[(x:0b);2]", &["x:0b"]), ("if[d[0]::1 2;2]", &["d[0]::1 2"]),
+        ("$[x:1;2;y:3;4;z:5]", &["x:1", "y:3"]),
+        ("$[a;x:1;b;y:2;z:3]", &[]), ("if[a;x:1]", &[]), ("do[n:3;1]", &[]), // a branch, a count
+        ("if[n:count x;n]", &[]), ("while[n-:1;n]", &[]), ("if[0<n:3;n]", &[]), ("x[n:1;2;3]", &[]),
+    ];
+
+    #[test]
+    fn slips() {
+        for (id, cases) in [
+            ("comparison-in-and", JOINED),
+            ("count-of-comparison", COUNTS),
+            ("self-comparison", SELVES),
+            ("assignment-as-condition", CONDITIONS),
+        ] {
+            for (src, want) in cases {
+                assert_eq!(found(src, id), *want, "{id} on {src:?}");
+            }
+        }
+    }
+
+    /// `(source, the text of each load)`.
+    #[rustfmt::skip]
+    const LOADS: &[(&str, &[&str])] = &[
+        ("\\l a.q\n\\l  db ", &["\\l a.q", "\\l  db "]), ("\\l a.q / why", &["\\l a.q / why"]),
+        ("system \"l a.q\"", &[]), ("\\ls", &[]), ("\\l", &[]), ("\\t 100", &[]), ("\\d .", &[]),
+    ];
+
+    #[test]
+    fn load_commands() {
+        for (src, want) in LOADS {
+            assert_eq!(found(src, "load-command"), *want, "source {src:?}");
+        }
+        assert_eq!(lint("\\l a.q", &Config::default()), []);
     }
 
     #[test]

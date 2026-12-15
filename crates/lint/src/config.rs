@@ -89,7 +89,7 @@ mod tests {
         let level = |config: &Config, id| config.level(rule(id).unwrap());
         assert_eq!(level(&config, "unused-local"), None);
         assert_eq!(level(&config, "unreachable"), Some(Level::Error));
-        assert_eq!(level(&config, "repeated-param"), Some(Level::Warning));
+        assert_eq!(level(&config, "repeated-param"), Some(Level::Error));
         assert_eq!(
             level(&Config::default(), "unused-local"),
             Some(Level::Warning)

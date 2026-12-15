@@ -68,7 +68,10 @@ nearest `.q-lint.toml` can turn off, raise, or add as q patterns:
 
 ```toml
 [rules]
-unused-local = "off"           # built-in: unused-local, repeated-param, unreachable, namespace-switch, enlisted-argument
+unused-local = "off"           # on by default: unused-local, repeated-param, unreachable, enlisted-argument,
+                               # comparison-in-and, count-of-comparison, self-comparison, assignment-as-condition
+namespace-switch = "warning"   # off by default: `\d .ns`
+load-command = "warning"       # off by default: `\l a.q` for `system "l a.q"`
 
 [[rule]]
 id = "global-assign-in-lambda"
@@ -82,10 +85,11 @@ indent = 4                     # a bracket's items, past the line it opens on
 closer_indent = 2              # a multi-line bracket's closer...
 closer_own_line = true         # ...on its own line
 blank_lines = 1                # around a multi-line top-level definition
+assign_space = true            # `a: 1`, not `a:1`
 ```
 
 `q-lint --fix` applies each fix that leaves the code doing what it did
-(layout, an unused local's `a:`, `.[f;enlist x]` to `@[f;x]`, a pattern's
+(layout, `\l`, an unused local's `a:`, `.[f;enlist x]` to `@[f;x]`, a pattern's
 `fix`), checking each parses as before; `--fix-unsafe` also deletes
 unreachable code; `--diff` previews.
 The pattern language is documented in `crates/lint/src/patterns.rs`, the
