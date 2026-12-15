@@ -1,3 +1,5 @@
+//! Builds the syntax tree from the parser's events.
+
 use rowan::{GreenNode, GreenNodeBuilder, Language};
 
 use crate::parser::Event;

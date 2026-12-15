@@ -1,3 +1,7 @@
+//! The LSP server: its state, and a handler for each request.
+//! [`State`] holds the documents, the roots they lie in and when each root is
+//! scanned; a feature's handler calls that feature's module.
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

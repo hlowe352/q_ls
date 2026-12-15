@@ -1,3 +1,5 @@
+//! One q file: its text, and the tree, line index and names read from it.
+
 use q_parser::{Parse, SyntaxToken, TextRange, TextSize};
 use tower_lsp_server::ls_types::{Position, Range, TextDocumentContentChangeEvent};
 

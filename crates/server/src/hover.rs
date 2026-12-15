@@ -1,3 +1,6 @@
+//! `textDocument/hover`: what a builtin or operator does, or a name's
+//! qualified name, parameters and leading comment.
+
 use crate::binder::{Role, Symbol};
 use crate::builtins::{OPERATORS, lookup_doc};
 use crate::document::Document;

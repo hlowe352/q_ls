@@ -1,3 +1,5 @@
+//! `textDocument/definition`: where the name under the cursor is defined.
+
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 use tower_lsp_server::ls_types::{Location, Position, Range, Uri};

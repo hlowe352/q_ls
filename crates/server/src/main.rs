@@ -1,3 +1,5 @@
+//! The `q-ls` binary: serves LSP over stdio, or checks files.
+
 use std::io::Write as _;
 
 use q_ls::QLanguageServer;
