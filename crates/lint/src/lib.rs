@@ -336,6 +336,7 @@ mod tests {
         ("", "f . enlist[b:+]", "f @ (b:+)", "f @ (b:+)"),
         ("", "f . enlist[[1;2]]", "f . enlist[[1;2]]", "f . enlist[[1;2]]"), // `([1;2])` is a dictionary
         ("", "f . enlist[x]", "f @ x", "f @ x"),
+        ("", "f . @[;1+2]enlist", "f @ (1+2)", "f @ (1+2)"),
         ("", "f . enlist[1 2]", "f @ 1 2", "f @ 1 2"),
         ("", ".[f;enlist[+/]]", "@[f;+/]", "@[f;+/]"), // `f @ ::` is a projection
         ("", ".[.[f;enlist g;0];enlist .[h;enlist x];1]", "@[@[f;g;0];@[h;x];1]", "@[@[f;g;0];@[h;x];1]"),

@@ -122,6 +122,17 @@ pub mod tests {
         "set[`a`b;1 2];\n«a",                              // ...or call
         "»year:2026;\nyear+«year",                          // not reserved: q assigns it
         "f:{[»year] «year+1}",                              // ...so it can be a parameter
+        "set[;1]`»t;\n«t",                                // a projection given its name
+        "set[;1]@`»t;\n«t",
+        "upsert[`»t](1;2);\n«t",
+        ".Q.trp[set[`»t];1;{0}];\n«t",
+        "insert[`»t]each 1 2;\n«t",                       // ...or applied where its value goes
+        "f:upsert[`»t;];\n«t",
+        "$[c;set[`»t;];0]1;\n«t",
+        "`»t set 1;\nset `t;\n«t",                       // an error, as `set` is infix
+        "`»t set 1;\nset@`t;\n«t",
+        "`»t set 1;\nset[`t;1;2];\n«t",                  // ...or given too many
+        "@[`.;`»t;:;]1;\n«t",
         "(set)[`»t;1];\n«t",                               // parenthesised `set` assigns
         "set[;`t];\n«t",                                   // `t` is set's second argument
         "d:([(a:1);b:2]);\n«a",                            // an entry, not a variable
@@ -153,6 +164,9 @@ pub mod tests {
         "r: /c\n @[ /c\n system;\"d .ns\"]\n»a:1\n\\d .\n«.ns.a",
         "\\d .ns\nsystem[\"d .\"]\n»a:1\n«a",
         "»a:1\nsystem[\"d .ns\";]\n@[system;\"d .ns\";]\n«a",  // projections
+        "@[system;;0]\"d .ns\"\n»a:1\n\\d .\n«.ns.a",      // ...given the rest run
+        "{[x;y]system \"d .ns\"}[1]2\n»a:1\n\\d .\n«.ns.a",
+        "»a:1\n.[{[x;y]system \"d .ns\"};(;1);{0}]\n«a",      // an error: `(;1)` is no list
         "»b:1\n\\d .ns\nb:2\n;{b}[]\n\\d .\n«b",              // a line may start with a `;`
         "\\d .ns\n»b:2\n;{«b}[]",
         "\\d .ns\nv::{x}\n»a:1\n\\d .\n«.ns.a",                // a view's line leaves the namespace alone
