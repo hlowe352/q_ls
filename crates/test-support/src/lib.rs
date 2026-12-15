@@ -378,6 +378,22 @@ pub fn real_q() -> Vec<String> {
         .collect()
 }
 
+/// Strip test markers from `case`: `«` marks the cursor and each `»` an
+/// expected site. Returns `(source, cursor, sites)` as byte offsets.
+#[must_use]
+pub fn markers(case: &str) -> (String, usize, Vec<usize>) {
+    let mut src = String::new();
+    let (mut cursor, mut sites) = (0, Vec::new());
+    for c in case.chars() {
+        match c {
+            '«' => cursor = src.len(),
+            '»' => sites.push(src.len()),
+            _ => src.push(c),
+        }
+    }
+    (src, cursor, sites)
+}
+
 #[cfg(test)]
 mod tests {
     use super::Rng;

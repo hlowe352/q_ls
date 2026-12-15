@@ -581,6 +581,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "q-analysis"
+version = "0.1.0"
+dependencies = [
+ "q-parser",
+ "q-test-support",
+ "smol_str",
+]
+
+[[package]]
 name = "q-lexer"
 version = "0.1.0"
 dependencies = [
@@ -594,6 +603,7 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "ignore",
+ "q-analysis",
  "q-lexer",
  "q-parser",
  "q-test-support",

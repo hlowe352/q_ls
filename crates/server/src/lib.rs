@@ -2,10 +2,8 @@
 //! prints a workspace's diagnostics ([`check`]).
 
 mod backend;
-mod binder;
 #[cfg(test)]
 mod binding_oracle;
-mod builtins;
 mod call_hierarchy;
 mod check;
 mod completion;
@@ -24,9 +22,11 @@ mod semantic;
 #[cfg(test)]
 mod snapshots;
 mod symbols;
-mod syntax;
 mod workspace_index;
 mod workspace_symbols;
+
+// q-analysis's modules, at the paths the features read them by.
+use q_analysis::{binder, builtins, syntax};
 
 pub use backend::QLanguageServer;
 pub use check::check;

@@ -1,7 +1,7 @@
 //! CST query helpers shared by the LSP features.
 
 use q_parser::ast::Lambda;
-use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
+use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
 
 /// All tokens under `node`, in source order (trivia included).
 pub fn tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> + use<> {
@@ -11,6 +11,15 @@ pub fn tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> + use<> {
 
 pub use q_parser::first_token;
 
+/// The text `node` covers, less the blanks and comments before it, which
+/// rowan gives the node.
+#[must_use]
+pub fn code_range(node: &SyntaxNode) -> TextRange {
+    let range = node.text_range();
+    let start = first_token(node).map_or(range.start(), |t| t.text_range().start());
+    TextRange::new(start, range.end())
+}
+
 /// Is `node` in qSQL row context, where a bare name reads the table's
 /// column if it has one? True under a query's columns, groups, order or
 /// `where` ([`is_query_clause`](q_parser::ast::is_query_clause)), at any
@@ -19,6 +28,7 @@ pub use q_parser::first_token;
 /// column). A query's own `from` and the count of `select[n]` are ordinary
 /// code, and a lambda is compiled on its own, so in
 /// `` select {a+x} each b from t `` its `a` is a global, not the column.
+#[must_use]
 pub fn in_row_context(node: &SyntaxNode) -> bool {
     node.ancestors()
         .take_while(|n| n.kind() != SyntaxKind::Lambda)
