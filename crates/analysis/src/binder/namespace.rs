@@ -20,7 +20,7 @@ pub fn namespace_change(node: &SyntaxNode) -> Option<(SyntaxNode, SmolStr)> {
         let t = tokens(node).find(|t| t.kind() == SyntaxKind::SystemCmd)?;
         (node.clone(), t.text()[1..].replace("\r\n", "\n"))
     } else {
-        let command = Literal::cast(node.clone())?.chars()?;
+        let command = (Literal::cast(node.clone())?.chars()).filter(|c| c.starts_with('d'))?;
         let (call, _) = Application::of_arg(node)
             .filter(|(c, _)| c.args.len() == 1 && word(&c.function, &["system"]))?;
         (call.syntax, command)

@@ -75,7 +75,7 @@ pub enum Role {
     /// A read in a qSQL clause: the table's column if it has one, which
     /// only the table knows, else this symbol.
     Column,
-    /// A symbol that a trapped `value`, `get`, `eval` or `reval` evaluates
+    /// A symbol that a trap applies (`` .Q.trp[`.ns.f;2;g] ``) or evaluates
     /// (`` @[value;`.ns.a;0] ``): the trap handles the error if that fails.
     Trapped,
 }

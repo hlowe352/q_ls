@@ -148,6 +148,8 @@ pub mod tests {
         "@[(system);\"d .ns\";{x}]\n»a:1\n\\d .\n«.ns.a",     // a trap applies it too
         "»err:{x}\n@[system;\"d .ns\";«err]",                   // ...after reading its handler
         "»err:{x}\n@[system;\"d .ns\";{«err x}]",
+        ".Q.trpd[{[a;b]system \"d .ns\"};(0;1);{0}]\n»a:1\n\\d .\n«.ns.a",
+        "»a:1\n.Q.trp[{[a;b]system \"d .ns\"};0;{0}]\n«a",     // a projection
         "r: /c\n @[ /c\n system;\"d .ns\"]\n»a:1\n\\d .\n«.ns.a",
         "\\d .ns\nsystem[\"d .\"]\n»a:1\n«a",
         "»a:1\nsystem[\"d .ns\";]\n@[system;\"d .ns\";]\n«a",  // projections
@@ -170,6 +172,8 @@ pub mod tests {
         "»a:1\n.[system;(\"d .ns\";1);{x}]\n«a",              // of one argument
         ".[set;(`»t;1)];\n«t", ".[set;(`»t;1);{x}];\n«t",        // `.` gives `set` both arguments
         ".[upsert;enlist[`»t;1]];\n«t",
+        ".Q.trpd[set;(`»t;1);{0}];\n«t", ".[@;(`»t;();:;1)];\n«t", // ...by any trap, or an amend applied
+        ".Q.trp[system;\"d .ns\";{0}]\n»a:1\n\\d .\n«.ns.a",
         "»a:1\nsystem[1] \"d .ns\"\n«a",                      // only `system` itself runs a command
         "system \"d .foo\\t\"\n»a:1\n\\d .\n«.foo.a",           // a string's escapes are decoded
         "\\d .ns x\n»a:1\n\\d .\n«.ns.a",                       // `\d` takes only the first word

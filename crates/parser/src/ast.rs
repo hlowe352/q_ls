@@ -535,14 +535,7 @@ impl Call {
 
     /// The verb it calls, if its callee is one: `$` of `$[a;b;c]`.
     fn verb_word(&self) -> Option<SyntaxToken> {
-        let verb = self.callee().filter(|c| c.kind() == K::VerbExpr)?;
-        crate::first_token(&verb)
-    }
-
-    /// The verb `@` or `.` it calls, which applies, traps or amends by how
-    /// many arguments it has ([`Application`], [`Amend`]).
-    fn at_or_dot(&self) -> Option<SyntaxToken> {
-        self.verb_word().filter(|v| matches!(v.text(), "@" | "."))
+        verb_of(&self.callee()?)
     }
 
     /// The control word it calls, which runs its arguments past the first
@@ -584,10 +577,10 @@ impl Return {
 /// none empty (an empty slot makes a projection, `@[d;;f]`). It applies
 /// `f` (with `y` as its right argument) to the items of `d` that `i`
 /// selects, `.` at depth; `d` a symbol amends the global it names. With
-/// two arguments `@` and `.` index instead. q's three-argument `@[f;x;e]`
-/// traps; q decides between the two by `f`'s value, which this view can't
-/// see, so it casts a trap too: a caller that needs an amend checks the
-/// target is data (a symbol names a global).
+/// two arguments `@` and `.` index instead. With three, q amends data and
+/// traps a function (`@[f;x;e]`): this view takes only a target written as
+/// data (a literal, vector or list), as it can't see what a name holds. Like an
+/// [`Application`], it may be one another applies (`` .[@;(`a;0;neg)] ``).
 #[derive(Clone, Debug)]
 pub struct Amend {
     deep: bool,
@@ -595,24 +588,13 @@ pub struct Amend {
 }
 
 impl Amend {
+    /// The amend `application` is, if `@` or `.` is left applied in it.
     #[must_use]
-    pub fn cast(node: SyntaxNode) -> Option<Self> {
-        let call = Call::cast(node)?;
-        let verb = call.at_or_dot()?;
-        let args: Vec<SyntaxNode> = unparen_all(call.args())
-            .into_iter()
-            .collect::<Option<_>>()?;
-        (3..=4).contains(&args.len()).then(|| Self {
-            deep: verb.text() == ".",
-            args,
-        })
-    }
-
-    /// The amend `node` is an argument of, and its index (0 for `d`).
-    #[must_use]
-    pub fn of_arg(node: &SyntaxNode) -> Option<(Self, usize)> {
-        let (call, i) = Call::of_arg(node)?;
-        Some((Self::cast(call.syntax().clone())?, i))
+    pub fn of(application: &Application) -> Option<Self> {
+        let verb = verb_of(&application.function)?;
+        let deep = takes_list(&verb)?;
+        let args: Vec<SyntaxNode> = application.args.iter().cloned().collect::<Option<_>>()?;
+        (3..=4).contains(&args.len()).then_some(Self { deep, args })
     }
 
     /// Is it `.`, which indexes at depth?
@@ -661,9 +643,10 @@ impl Amend {
 }
 
 /// A function applied to its arguments, however q writes it: `f x`,
-/// `f[x;y]`, `f@x`, `f . (x;y)`, `@[f;x]`, `.[f;(x;y)]` and the traps
-/// `@[f;x;e]` and `.[f;(x;y);e]`. Where `f` is data, these index or
-/// [amend](Amend) it instead.
+/// `f[x;y]`, `f@x`, `f . (x;y)`, `@[f;x]`, `.[f;(x;y)]`, the traps
+/// `@[f;x;e]`, `.[f;(x;y);e]`, `.Q.trp[f;x;e]` and `.Q.trpd[f;(x;y);e]`, and
+/// one of these applying another (`.[@;(f;x;e)]`). Where `f` is data, `@`
+/// and `.` index or [amend](Amend) it instead.
 #[derive(Clone, Debug)]
 pub struct Application {
     pub syntax: SyntaxNode,
@@ -680,46 +663,15 @@ pub struct Application {
 impl Application {
     #[must_use]
     pub fn cast(syntax: SyntaxNode) -> Option<Self> {
-        let (verb, f, x, trapped) = match syntax.kind() {
-            K::ApplyExpr => {
-                let apply = Apply(syntax);
-                return Some(Self {
-                    function: apply.callee()?,
-                    args: vec![apply.arg()],
-                    trapped: false,
-                    syntax: apply.0,
-                });
-            }
-            K::BinExpr => {
-                let bin = Binary(syntax.clone());
-                (bin.verb()?.into_token()?, bin.left()?, bin.right()?, false)
-            }
-            K::IndexExpr => {
-                let call = Call(syntax.clone());
-                let args = unparen_all(call.args());
-                match (call.at_or_dot(), args.as_slice()) {
-                    (Some(v), [Some(f), Some(x)]) => (v, f.clone(), x.clone(), false),
-                    (Some(v), [Some(f), Some(x), Some(_)]) => (v, f.clone(), x.clone(), true),
-                    _ => {
-                        return Some(Self {
-                            function: call.callee()?,
-                            args,
-                            trapped: false,
-                            syntax,
-                        });
-                    }
-                }
-            }
-            _ => return None,
-        };
-        let args = match verb.text() {
-            "@" => vec![Some(unparen(&x))],
-            "." => items(&unparen(&x)),
-            _ => return None,
-        };
+        let (mut function, mut args) = written(syntax.clone())?;
+        let mut trapped = false;
+        while let Some((f, x, traps)) = reduce(&function, &args) {
+            (function, args) = (f, x);
+            trapped |= traps;
+        }
         Some(Self {
             syntax,
-            function: unparen(&f),
+            function,
             args,
             trapped,
         })
@@ -737,24 +689,145 @@ impl Application {
         }
     }
 
-    /// The application whose function is `node`.
+    /// The application `node` is the function or an argument of, and which:
+    /// itself, or as an item of the list `.` applies a function to. Of one
+    /// in another's list, the outer (`f` is the function of
+    /// `.[@;enlist[f;x]]`, not an argument of `enlist`).
     #[must_use]
-    pub fn of_function(node: &SyntaxNode) -> Option<Self> {
-        Self::cast(around(node)?).filter(|a| a.function == *node)
+    pub fn of(node: &SyntaxNode) -> Option<(Self, Place)> {
+        let mut found = None;
+        let mut next = around(node);
+        while let Some(outer) = next {
+            let application = Self::cast(outer.clone());
+            let list = outer.kind() == K::ListExpr
+                || application.as_ref().is_some_and(Self::applies_enlist);
+            if let Some(a) = application
+                && let Some(place) = a.place(node)
+            {
+                found = Some((a, place));
+            }
+            next = (list && may_be_arguments(&outer))
+                .then(|| around(&outer))
+                .flatten();
+        }
+        found
     }
 
-    /// The application `node` is an argument of, and its index: itself, or
-    /// as an item of the list `.` applies a function to.
+    /// The application `node` is an argument of, and its index ([`Self::of`]).
     #[must_use]
     pub fn of_arg(node: &SyntaxNode) -> Option<(Self, usize)> {
-        let near = around(node)?;
-        let far = around(&near);
-        far.into_iter().chain([near]).find_map(|n| {
-            let applied = Self::cast(n)?;
-            let i = (applied.args.iter()).position(|a| a.as_ref() == Some(node))?;
-            Some((applied, i))
-        })
+        match Self::of(node)? {
+            (a, Place::Arg(i)) => Some((a, i)),
+            (_, Place::Function) => None,
+        }
     }
+
+    fn place(&self, node: &SyntaxNode) -> Option<Place> {
+        if self.function == *node {
+            return Some(Place::Function);
+        }
+        let i = (self.args.iter()).position(|a| a.as_ref() == Some(node))?;
+        Some(Place::Arg(i))
+    }
+
+    fn applies_enlist(&self) -> bool {
+        name_of(Some(self.function.clone())).is_some_and(|f| f.text() == "enlist")
+    }
+}
+
+/// Where a node stands in an [`Application`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Place {
+    Function,
+    /// The argument at this index.
+    Arg(usize),
+}
+
+/// The slots of a bracket or a list, each without parentheses.
+type Slots = Vec<Option<SyntaxNode>>;
+
+/// The function and arguments `syntax` writes: `@` and `f`, `x` of `@[f;x]`,
+/// but `f` and `x` of `f@x`.
+fn written(syntax: SyntaxNode) -> Option<(SyntaxNode, Slots)> {
+    match syntax.kind() {
+        K::ApplyExpr => {
+            let apply = Apply(syntax);
+            Some((apply.callee()?, vec![apply.arg()]))
+        }
+        K::IndexExpr => {
+            let call = Call(syntax);
+            Some((call.callee()?, unparen_all(call.args())))
+        }
+        K::BinExpr => {
+            let bin = Binary(syntax);
+            let deep = takes_list(&bin.verb()?.into_token()?)?;
+            let (f, x) = (bin.left()?, bin.right()?);
+            Some((unparen(&f), arguments(deep, &unparen(&x))))
+        }
+        _ => None,
+    }
+}
+
+/// What `function` applies when given `args`, with its arguments, and
+/// whether it traps: `f` and `x` of `@` given `f`, `x` and `e`. `None` where
+/// it [applies](takes_list) nothing, has too few arguments, or
+/// [amends](Amend).
+fn reduce(function: &SyntaxNode, args: &Slots) -> Option<(SyntaxNode, Slots, bool)> {
+    let verb = verb_of(function);
+    let is_verb = verb.is_some();
+    let deep = takes_list(&verb.or_else(|| name_of(Some(function.clone())))?)?;
+    let (f, x, traps) = match args.as_slice() {
+        [Some(f), Some(x)] if is_verb => (f, x, false),
+        [Some(f), Some(x), Some(_)] if !(is_verb && is_data(f)) => (f, x, true),
+        _ => return None,
+    };
+    Some((f.clone(), arguments(deep, x), traps))
+}
+
+/// Whether `word`, if it applies a function, takes a list of the function's
+/// arguments, as `.` does, rather than one argument, as `@` does.
+fn takes_list(word: &SyntaxToken) -> Option<bool> {
+    match word.text() {
+        "@" | ".Q.trp" => Some(false),
+        "." | ".Q.trpd" => Some(true),
+        _ => None,
+    }
+}
+
+/// Is `node` written as data, which `@` and `.` given three arguments amend,
+/// where they trap a function: a literal, a vector or a list?
+fn is_data(node: &SyntaxNode) -> bool {
+    matches!(node.kind(), K::LiteralExpr | K::VectorExpr | K::ListExpr)
+}
+
+/// The arguments `x` gives a function: the items of a list where the word
+/// applying it [takes one](takes_list), else `x` alone.
+fn arguments(list: bool, x: &SyntaxNode) -> Slots {
+    if list {
+        items(x)
+    } else {
+        vec![Some(x.clone())]
+    }
+}
+
+/// The verb `node` is, without parentheses: `$`.
+fn verb_of(node: &SyntaxNode) -> Option<SyntaxToken> {
+    (node.kind() == K::VerbExpr).then(|| crate::first_token(node))?
+}
+
+/// Can `list` be the arguments some word applies a function to? They are
+/// its second argument, so the second item where its own are a list too:
+/// `.[.;(f;(x;y);e)]`. The rows past it in a list of them are not.
+fn may_be_arguments(list: &SyntaxNode) -> bool {
+    let slot = (list.ancestors().skip(1))
+        .take_while(|a| matches!(a.kind(), K::ExprStmt | K::ParenExpr))
+        .last();
+    slot.is_none_or(|s| {
+        s.siblings_with_tokens(rowan::Direction::Prev)
+            .filter(|e| e.kind() == K::Semi)
+            .nth(1)
+            .is_none()
+    })
 }
 
 /// The expression `node` is a part of: the call, for its argument.
@@ -769,17 +842,17 @@ fn around(node: &SyntaxNode) -> Option<SyntaxNode> {
 
 /// The items of a list written out, `(x;y)`, `enlist x` or `enlist[x;y]`,
 /// without parentheses; none of anything else.
-fn items(list: &SyntaxNode) -> Vec<Option<SyntaxNode>> {
+fn items(list: &SyntaxNode) -> Slots {
     if list.kind() == K::ListExpr {
         return unparen_all(slots(list));
     }
     Application::cast(list.clone())
-        .filter(|a| name_of(Some(a.function.clone())).is_some_and(|f| f.text() == "enlist"))
+        .filter(Application::applies_enlist)
         .map_or_else(Vec::new, |a| a.args)
 }
 
 /// `slots`, each without parentheses.
-fn unparen_all(slots: Vec<Option<SyntaxNode>>) -> Vec<Option<SyntaxNode>> {
+fn unparen_all(slots: Slots) -> Slots {
     (slots.into_iter())
         .map(|s| s.map(|s| unparen(&s)))
         .collect()
@@ -1066,7 +1139,9 @@ mod tests {
         (".[`f;();neg]", Some(("`f", "()", "neg", "-", true, false, true))),
         ("@[`f;();:;1]", Some(("`f", "()", ":", "1", false, true, false))), // `@` selects no item
         ("@[`a;0;neg;1]", Some(("`a", "0", "neg", "1", false, false, false))),
-        ("@[f;0;{x}]", Some(("f", "0", "{x}", "-", false, false, false))), // or traps
+        ("@[f;0;{x}]", None),            // traps, if `f` is a function
+        ("@[f;0;:;1]", Some(("f", "0", ":", "1", false, true, false))),
+        ("@[1 2;0;neg]", Some(("1 2", "0", "neg", "-", false, false, false))),
         ("@'[`a;0;neg]", None),          // a derived verb
         ("@:[`a;0;neg]", None),
         ("@[(`a);(0);(:);(5)]", Some(("`a", "0", ":", "5", false, true, false))),
@@ -1078,13 +1153,17 @@ mod tests {
         ("@[`a;0;:;1;2]", None),
         ("f[`a;0;neg]", None),
         ("+[`a;0;neg]", None),
+        (".[@;(`a;0;neg)]", Some(("`a", "0", "neg", "-", false, false, false))),
+        (".Q.trpd[.;(`a;();:;1);e]", Some(("`a", "()", ":", "1", true, true, true))),
+        (".Q.trp[`a;0;neg]", None),
     ];
 
     #[test]
     fn amends() {
         for &(src, want) in AMENDS {
             let call = first(src, Call::cast);
-            let got = Amend::cast(call.syntax().clone()).map(|a| {
+            let application = Application::cast(call.syntax().clone());
+            let got = application.and_then(|a| Amend::of(&a)).map(|a| {
                 let t = |n: &SyntaxNode| n.text().to_string().trim().to_string();
                 (
                     t(a.target()),
@@ -1112,12 +1191,13 @@ mod tests {
         // An argument finds its amend, through parentheses.
         let index = |src| {
             let lit = first(src, Literal::cast);
-            Amend::of_arg(lit.syntax()).map(|(_, i)| i)
+            let (a, i) = Application::of_arg(lit.syntax())?;
+            Amend::of(&a).map(|_| i)
         };
         assert_eq!(
             (
                 index("@[`a;0;neg]"),
-                index("@[x;(`a);neg]"),
+                index("@[x;(`a);:;1]"),
                 index("f[`a;0;neg]")
             ),
             (Some(0), Some(1), None)
@@ -1407,6 +1487,18 @@ mod tests {
         let b = first("f[a;(b)]", |n| {
             (n.kind() == K::IdentExpr && n.text() == "b").then_some(n)
         });
+        assert_eq!(
+            Application::of(&b).map(|(_, place)| place),
+            Some(Place::Arg(1))
+        );
+        let applied = first(".[.;(f;(x;y);e)]", |n| {
+            (n.kind() == K::IdentExpr && n.text() == "f").then_some(n)
+        });
+        assert_eq!(
+            Application::of(&applied).map(|(_, place)| place),
+            Some(Place::Function)
+        );
+        assert!(Application::of_arg(&applied).is_none());
         let (call, i) = Call::of_arg(&b).expect("b is an argument");
         assert_eq!((text(call.callee()), i), ("f".into(), 1));
         assert!(
@@ -1433,6 +1525,19 @@ mod tests {
             (".[f;enlist[x;y];e]", "f: x y trapped"),
             ("@[f;;e]", "@: f _ e"),
             ("@[f;x;g;y]", "@: f x g y"),
+            (".Q.trp[f;(x);e]", "f: x trapped"),
+            (".Q.trpd[f;(x;y);e]", "f: x y trapped"),
+            (".Q.trpd[f;x;e]", "f: trapped"),
+            (".Q.trp[f;x]", ".Q.trp: f x"),
+            // One applying another.
+            (".[@;(f;x)]", "f: x"),
+            (".[(@);(f;x;e)]", "f: x trapped"),
+            ("(@) . (f;x;e)", "f: x trapped"),
+            (".Q.trp . (f;x;e)", "f: x trapped"),
+            (".Q.trpd[.Q.trp;(f;x;e);g]", "f: x trapped"),
+            (".[.;(f;(x;y))]", "f: x y"),
+            (".[.;(.;(f;enlist x))]", "f: x"),
+            (".[@;(f;x;g;y)]", "@: f x g y"),
         ] {
             let a = first(src, Application::cast);
             let mut got = text(Some(a.function)) + ":";

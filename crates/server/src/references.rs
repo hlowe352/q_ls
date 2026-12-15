@@ -83,6 +83,11 @@ mod tests {
         "«».n.f:{x}; @[value;`».n.f;0]; @[get;(`».n.f);{x}]; .[eval;enlist`».n.f;`e]; `».n.f 2",
         "«».n.f:{x}; @[value;(`».n.f;2);0]; .[reval;enlist(`».n.f;2);0]",
         "«».n.a:@[value;`».n.a;10]",
+        "«».n.f:{x}; .Q.trp[value;`».n.f;{0}]; .Q.trp[`».n.f;2;{0}]; .Q.trpd[value;enlist(`».n.f;2);{0}]",
+        // ...and one way to apply applying another
+        "«».n.f:{x}; .[@;(value;`».n.f;0)]; .[.;(value;enlist`».n.f;0)]; .Q.trpd[.Q.trp;(`».n.f;2;{0});{0}]; .[@;enlist[`».n.f;2]]",
+        "«».n.f:{x}; (0;1;(value) . enlist `».n.f); .Q.trp[g;0;{[e;b](value) . enlist `».n.f}]; $[0;1;(value) . (enlist `».n.f)]",
+        "«».n.f:{x}; .[value;enlist . enlist `».n.f]; .[value;.[enlist;enlist`».n.f]]",
         // ...which applies its function to a symbol that is data
         "«».n.f:{x}; @[count;`.n.f;0]; .[value;(`.n.f;2);0]; @[value;(2;`.n.f);0]; @[{x};0;`.n.f]",
         // ...not one it passes as data, nor an unqualified one

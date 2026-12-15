@@ -1,7 +1,7 @@
 //! Which backtick symbols name a global: one that is assigned, amended or
 //! applied, or is a query's table.
 
-use q_parser::ast::{self, Amend, Application, Binary, Literal, unparen};
+use q_parser::ast::{self, Amend, Application, Binary, Literal, Place, unparen};
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken};
 use smol_str::SmolStr;
 
@@ -31,8 +31,16 @@ pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
         .symbol()
         .filter(|s| !matches!(s.as_str(), "" | "." | ".."))?;
     let token = symbol.token()?;
-    if let Some(named) = amended(lit, &token, &name) {
+    // A symbol vector is one argument, and its items are no operands.
+    let vector = ast::vector_of(lit);
+    let application = Application::of(vector.as_ref().unwrap_or(lit));
+    if let Some((a, Place::Arg(i))) = &application
+        && let Some(named) = amended(a, *i, vector.is_some(), &token, &name)
+    {
         return Some(named);
+    }
+    if vector.is_some() {
+        return None;
     }
     let named = |role, value| NamedSymbol {
         token: token.clone(),
@@ -42,7 +50,7 @@ pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
     };
     // Only a qualified symbol names one global wherever it runs.
     if name.starts_with('.')
-        && let Some(role) = applied(lit)
+        && let Some(role) = applied(lit, application.as_ref())
     {
         return Some(named(role, None));
     }
@@ -61,7 +69,7 @@ pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
         // `` verb[`t;x] ``, `` .[verb;(`t;x)] ``, with `verb` a name: not
         // `(set 1)[`t]`
         _ => {
-            let (call, 0) = Application::of_arg(lit)? else {
+            let (call, Place::Arg(0)) = application? else {
                 return None;
             };
             let name = Some(call.function).filter(|f| f.kind() == SyntaxKind::IdentExpr)?;
@@ -76,29 +84,29 @@ pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
 /// The role of the symbol `lit` if it is applied, which reads the global it
 /// names. It is the function of an [`Application`], or what `value`, `get`,
 /// `eval` or `reval` evaluates: the symbol (`` value `f ``) or the first item
-/// of a list (`` value(`f;x) ``). A trap evaluates it too
-/// (`` @[value;`.a.b;0] ``), but never applies a symbol itself:
-/// `` @[`.a.b;i;f] `` amends.
-fn applied(lit: &SyntaxNode) -> Option<Role> {
-    if Application::of_function(lit).is_some_and(|a| !a.trapped) {
-        return Some(Role::Use);
-    }
-    let evaluated = |n: &SyntaxNode| {
-        let (a, _) = Application::of_arg(n)?;
+/// of a list (`` value(`f;x) ``). A trap may do either
+/// (`` @[value;`.a.b;0] ``, `` .Q.trp[`.a.b;1;e] ``), though
+/// `` @[`.a.b;i;f] `` [amends](Amend). `application` is the one `lit` is a
+/// part of.
+fn applied(lit: &SyntaxNode, application: Option<&(Application, Place)>) -> Option<Role> {
+    let role = |a: &Application| if a.trapped { Role::Trapped } else { Role::Use };
+    let evaluated = |a: &Application| {
         let evaluates = a.args.len() == 1 && word(&a.function, &["value", "get", "eval", "reval"]);
-        let role = if a.trapped { Role::Trapped } else { Role::Use };
-        evaluates.then_some(role)
+        evaluates.then(|| role(a))
     };
     let first = |list: &SyntaxNode| ast::slots(list)[0].as_ref().map(unparen).as_ref() == Some(lit);
-    evaluated(lit).or_else(|| {
-        ast::outer(lit)
+    match application {
+        Some((a, Place::Function)) => Some(role(a)),
+        Some((a, Place::Arg(_))) => evaluated(a),
+        None => ast::outer(lit)
             .filter(|l| l.kind() == SyntaxKind::ListExpr && first(l))
-            .and_then(|l| evaluated(&l))
-    })
+            .and_then(|l| evaluated(&Application::of_arg(&l)?.0)),
+    }
 }
 
-/// A global that a functional [`Amend`] changes, named by the symbol
-/// `token` of `lit`: the amend's target (`` @[`a;0;neg] ``), or,
+/// A global that a functional [`Amend`] changes, named by the symbol `name`
+/// at `token`, which is argument `i` of `application` or, `in_vector`, an
+/// item of it: the amend's target (`` @[`a;0;neg] ``), or,
 /// where that is a [namespace](amended_namespace), each symbol of the
 /// index, which names an entry of it (`` @[`.;`f;:;v] `` is root `f`,
 /// `` @[`.ns;`a`b;…] `` is `.ns.a` and `.ns.b`); a symbol holding a `.`
@@ -110,16 +118,19 @@ fn applied(lit: &SyntaxNode) -> Option<Role> {
 /// whole of it: `` .[`f;();:;v] ``, `` @[`.;`f;:;v] ``. Even an amend that
 /// selects no item changes the global, defining it as `()` if it is
 /// undefined (`` @[`p;();:;1] ``).
-fn amended(lit: &SyntaxNode, token: &SyntaxToken, name: &str) -> Option<NamedSymbol> {
-    // A symbol vector's item is an entry name; anything else is the
-    // argument itself.
-    let vector = ast::vector_of(lit);
-    let (amend, i) = Amend::of_arg(vector.as_ref().unwrap_or(lit))?;
+fn amended(
+    application: &Application,
+    i: usize,
+    in_vector: bool,
+    token: &SyntaxToken,
+    name: &str,
+) -> Option<NamedSymbol> {
+    let amend = Amend::of(application)?;
     // Whether it replaces the whole global, and whether the value is the
     // global's, not an item's of a vector the index names.
     let (whole, known, ns) = match (i, amended_namespace(&amend)) {
-        (0, None) if vector.is_none() => (amend.selects_all(), true, None),
-        (1, Some(ns)) if !name.contains('.') => (true, vector.is_none(), Some(ns)),
+        (0, None) if !in_vector => (amend.selects_all(), true, None),
+        (1, Some(ns)) if !name.contains('.') => (true, !in_vector, Some(ns)),
         _ => return None,
     };
     Some(NamedSymbol {

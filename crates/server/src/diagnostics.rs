@@ -276,6 +276,8 @@ mod tests {
         (".[value;enlist`.nope.f;0]", &[]),
         ("@[value;`.nope.f;0]", &[]),                           // trapped: q gives the default
         ("@[eval;(`.nope.f;2);{x}]", &[]),
+        (".Q.trp[value;`.nope.f;{0}]; .[@;(value;`.nope.f;0)]", &[]),
+        (".[@;(value;`.nope.f)]", &[".nope.f"]),
         ("@[value;(`.nope.f;.nope.x);0]", &[".nope.x"]),        // ...but reads the argument first
         ("f:{[x] count x}", &[]),                           // builtin
         ("f:{[t;q] aj0[`time;t;q]}", &[]),                  // reserved builtin
