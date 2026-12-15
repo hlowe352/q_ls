@@ -25,7 +25,7 @@
 //!
 //! `assign_space` asks for a blank or a line break after each `:`, `::` or
 //! `op:` that gives a name a value (`a: 1`), a column's or a dictionary
-//! entry's too (`([] c: 1 2)`).
+//! entry's too (`([] c: 1 2)`). `k)` lines are left alone.
 
 use serde::Deserialize;
 
@@ -238,7 +238,7 @@ fn line_starts(root: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
 
 /// Is `node` on a `k)` line? In k a newline in a bracket parts its items,
 /// so its layout is no style.
-fn in_k(node: &SyntaxNode) -> bool {
+pub(crate) fn in_k(node: &SyntaxNode) -> bool {
     node.ancestors().any(|a| a.kind() == SyntaxKind::KLine)
 }
 

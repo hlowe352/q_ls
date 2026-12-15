@@ -378,6 +378,8 @@ mod tests {
         (SPACE, "f:{[x]a:-1;b::a;\"\",c+:1}", "f: {[x]a: -1;b:: a;\"\",c+: 1}", "f: {[x]a: -1;b:: a;\"\",c+: 1}"),
         (SPACE, "a:b:([k:1]v:2)\nv::a", "a: b: ([k: 1]v: 2)\nv:: a", "a: b: ([k: 1]v: 2)\nv:: a"),
         (LOAD, "\\l a.q\n\\l  db \na:1", "system \"l a.q\"\nsystem \"l db\"\na:1", "system \"l a.q\"\nsystem \"l db\"\na:1"),
+        (LOAD, "k)\\l a.q", "k)\\l a.q", "k)\\l a.q"), // k has no `system`
+        (LOAD, "\\l a.q\u{a0}", "\\l a.q\u{a0}", "\\l a.q\u{a0}"), // part of the name
         (LOAD, "\\l a.q / why", "\\l a.q / why", "\\l a.q / why"), // a comment stays
         ("[layout]\nindent = 0", "f:{\n  1\n  }", "f:{\n  1\n  }", "f:{\n  1\n  }"), // never to column 0
     ];

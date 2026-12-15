@@ -6,9 +6,10 @@ use std::collections::HashSet;
 use q_analysis::binder::{Role, Symbol, namespace_change};
 use q_analysis::builtins::is_builtin;
 use q_analysis::syntax::{code_range, first_token, in_row_context, word};
-use q_parser::ast::{Application, Assign, Binary, Call, Lambda, unparen};
-use q_parser::{SyntaxKind, SyntaxNode, TextRange};
+use q_parser::ast::{Application, Assign, Binary, Call, Lambda, Literal, unparen};
+use q_parser::{COMMAND_BLANKS, SyntaxKind, SyntaxNode, TextRange};
 
+use crate::layout::in_k;
 use crate::patterns::parenthesised;
 use crate::{Fix, FixKind, Hit, Level, Source};
 
@@ -94,14 +95,15 @@ fn namespace_switches(source: &Source) -> Vec<Hit> {
 }
 
 /// Each `\l file`, which `system "l file"` does too. Off unless the config
-/// turns it on: the two differ only in style.
+/// turns it on: the two differ only in style. Not on a `k)` line, as k has
+/// no `system`.
 fn load_commands(source: &Source) -> Vec<Hit> {
     (source.root.descendants())
-        .filter(|node| node.kind() == SyntaxKind::SystemCmdStmt)
+        .filter(|node| node.kind() == SyntaxKind::SystemCmdStmt && !in_k(node))
         .filter_map(|node| {
             let range = code_range(&node);
             let file = source.text[range].strip_prefix("\\l")?;
-            let file = file.strip_prefix([' ', '\t'])?.trim();
+            let file = (file.strip_prefix(COMMAND_BLANKS)?).trim_matches(COMMAND_BLANKS);
             // Not a comment after the file, nor a character a string escapes.
             let plain = !file.contains(|c: char| c.is_whitespace() || matches!(c, '"' | '\\'));
             let fix = plain.then(|| Fix {
@@ -124,24 +126,51 @@ fn binary_of(node: &SyntaxNode, verbs: &[&str]) -> Option<Binary> {
         .filter(|b| (b.verb()).is_some_and(|v| verbs.contains(&v.to_string().as_str())))
 }
 
+/// The verbs that join booleans. On other values they are the lesser and
+/// the greater of two.
+const JOINS: &[&str] = &["and", "or", "&", "|"];
+
+/// Is `node` written to give booleans: a comparison, a `not`, or an `and`
+/// or `or` that ends in one? An iterated comparison (`~/:`) isn't read.
+fn gives_booleans(node: &SyntaxNode) -> bool {
+    if let Some(join) = binary_of(node, JOINS) {
+        return join.right().is_some_and(|r| gives_booleans(&r));
+    }
+    binary_of(node, COMPARISONS).is_some()
+        || Application::cast(unparen(node)).is_some_and(|a| word(&a.function, &["not"]))
+}
+
+/// Is `node` a boolean literal: `1b`, `01b`?
+fn is_boolean_literal(node: &SyntaxNode) -> bool {
+    let token = Literal::cast(unparen(node)).and_then(|l| l.token());
+    token.is_some_and(|t| t.text().ends_with('b'))
+}
+
 /// Each comparison that takes in the `and` or `or` after it, which joins it
-/// to another: q reads right to left, so `a>1 and b<2` is `a>(1 and b<2)`.
-/// With no comparison on its right, `&` or `|` may be the lesser or greater
-/// of two values (`a>b|c`).
+/// to another: q reads right to left, so `a>1 and b<2` is `a>(1 and b<2)`,
+/// and `a=x+1 and b<2` is `a=(x+(1 and b<2))`. One that has booleans to
+/// compare may mean it: `r~(a=1) and b<2`, `1b~a and b<2`.
 fn comparisons_in_and(source: &Source) -> Vec<Hit> {
-    let joined = |node: &SyntaxNode| binary_of(node, &["and", "or", "&", "|"]);
+    // `node` as a use of `verbs` without parentheses, which would say the
+    // reading is meant.
+    let bare = |node: &SyntaxNode, verbs: &[&str]| {
+        binary_of(node, verbs).filter(|_| node.kind() == SyntaxKind::BinExpr)
+    };
     (source.root.descendants())
-        .filter(|node| node.kind() == SyntaxKind::BinExpr)
         .filter_map(|node| {
-            let comparison = binary_of(&node, COMPARISONS)?;
-            // Written without parentheses, which would say it is meant.
-            let right = (comparison.right()).filter(|r| r.kind() == SyntaxKind::BinExpr)?;
-            let join = joined(&right)?;
-            let mut last = join.right()?;
-            while let Some(next) = joined(&last).and_then(|j| j.right()) {
-                last = next;
+            let comparison = bare(&node, COMPARISONS)?;
+            let mut right = comparison.right()?;
+            while let Some(sum) = bare(&right, &["+", "-", "*", "%"]) {
+                right = sum.right()?;
             }
-            binary_of(&last, COMPARISONS)?;
+            let join = bare(&right, JOINS)?;
+            let (left, joined) = (comparison.left()?, join.left()?);
+            let meant = [left, joined]
+                .iter()
+                .any(|n| gives_booleans(n) || is_boolean_literal(n));
+            if meant || !gives_booleans(&right) {
+                return None;
+            }
             let (verb, join) = (comparison.verb()?, join.verb()?);
             let message = format!(
                 "`{verb}` compares with all that follows, `{join}` included: parenthesise the comparison before `{join}`"
@@ -151,22 +180,18 @@ fn comparisons_in_and(source: &Source) -> Vec<Hit> {
         .collect()
 }
 
-/// Each `count` of a comparison, which counts its booleans, true or not:
-/// `count x>0` is `count x` where `x` is a list.
+/// Each `count` of booleans, which counts them true or not: `count x>0` is
+/// `count x` where `x` is a list, as is `count x and 1<count y`.
 fn counts_of_comparisons(source: &Source) -> Vec<Hit> {
+    let message = "counts booleans, true or not: `sum` counts the true, `count[x]` only `x`";
     (source.root.descendants())
         .filter_map(Application::cast)
         .filter(|a| word(&a.function, &["count"]))
-        .filter_map(|a| {
-            let [Some(argument)] = a.args.as_slice() else {
-                return None;
-            };
-            let verb = binary_of(argument.node()?, COMPARISONS)?.verb()?;
-            let message = format!(
-                "counts the booleans `{verb}` gives, true or not: `count[x]{verb}y` compares a count, `sum` counts the true"
-            );
-            Some(Hit::new(code_range(&a.syntax), message))
+        .filter(|a| match a.args.as_slice() {
+            [Some(argument)] => argument.node().is_some_and(gives_booleans),
+            _ => false,
         })
+        .map(|a| Hit::new(code_range(&a.syntax), message.to_string()))
         .collect()
 }
 
@@ -195,7 +220,7 @@ fn self_comparisons(source: &Source) -> Vec<Hit> {
 }
 
 /// Each condition of an `if`, `while` or `$[…]` that assigns a constant,
-/// so always goes the same way: `if[x:1;…]` for `if[x=1;…]`. One that
+/// so tests nothing: `if[x:1;…]` for `if[x=1;…]`. One that
 /// assigns anything else tests what it assigns (`$[n:count x;n;0]`).
 fn assignments_as_conditions(source: &Source) -> Vec<Hit> {
     (source.root.descendants())
@@ -216,7 +241,7 @@ fn assignments_as_conditions(source: &Source) -> Vec<Hit> {
                 unparen(&assign.value()?).kind(),
                 SyntaxKind::LiteralExpr | SyntaxKind::VectorExpr
             );
-            let message = "assigns a constant, so always goes the same way: `=` compares";
+            let message = "assigns a constant, so tests nothing: `=` compares";
             constant.then(|| Hit::new(code_range(assign.syntax()), message.to_string()))
         })
         .collect()
@@ -552,6 +577,10 @@ mod tests {
         ("select from t where a=1, b>2 and c<3", &["b>2 and c<3"]),
         ("(a>1) and b<2", &[]), ("a and b<2", &[]), ("a>(1 and b<2)", &[]),
         ("a>b|c", &[]), ("a>b and c", &[]), ("a+1 and b<2", &[]), ("a>1+b<2", &[]),
+        ("a=1 and not b", &["a=1 and not b"]), ("a=x+1 and b=2", &["a=x+1 and b=2"]), ("a=(x+1 and b=2)", &[]),
+        // Booleans to compare: it may be meant.
+        ("r~(a=2) and b=3", &[]), ("(a=2)=(b=3) and c=4", &[]), ("1b~a and b=2", &[]), ("01b~a or b=2", &[]),
+        ("n=sum a and b=2", &[]), ("a=1 and b~/:c", &[]), // an iterated one isn't read
     ];
 
     /// `(source, the text of each count of a comparison)`.
@@ -559,7 +588,8 @@ mod tests {
     const COUNTS: &[(&str, &[&str])] = &[
         ("count x>0", &["count x>0"]), ("if[count[x=0];1]", &["count[x=0]"]), ("count (x in y)", &["count (x in y)"]),
         ("count[x]>0", &[]), ("(count x)>0", &[]), ("count where x>0", &[]), ("count each x>0", &[]),
-        ("sum x>0", &[]), ("count x+1", &[]), ("count", &[]),
+        ("sum x>0", &[]), ("count x+1", &[]), ("count", &[]), ("count[]", &[]), ("count x|y", &[]),
+        ("0<count x and 1<count y", &["count x and 1<count y"]), ("count not x>0", &["count not x>0"]),
     ];
 
     /// `(source, the text of each comparison of a name with itself)`.
@@ -596,7 +626,7 @@ mod tests {
     #[rustfmt::skip]
     const LOADS: &[(&str, &[&str])] = &[
         ("\\l a.q\n\\l  db ", &["\\l a.q", "\\l  db "]), ("\\l a.q / why", &["\\l a.q / why"]),
-        ("system \"l a.q\"", &[]), ("\\ls", &[]), ("\\l", &[]), ("\\t 100", &[]), ("\\d .", &[]),
+        ("system \"l a.q\"", &[]), ("\\ls", &[]), ("\\l", &[]), ("\\t 100", &[]), ("\\d .", &[]), ("k)\\l a.q", &[]),
     ];
 
     #[test]
