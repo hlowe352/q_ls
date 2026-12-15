@@ -143,7 +143,10 @@ fn gives_booleans(node: &SyntaxNode) -> bool {
 /// Is `node` a boolean literal: `1b`, `01b`?
 fn is_boolean_literal(node: &SyntaxNode) -> bool {
     let token = Literal::cast(unparen(node)).and_then(|l| l.token());
-    token.is_some_and(|t| t.text().ends_with('b'))
+    token.is_some_and(|t| {
+        let digits = t.text().strip_suffix('b');
+        digits.is_some_and(|d| !d.is_empty() && d.chars().all(|c| matches!(c, '0' | '1')))
+    })
 }
 
 /// Each comparison that takes in the `and` or `or` after it, which joins it
@@ -183,7 +186,7 @@ fn comparisons_in_and(source: &Source) -> Vec<Hit> {
 /// Each `count` of booleans, which counts them true or not: `count x>0` is
 /// `count x` where `x` is a list, as is `count x and 1<count y`.
 fn counts_of_comparisons(source: &Source) -> Vec<Hit> {
-    let message = "counts booleans, true or not: `sum` counts the true, `count[x]` only `x`";
+    let message = "counts every item, true or not: `sum` counts the true, `count[x]` only `x`";
     (source.root.descendants())
         .filter_map(Application::cast)
         .filter(|a| word(&a.function, &["count"]))
@@ -580,6 +583,7 @@ mod tests {
         ("a=1 and not b", &["a=1 and not b"]), ("a=x+1 and b=2", &["a=x+1 and b=2"]), ("a=(x+1 and b=2)", &[]),
         // Booleans to compare: it may be meant.
         ("r~(a=2) and b=3", &[]), ("(a=2)=(b=3) and c=4", &[]), ("1b~a and b=2", &[]), ("01b~a or b=2", &[]),
+        ("s=`b and q>0", &["s=`b and q>0"]), ("h=0xab and q>0", &["h=0xab and q>0"]), // no booleans
         ("n=sum a and b=2", &[]), ("a=1 and b~/:c", &[]), // an iterated one isn't read
     ];
 
