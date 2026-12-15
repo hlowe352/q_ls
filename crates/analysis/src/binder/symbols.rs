@@ -54,27 +54,31 @@ pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
     {
         return Some(named(role, None));
     }
+    let outer = ast::outer(lit)?;
+    if outer.kind() == SyntaxKind::FromClause {
+        return Some(named(Role::Use, None));
+    }
     // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q, and
-    // an item of a vector is no operand or argument, so the match rejects it.
-    let (verb, value) = match ast::outer(lit)? {
-        around if around.kind() == SyntaxKind::FromClause => return Some(named(Role::Use, None)),
+    // an item of a vector is no operand or argument, so neither match has it.
+    let infix = Binary::cast(outer).filter(|b| b.left().map(|l| unparen(&l)).as_ref() == Some(lit));
+    let (verb, value) = if let Some(bin) = infix {
         // `` `t verb x ``, `` (`t) verb x ``
-        around if around.kind() == SyntaxKind::BinExpr => {
-            let bin = Binary::cast(around)
-                .filter(|b| b.left().map(|l| unparen(&l)).as_ref() == Some(lit))?;
-            (bin.verb()?.into_token()?, bin.right())
-        }
-        // `` set `t `` is an error: `set` is infix
-        around if around.kind() == SyntaxKind::ApplyExpr => return None,
-        // `` verb[`t;x] ``, `` .[verb;(`t;x)] ``, with `verb` a name: not
-        // `(set 1)[`t]`
-        _ => {
-            let (call, Place::Arg(0)) = application? else {
-                return None;
-            };
-            let name = Some(call.function).filter(|f| f.kind() == SyntaxKind::IdentExpr)?;
-            (first_token(&name)?, call.args.into_iter().nth(1).flatten())
-        }
+        (bin.verb()?.into_token()?, bin.right())
+    } else {
+        // `` verb[`t;x] ``, `` .[verb;(`t;x)] ``, `` verb[;x]`t ``, or a
+        // projection, which assigns `t` once applied (`` verb[`t]each x ``);
+        // `` verb `t `` and `` verb@`t `` are errors, as `verb` is infix.
+        let (call, Place::Arg(0)) = application? else {
+            return None;
+        };
+        let bracket = call.syntax.kind() == SyntaxKind::IndexExpr;
+        let name = Some(call.function).filter(|f| f.kind() == SyntaxKind::IdentExpr)?;
+        let value = match call.args.as_slice() {
+            [_] if bracket => None,
+            [_, value] => value.clone(),
+            _ => return None,
+        };
+        (first_token(&name)?, value)
     };
     let set = verb.text() == "set";
     (set || matches!(verb.text(), "upsert" | "insert"))

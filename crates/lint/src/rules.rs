@@ -365,6 +365,7 @@ mod tests {
         (".[d;enlist`k;:;1]", &[".[d;enlist`k;:;1]"]),        // an index too
         (".[f;(x;y);e]", &[]), (".[f;enlist[x;y];e]", &[]), (".[f;x;e]", &[]),
         (".[f;enlist;e]", &[]), (".[f;enlist[];e]", &[]), (".[f;@[enlist;x;0];e]", &[]),
+        (".[f;@[enlist;]x]", &[".[f;@[enlist;]x]"]), (".[f;enlist[x;]y]", &[]), // in steps
         ("@[f;enlist x;e]", &[]), (".Q.trp[f;enlist x;g]", &[]), ("f enlist x", &[]), // a list is the argument
         (".'[f;enlist x]", &[]), ("f ./:enlist x", &[]),       // derived verbs take lists of lists
         ("f . enlist ::", &[]), (".[f;enlist +;e]", &[]),      // a projection of the verb
