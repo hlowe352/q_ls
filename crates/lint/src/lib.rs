@@ -322,6 +322,24 @@ mod tests {
         (LAYOUT, "k)f:{x+\n 1}", "k)f:{x+\n 1}", "k)f:{x+\n 1}"),          // a k line's newlines part items
         ("[[rule]]\nid = \"c\"\nmessage = \"m\"\npattern = \"count each $X\"\nfix = \"count'[$X]\"",
             "a:count each b", "a:count'[b]", "a:count'[b]"),
+        // One argument needs no list.
+        ("", ".[f;enlist x+1;{0}]", "@[f;x+1;{0}]", "@[f;x+1;{0}]"),
+        ("", ".Q.trpd[f;enlist[x];g]", ".Q.trp[f;x;g]", ".Q.trp[f;x;g]"),
+        ("", "(.)[d;(enlist`k);:;-1]", "(@)[d;`k;:;-1]", "(@)[d;`k;:;-1]"),
+        ("", "f . enlist -1", "f @ -1", "f @ -1"),
+        ("", "f . enlist (::)", "f @ (::)", "f @ (::)"),
+        // A slot's expression may be no operand.
+        ("", "f . enlist[::]", "f @ (::)", "f @ (::)"),
+        ("", "f . enlist[+/]", "f @ (+/)", "f @ (+/)"),
+        ("", "f . enlist[in]", "f @ (in)", "f @ (in)"),
+        ("", "f .(enlist['[g;h]])", "f @('[g;h])", "f @('[g;h])"),
+        ("", "f . enlist[b:+]", "f @ (b:+)", "f @ (b:+)"),
+        ("", "f . enlist[[1;2]]", "f . enlist[[1;2]]", "f . enlist[[1;2]]"), // `([1;2])` is a dictionary
+        ("", "f . enlist[x]", "f @ x", "f @ x"),
+        ("", "f . enlist[1 2]", "f @ 1 2", "f @ 1 2"),
+        ("", ".[f;enlist[+/]]", "@[f;+/]", "@[f;+/]"), // `f @ ::` is a projection
+        ("", ".[.[f;enlist g;0];enlist .[h;enlist x];1]", "@[@[f;g;0];@[h;x];1]", "@[@[f;g;0];@[h;x];1]"),
+        ("", ".[f;enlist / why\n x;0]", ".[f;enlist / why\n x;0]", ".[f;enlist / why\n x;0]"), // a comment stays
         ("", "f:{(a:+) x}", "f:{(a:+) x}", "f:{(a:+) x}"), // `(+) x` is k's monadic `+`
         ("", "f:{x (a:(+)) y}", "f:{x (a:(+)) y}", "f:{x (a:(+)) y}"),
         ("", "f:{a:1; a::2}", "f:{a:1; a::2}", "f:{a:1; a::2}"), // without `a:`, `a::` would assign the global
