@@ -626,6 +626,7 @@ dependencies = [
  "ignore",
  "q-analysis",
  "q-parser",
+ "regex",
  "serde",
  "toml",
 ]

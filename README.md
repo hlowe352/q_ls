@@ -61,6 +61,24 @@ nearest git root as the server does, and exits 1 if there are any (2 if
 `path` holds no indexed `.q` file): for CI, a pre-commit hook, or a tool
 with no diagnostics request.
 
+q-ls reports only code q errors on. `q-lint [path]` (`cargo install --path
+crates/lint`) reports opinions about code q runs, by rules each file's
+nearest `.q-lint.toml` can turn off, raise, or add as q patterns:
+
+```toml
+[rules]
+unused-local = "off"           # built-in: unused-local, repeated-param, unreachable
+
+[[rule]]
+id = "global-assign-in-lambda"
+message = "`$N::` assigns a global from inside a function"
+pattern = "$N::$V"
+inside = "lambda"
+where.N = { kind = "global", not_name = '^\.z\.' }
+```
+
+The pattern language is documented in `crates/lint/src/patterns.rs`.
+
 A client keeps the server it started: after reinstalling, restart it
 (`/reload-plugins` in Claude Code). `q-ls --version` names the commit
 installed, and the server logs the one running; `q-ls --help` lists

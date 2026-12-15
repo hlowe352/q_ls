@@ -9,6 +9,7 @@ q-parser = { path = "../parser" }
 q-analysis = { path = "../analysis" }
 serde = { workspace = true }
 toml = { workspace = true }
+regex = { workspace = true }
 ignore = { workspace = true }
 
 [lints]
