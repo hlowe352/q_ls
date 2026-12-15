@@ -1,7 +1,7 @@
 //! What the tree says about a value a definition assigns: whether it is a
 //! function made from a lambda, and what dot notation does with the value.
 
-use q_parser::ast::{self, Binary, Dict, Lambda, Literal, Select, Table, unparen};
+use q_parser::ast::{self, Binary, Dict, Lambda, Literal, Select, Table};
 use q_parser::{SyntaxKind, SyntaxNode, TextRange};
 
 /// What the tree says about a value a definition assigns.
@@ -79,13 +79,9 @@ impl Dot {
                 || value.kind() == SyntaxKind::VectorExpr
                 || Binary::cast(value)
                     .filter(|b| b.verb().is_some_and(|v| v.kind() == SyntaxKind::Bang))
-                    .is_some_and(|b| {
-                        let left = b.left().map(|l| unparen(&l));
-                        // `n!t` keys the first `n` columns; `0!t` unkeys.
-                        match left.and_then(Literal::cast).and_then(|l| l.integer()) {
-                            Some(n) => n > 0,
-                            None => b.right().is_some_and(|r| q_parser::joins_to_vector(&r)),
-                        }
+                    .is_some_and(|b| match b.key_count() {
+                        Some(n) => n > 0,
+                        None => b.right().is_some_and(|r| q_parser::joins_to_vector(&r)),
                     })
         };
         if neither {

@@ -24,15 +24,19 @@ pub(super) struct NamedSymbol {
 /// assign it (`` `t upsert x ``, `` set[`a;1] ``), or a global a
 /// [functional amend](amended) changes. For `set`, which replaces the value
 /// (`upsert` and `insert` add rows), and an amend that replaces it whole,
-/// also the value. `` `. `` and `` `.. `` name no global.
-pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
+/// also the value. `` `. `` and `` `.. `` name no global. `application` is the
+/// one `lit` is a part of, and `applied` its role if q [applies](applied) it.
+pub(super) fn named_symbol(
+    lit: &SyntaxNode,
+    application: Option<&(Application, Place)>,
+    applied: Option<Role>,
+) -> Option<NamedSymbol> {
     let symbol = Literal::cast(lit.clone())?;
     let name = symbol
         .symbol()
         .filter(|s| !matches!(s.as_str(), "" | "." | ".."))?;
     let token = symbol.token()?;
-    let application = Application::of(lit);
-    if let Some((a, place)) = &application
+    if let Some((a, place)) = application
         && let Some(named) = amended(a, *place, &token, &name)
     {
         return Some(named);
@@ -45,7 +49,7 @@ pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
     };
     // Only a qualified symbol names one global wherever it runs.
     if name.starts_with('.')
-        && let Some(role) = applied(lit, application.as_ref())
+        && let Some(role) = applied
     {
         return Some(named(role, None));
     }
@@ -69,13 +73,13 @@ pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
             return None;
         };
         let bracket = call.syntax.kind() == SyntaxKind::IndexExpr;
-        let name = Some(call.function).filter(|f| f.kind() == SyntaxKind::IdentExpr)?;
+        let name = Some(&call.function).filter(|f| f.kind() == SyntaxKind::IdentExpr)?;
         let value = match call.args.as_slice() {
             [_] if bracket => None,
             [_, value] => value.as_ref().and_then(Arg::node).cloned(),
             _ => return None,
         };
-        (first_token(&name)?, value)
+        (first_token(name)?, value)
     };
     let set = verb.text() == "set";
     (set || matches!(verb.text(), "upsert" | "insert"))
@@ -89,13 +93,23 @@ pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
 /// (`` @[value;`.a.b;0] ``, `` .Q.trp[`.a.b;1;e] ``), though
 /// `` @[`.a.b;i;f] `` [amends](Amend). `application` is the one `lit` is a
 /// part of.
-fn applied(lit: &SyntaxNode, application: Option<&(Application, Place)>) -> Option<Role> {
+pub(super) fn applied(
+    lit: &SyntaxNode,
+    application: Option<&(Application, Place)>,
+) -> Option<Role> {
     let role = |a: &Application| if a.trapped { Role::Trapped } else { Role::Use };
     let evaluated = |a: &Application| {
         let evaluates = a.args.len() == 1 && word(&a.function, &["value", "get", "eval", "reval"]);
         evaluates.then(|| role(a))
     };
-    let first = |list: &SyntaxNode| ast::slots(list)[0].as_ref().map(unparen).as_ref() == Some(lit);
+    // Only the first slot, as a list may hold many symbols.
+    let first = |list: &SyntaxNode| {
+        let mut parts = list.children_with_tokens();
+        parts
+            .find(|e| e.kind() == SyntaxKind::Semi || e.as_node().is_some())
+            .and_then(|e| e.into_node()?.first_child())
+            .is_some_and(|item| unparen(&item) == *lit)
+    };
     match application {
         Some((a, Place::Function)) => Some(role(a)),
         Some((a, Place::Arg(_))) => evaluated(a),

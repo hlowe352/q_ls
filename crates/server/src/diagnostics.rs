@@ -3,12 +3,13 @@
 
 use crate::binder::{Role, Symbol};
 use crate::builtins::in_builtin_namespace;
+use crate::columns::{self, Column};
 use crate::config::Config;
 use crate::document::Document;
 use crate::syntax::{first_token, lambda_at};
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::SyntaxKind;
-use q_parser::ast::{Call, Lambda, slots};
+use q_parser::ast::{Application, Call, Lambda, Place, slots};
 use q_parser::execution::compile_order;
 use std::collections::HashSet;
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, Range};
@@ -23,6 +24,7 @@ pub fn compute_diagnostics(
         .chain(unresolved_reference_warnings(doc, workspace, config))
         .chain(dictionary_dot_warnings(doc, workspace))
         .chain(rank_warnings(doc, workspace))
+        .chain(clause_namespace_warnings(doc, workspace))
         .chain(unassigned_local_errors(doc))
         .collect()
 }
@@ -205,6 +207,56 @@ fn rank_warnings<'a>(
                 )
             })
         })
+}
+
+/// Warn on a bare name in a qSQL clause of a function under `\d .ns` that
+/// means the global `.ns.b`: q builds the query when the function runs, so it
+/// reads `b` in the namespace current then (root `b`, or `'b`, when called
+/// from the root), where the rest of the function reads `.ns.b`. A lambda no
+/// global is defined as runs under the `\d` it is written in; a function may
+/// be called under it too, but then works nowhere else. The name may be the
+/// table's [column](columns::column) instead. Where only data could have
+/// that column, a name the clause applies is taken for the global if every
+/// definition of it is a function.
+fn clause_namespace_warnings<'a>(
+    doc: &'a Document,
+    workspace: &'a WorkspaceIndex,
+) -> impl Iterator<Item = Diagnostic> + 'a {
+    let bindings = doc.bindings();
+    bindings.names().iter().filter_map(move |name| {
+        let Symbol::Global(qualified) = &name.symbol else {
+            return None;
+        };
+        let text = &doc.text()[name.range];
+        let start = name.range.start();
+        if name.role != Role::Column || qualified == text {
+            return None;
+        }
+        bindings.caller(start.into())?;
+        let (target, _) = workspace.target(doc, name);
+        let mut definitions = workspace.every_definition(doc, &target).peekable();
+        definitions.peek()?;
+        let node = columns::name_node(doc, start.into())?;
+        let column = text.split('.').next()?;
+        let mut applied = || {
+            Application::of(&node).is_some_and(|(_, place)| place == Place::Function)
+                && definitions.all(|(d, off)| d.bindings().function(off).is_some())
+        };
+        let global = match columns::column(doc, workspace, &node, column)? {
+            Column::Possible => false,
+            Column::Unseen => applied(),
+            Column::Never => true,
+        };
+        global.then(|| {
+            diagnostic(
+                doc,
+                start.into(),
+                text.len(),
+                DiagnosticSeverity::WARNING,
+                format!("a query reads `{text}` in the namespace it runs in: write `{qualified}`"),
+            )
+        })
+    })
 }
 
 /// q compiles code in order ([`compile_order`]) and rejects a lambda
@@ -543,6 +595,167 @@ mod tests {
             let doc = Document::new((*src).to_string(), 0);
             let got = flagged(&doc, &WorkspaceIndex::default(), "type letter `s`");
             assert_eq!(got, *want, "source {src:?}");
+        }
+    }
+
+    /// What each row of `CLAUSE_READS` follows.
+    const CLAUSE_SETUP: &str = "\\d .n\nk:5; c:6; i:7; date:8; fn:{x+1}; fa:{x+1}/; n.k:5; kt:([a:1 2]b:3 4)\nt:([]a:1 2;b:3 4); w:([]c:1 2); r:([]a:1 2;b:3 4)\n";
+
+    /// `(source, the global each warning on a clause read names)`, under
+    /// `\d .n` with the globals of `CLAUSE_SETUP`. Each was checked in q 4.1:
+    /// `.n.f 1` called from the root signals the name (`'k`), or runs.
+    #[rustfmt::skip]
+    const CLAUSE_READS: &[(&str, &[&str])] = &[
+        ("f:{select from t where a=k}", &["k"]),
+        ("f:{select from t where a=.n.k}", &[]),              // qualified
+        ("f:{select from t where a=b}", &[]), ("f:{select b from t}", &[]),
+        ("f:{select z:k from t}", &["k"]), ("f:{exec k from t}", &["k"]),
+        ("f:{update z:k from t}", &["k"]), ("f:{delete from t where a=k}", &["k"]),
+        ("f:{select a by b+k from t}", &["k"]), ("f:{select[1;>k] from t}", &["k"]),
+        ("f:{select from t where a=n.k}", &["n.k"]),
+        ("f:{select z:(k) from (t)}", &["k"]),
+        ("f:{select[k] from t}", &[]), ("f:{select from t where a in {x+k}each a}", &[]), // compiled
+        ("f:{k:1; select from t where a=k}", &[]), ("f:{[k] select from t where a=k}", &[]), // a local
+        ("f:{select i from t}", &[]),                          // the row number
+        ("b:9; f:{select from t where a=b}", &[]),             // a column sharing its name
+        ("{select from t where a=k}[]; f:{1}", &[]),           // runs under `\d .n`
+        ("z:select from t where a=k; f:{1}", &[]),
+        ("f:{g:{select from t where a=k}; g[]}", &["k"]),       // runs when `f` does
+        ("f:{select from kt where a=k}", &["k"]), ("f:{select from kt where a=b}", &[]),
+        // A query reads no column of the one around it, nor do its `from`'s columns count.
+        ("f:{select from t where a in exec c from .n.w where c=k}", &["k"]),
+        ("f:{select from t where a in exec a from r}", &["r"]),
+        // A table computed from one the code makes.
+        ("f:{select from (select z:a from t) where z=k}", &["k"]),
+        ("f:{select from (select a+b,neg a from t) where b=k}", &["k"]),
+        ("f:{select from (delete a from t) where b=k}", &["k"]),
+        ("f:{select from (0!1!`a xasc 1#t) where a=k}", &["k"]),
+        ("f:{select from (t upsert r) where a=k}", &["k"]), ("f:{select from (t,r) where a=k}", &["k"]),
+        ("f:{select from (t lj kt) where a=k}", &["k"]),
+        ("f:{u:t; u:select from u; select from u where a=k}", &["k"]),
+        ("t:update z:1 from t; t[`z]:2; `t insert t; t,:t; f:{select from t where a=k}", &["k"]),
+        // One that has the column, however it was added.
+        ("f:{select from (select k:a from t) where k=1}", &[]), ("f:{select from (select by k:a from t) where k=1}", &[]),
+        ("f:{k:a:1 2; u:([]k); select from u where k=1}", &[]),
+        ("t:update k:1 from t; f:{select from t where k=1}", &[]),
+        ("update k:1 from `t; f:{select from t where k=1}", &[]),
+        ("t[`k]:1 2; f:{select from t where k=1}", &[]), ("t:t,'([]k:1 2); f:{select from t where k=1}", &[]),
+        ("@[`t;`k;:;1 2]; f:{select from t where k=1}", &[]), ("@[`.n.t;`k;:;1 2]; f:{select from t where k=1}", &[]),
+        (".[`.n;(`t;`k);:;3 4]; f:{select from t where k=1}", &[]), (".n[`t;`k]:1 2; f:{select from t where k=1}", &[]),
+        (".n[`t]:([]a:1 2;k:1 2); f:{select from t where k=1}", &[]),
+        ("t:([]a:();b:()); t:t,([]k:1 2); f:{select from t where k=1}", &[]),   // an empty table takes others
+        ("t:([]a:();b:()); t:t,`a`b`k!1 2 3; f:{select from t where k=1}", &[]),
+        ("g:{update k:1 from x}; g`.n.t; f:{select from t where k=1}", &[]),    // through a function
+        ("g:{![x;();0b;enlist[`k]!enlist 1]}; g`.n.t; f:{select from t where k=1}", &[]),
+        ("t:`a`k xcol t; f:{select from t where k=1}", &[]),
+        ("\\d .\nt:([]a:1 2;k:1 2)\n\\d .n\nf:{select from `t where k=1}", &[]), // the root's `t`
+        // A function's name applied, where the code doesn't say what the table has.
+        ("f:{u:t,'w; update z:fn[a] from u}", &["fn"]), ("f:{u:t,'w; update z:fn each a from u}", &["fn"]),
+        ("f:{u:t,'w; update z:fa[a;b] from u}", &["fa"]),
+        ("f:{u:t,'w; update fn:fn a from u}", &["fn"]),          // reads it before making the column
+        // ...but a column of that name is indexed, as one made in the `from` is.
+        ("f:{exec fn iasc a from reverse update fn:a from .n.t}", &[]), ("f:{exec fn 0 from distinct ([]fn:1 2)}", &[]),
+        ("f:{exec fn 0 from `a`fn xcol .n.t}", &[]), ("f:{exec fn 0 from {update fn:a from x}t}", &[]),
+        ("f:{exec fn 0 from t,'select fn:a from t}", &[]), ("g:{[fn]([fn;a:1])}; f:{exec fn 0 from enlist g 3}", &[]),
+        ("c:{x+1}; f:{exec c where t=\"j\" from meta t}", &[]),
+        ("update 3+4 from `t; .n.x:5; f:{[p] select from t where a=x}", &[]),
+        ("e:([]k:1 2); .[`.n.t;();{x,'y};e]; f:{select from .n.t where a=k}", &[]),
+        ("b:{x+1}; f:{u:t lj kt; select z:b where a=1 from u}", &[]),
+        ("fn:{x+1}; f:{u:t,'w; u:update fn:a from u; exec fn iasc a from u}", &[]),
+        ("fn:{x+1}; f:{u:select fn from update fn:a from t,'w; exec fn@0 from u}", &[]),
+        ("k:@[value;`k;5]; f:{select from t where a=k}", &["k"]), // the symbol names the global
+    ];
+
+    /// `(source, the names warned on)` for what `CLAUSE_READS`' q check can't
+    /// show: reads that q may or may not signal on, as the code doesn't say
+    /// what columns the table has.
+    #[rustfmt::skip]
+    const UNKNOWN_TABLES: &[(&str, &[&str])] = &[
+        ("f:{[t] select from t where a=k}", &[]), ("f:{select from x where a=k}", &[]),
+        ("f:{[t] update z:fn a from t}", &["fn"]), ("f:{[t] update z:k a from t}", &[]),
+        ("f:{[t] select fn from t}", &[]), ("f:{[t] update z:a fn b from t}", &["fn"]),
+        ("fn:1 2; f:{[t] update z:fn a from t}", &[]),          // not every definition
+        ("f:{select from g t where a=k}", &[]), ("f:{select from missing where a=k}", &[]),
+        ("f:{select from t.a where a=k}", &[]), ("f:{select from 5 where a=k}", &[]),
+        ("f:{select from (exec a,b from t) where a=k}", &[]),
+        ("f:{select from (`a`b!t) where a=k}", &[]), ("f:{select from (t lj g) where a=k}", &[]),
+        ("f:{select from (t+1) where a=k}", &[]),
+        ("u:select from u; f:{select from u where a=k}", &[]),  // only from itself
+        ("t:update z:1 from u; u:select from u; f:{select from t where a=k}", &[]), // ...or through one
+        ("u,:t; f:{select from u where a=k}", &[]),
+        ("`u set t; f:{select from u where a=k}", &[]),
+        ("t:get`:t; f:{select from t where a=k}", &[]),
+        ("f:{select from `t where a=k}", &[]), ("f:{select from `.n.t where a=k}", &["k"]),
+        (".[`t;();g;u]; f:{select from t where a=k}", &[]),     // an amend may give it any
+        ("f:{select from t where a=k}\n\\d .\nk:1", &["k"]),    // q reads root `k`
+        ("z:`k; f:{select from t where a=k}", &[]),             // any code may name a column so
+        ("f:{select from t where a=date}", &[]),                // a partition's field
+        ("f:{select from t where a=nope}", &[]),                // `.n.nope` isn't defined
+        ("a::select from t where b=k", &[]),                    // a view reads the root
+        ("\\d .\nk:5\nf:{select from .n.t where a=k}", &[]),     // so does the root's function
+    ];
+
+    /// The names warned on in a clause of `row`, after `CLAUSE_SETUP`.
+    fn clause_reads(row: &str) -> Vec<String> {
+        let doc = Document::new(format!("{CLAUSE_SETUP}{row}"), 0);
+        let got = flagged(&doc, &WorkspaceIndex::default(), "a query reads ");
+        got.into_iter().map(String::from).collect()
+    }
+
+    #[test]
+    fn clause_namespace() {
+        for (row, want) in CLAUSE_READS.iter().chain(UNKNOWN_TABLES) {
+            assert_eq!(clause_reads(row), *want, "row {row:?}");
+        }
+    }
+
+    /// A table followed through too many others is unknown.
+    #[test]
+    fn clause_namespace_through_many_tables() {
+        for (tables, want) in [(50, &["k"][..]), (200, &[])] {
+            let chain: Vec<_> = (1..tables).map(|i| format!("t{i}:t{}", i - 1)).collect();
+            let last = tables - 1;
+            let row = format!(
+                "t0:t; {}; f:{{select from t{last} where a=k}}",
+                chain.join("; ")
+            );
+            assert_eq!(clause_reads(&row), want, "{tables} tables");
+        }
+    }
+
+    /// The table's definitions, and what changes it, may be in any file.
+    #[test]
+    fn clause_namespace_across_files() {
+        use crate::workspace_index::tests::{index, uri};
+        let here = "\\d .n\nk:5\nf:{select from .s.t where a=k}";
+        for (other, warns) in [
+            (".s.t:([]a:1 2)", &["k"][..]),
+            (".s.t:([]k:1 2)", &[]),
+            (".s.t:([]a:1 2); update k:1 from `.s.t", &[]),
+            (".s.t:([]a:1 2); g:{update k:1 from x}", &[]),
+            ("", &[]),
+        ] {
+            let workspace = index(&[("a.q", other), ("b.q", here)]);
+            let doc = workspace.get(&uri("b.q")).expect("b.q");
+            let got = flagged(doc, &workspace, "write `.n.k`");
+            assert_eq!(got, warns, "other file {other:?}");
+        }
+    }
+
+    /// q 4.1 signals the name flagged in each `CLAUSE_READS` row when the root
+    /// calls its function, or runs it if there is none.
+    #[test]
+    fn clause_namespace_matches_q() {
+        let Some(q) = q_test_support::q_bin() else {
+            eprintln!("skipping: no q binary (set Q_BIN)");
+            return;
+        };
+        for (row, flagged) in CLAUSE_READS {
+            let script =
+                format!("{CLAUSE_SETUP}{row}\n\\d .\n-1 @[{{.n.f 1;\"ok\"}};0;{{\"'\",x}}];");
+            let stdout = q_test_support::run_q(&q, &script).unwrap_or_else(|e| panic!("{e}"));
+            let want = flagged.first().map_or("ok".into(), |n| format!("'{n}"));
+            assert_eq!(stdout.trim(), want, "row {row:?}");
         }
     }
 

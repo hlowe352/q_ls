@@ -33,7 +33,8 @@
 //!   column. An implicit `y` or `z` read only there is no parameter:
 //!   `{select from t where a<y}` takes one argument and reads the global `y`.
 //!   A lambda's clause reads a global in the namespace current where it
-//!   runs (the query is built then), which q-ls takes to be the lambda's.
+//!   runs (the query is built then), which q-ls takes to be the lambda's
+//!   (its diagnostics warn where the two surely differ).
 //!
 //! Builtins and the column names a query or table constructor makes or
 //! deletes (`b` of `select b:a from t`, `delete b from t`) are not names.
@@ -176,6 +177,8 @@ pub struct Bindings {
     /// Each lambda a global definition makes a function from, sorted by
     /// position.
     functions: Vec<Function>,
+    /// Where code spells each name as a column's ([`Bindings::columns`]).
+    columns: HashMap<SmolStr, Vec<u32>>,
 }
 
 /// A lambda a global definition makes a function from.
@@ -225,6 +228,18 @@ impl Bindings {
             .find(|&&d| d <= at)
             .or_else(|| defs.iter().find(|&&d| d > at))
             .copied()
+    }
+
+    /// Where code spells `name` as a column's may be: an entry of a table, a
+    /// dictionary or a query (`name:v`, or the `name` of `([]name)`), or a
+    /// symbol, which an amend, a functional query or `xcol` may take, but not
+    /// one q evaluates as a global (`` value`name ``). A
+    /// column that code adds to a table is spelled so, unless it is named by
+    /// a string or by data; the one a query names after what it reads
+    /// (`select name from t`) doesn't count.
+    #[must_use]
+    pub fn columns(&self, name: &str) -> &[u32] {
+        self.columns.get(name).map_or(&[], Vec::as_slice)
     }
 
     /// What q's dot notation certainly does with the value the definition
@@ -322,6 +337,24 @@ mod tests {
             globals.contains(&".proc.cp") && !globals.contains(&"cp"),
             "{globals:?}"
         );
+    }
+
+    #[test]
+    fn columns_spelled() {
+        // Whether each spells a column `b`.
+        #[rustfmt::skip]
+        let cases = [
+            ("([]b:1 2)", true), ("([b:1 2]a:3 4)", true), ("([]a;b)", true), ("([]a:b)", false),
+            ("([b:1])", true), ("([b;a:1])", true), ("([a:b])", false),
+            ("update b:1 from t", true), ("select by b:a from t", true),
+            ("select b from t", false), ("b:1; b", false),
+            ("t[`b]:1", true), ("`a`b xcol t", true), ("(`a;`b)", true), ("@[`.n.t;`b;:;1]", true),
+            ("`b[1]", false), ("value`b", false), ("@[value;`b;0]", false), ("value(`b;1)", false),
+            ("value(`a;`b)", true), ("`.n.b", false), ("\"b\"", false),
+        ];
+        for (src, want) in cases {
+            assert_eq!(!bindings(src).columns("b").is_empty(), want, "{src}");
+        }
     }
 
     #[test]
