@@ -361,6 +361,7 @@ impl Builder {
         // Iterative DFS: real q files nest deeper than the default stack.
         enum Step {
             Visit(SyntaxNode),
+            Switch(SmolStr),
             Leave,
         }
         let mut work = vec![Step::Visit(root.clone())];
@@ -373,11 +374,15 @@ impl Builder {
                     stack.pop();
                     continue;
                 }
+                Step::Switch(new_ns) => {
+                    ns = new_ns;
+                    continue;
+                }
                 Step::Visit(node) => node,
             };
-            if let Some(new_ns) = namespace_change(&node) {
-                ns = new_ns;
-            }
+            // q evaluates the arguments, a trap's handler too, before the
+            // call that switches.
+            work.extend(namespace_change(&node).map(Step::Switch));
             if ast::is_line_statement(&node) {
                 view = ast::in_view_line(&node);
             }
@@ -784,23 +789,42 @@ fn applied(lit: &SyntaxNode) -> bool {
     })
 }
 
-/// The function applied to `node` alone: `f` of `f x`, `f[x]` or `f@x`.
+/// The function applied to `node` alone ([`application`]), unless trapped:
+/// a trap may try a name that isn't defined (`` @[value;`.a.b;0] ``).
 fn sole_function(node: &SyntaxNode) -> Option<SyntaxNode> {
     let around = ast::outer(node)?;
-    match around.kind() {
-        SyntaxKind::ApplyExpr => Apply::cast(around)
-            .filter(|a| a.arg().as_ref() == Some(node))?
-            .callee(),
-        SyntaxKind::ArgList => Call::of_arg(node)
-            .filter(|(c, _)| c.args().len() == 1)?
-            .0
-            .callee(),
-        SyntaxKind::BinExpr => Binary::cast(around)
-            .filter(|b| {
-                b.verb().is_some_and(|v| v.to_string() == "@")
-                    && b.right().map(|r| unparen(&r)).as_ref() == Some(node)
-            })?
-            .left(),
+    let applying = match around.kind() {
+        SyntaxKind::ArgList => around.parent()?,
+        _ => around,
+    };
+    let (f, x) = application(&applying)?;
+    (x == *node && Amend::cast(applying).is_none()).then_some(f)
+}
+
+/// The function `node` applies to one argument, and the argument, without
+/// parentheses: `f` and `x` of `f x`, `f[x]`, `f@x`, `@[f;x]` and the trap
+/// `@[f;x;e]`. Where `f` is data, these index or amend it instead.
+fn application(node: &SyntaxNode) -> Option<(SyntaxNode, SyntaxNode)> {
+    match node.kind() {
+        SyntaxKind::ApplyExpr => {
+            let apply = Apply::cast(node.clone())?;
+            Some((apply.callee()?, apply.arg()?))
+        }
+        SyntaxKind::BinExpr => {
+            let bin = Binary::cast(node.clone())
+                .filter(|b| b.verb().is_some_and(|v| v.kind() == SyntaxKind::At))?;
+            Some((unparen(&bin.left()?), unparen(&bin.right()?)))
+        }
+        SyntaxKind::IndexExpr => {
+            let call = Call::cast(node.clone())?;
+            match call.args().as_slice() {
+                [Some(x)] => Some((call.callee()?, unparen(x))),
+                [Some(f), Some(x)] | [Some(f), Some(x), Some(_)] if word(call.callee(), &["@"]) => {
+                    Some((unparen(f), unparen(x)))
+                }
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -808,7 +832,8 @@ fn sole_function(node: &SyntaxNode) -> Option<SyntaxNode> {
 /// Is `node` one of `words` alone: a name or a verb, not `value[d]`?
 fn word(node: Option<SyntaxNode>, words: &[&str]) -> bool {
     node.filter(|n| matches!(n.kind(), SyntaxKind::IdentExpr | SyntaxKind::VerbExpr))
-        .is_some_and(|n| words.contains(&n.text().to_string().trim()))
+        .and_then(|n| first_token(&n))
+        .is_some_and(|t| words.contains(&t.text()))
 }
 
 /// A global that a functional [`Amend`] changes, named by the symbol
@@ -860,29 +885,22 @@ fn amended_namespace(amend: &Amend) -> Option<SmolStr> {
     }
 }
 
-/// The namespace `node` switches to: `\d .ns` / `\d .`, or
-/// `system "d .ns"`. A bare `\d` (`system "d"`) only shows the current
-/// one, and `\d.ns` is a shell command: `d` takes its namespace after a
-/// blank, and only the first word (`\d .ns x` is `\d .ns`). A newline is
-/// no blank: with ` x` on a line q joins to it, the namespace is `.ns` and
-/// a newline.
+/// The namespace `node` switches to: `\d .ns` / `\d .`, or `system`
+/// applied to `"d .ns"` (`application`). A bare `\d` (`system "d"`) only
+/// shows the current one, and `\d.ns` is a shell command: `d` takes its
+/// namespace after a blank, and only the first word (`\d .ns x` is
+/// `\d .ns`). A newline is no blank: with ` x` on a line q joins to it, the
+/// namespace is `.ns` and a newline.
 #[must_use]
 pub fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
-    let cmd = match node.kind() {
-        SyntaxKind::SystemCmdStmt => {
-            // q drops each line's `\r` before joining lines to a command.
-            let t = tokens(node).find(|t| t.kind() == SyntaxKind::SystemCmd)?;
-            t.text()[1..].replace("\r\n", "\n")
-        }
-        SyntaxKind::ApplyExpr => {
-            let apply = Apply::cast(node.clone())?;
-            let f = apply.callee_name()?;
-            if f.text() != "system" {
-                return None;
-            }
-            Literal::cast(apply.arg()?)?.chars()?
-        }
-        _ => return None,
+    let cmd = if node.kind() == SyntaxKind::SystemCmdStmt {
+        // q drops each line's `\r` before joining lines to a command.
+        let t = tokens(node).find(|t| t.kind() == SyntaxKind::SystemCmd)?;
+        t.text()[1..].replace("\r\n", "\n")
+    } else {
+        let (f, x) = application(node)?;
+        let command = Literal::cast(x)?.chars()?;
+        word(Some(f), &["system"]).then_some(command)?
     };
     let directive = cmd
         .strip_prefix('d')
