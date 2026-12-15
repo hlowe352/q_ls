@@ -126,11 +126,11 @@ fn after_symbol(tokens: &[LexedToken]) -> bool {
         .is_some_and(|t| matches!(t.kind, SyntaxKind::Symbol | SyntaxKind::FileSymbol))
 }
 
-/// Whether the last token is a blank: a `/` after one starts a comment.
-fn after_blank(tokens: &[LexedToken]) -> bool {
-    tokens
-        .last()
-        .is_some_and(|t| t.kind == SyntaxKind::Whitespace)
+/// Whether a `/` after `tokens` starts a comment: at the start of a line (a
+/// `k)` starts one) or after a blank.
+fn starts_comment(tokens: &[LexedToken]) -> bool {
+    use SyntaxKind as K;
+    (tokens.last()).is_none_or(|t| matches!(t.kind, K::Newline | K::KPrefix | K::Whitespace))
 }
 
 /// Whether `token`, first on its line, indents it: a blank other than a
@@ -144,142 +144,201 @@ pub(crate) fn indents(token: &LexedToken) -> bool {
 /// `\r` not before a newline (`\d\r.ns` is `\d .ns`).
 pub const COMMAND_BLANKS: [char; 3] = [' ', '\t', '\r'];
 
-/// Lex `source`, re-inserting the whitespace logos skips. Comments, DSL
-/// lines and system commands depend on line context the lexer can't see, so
-/// they are recognised here, before the text they cover is lexed:
-/// - a `#!` line first in the script is a shebang; elsewhere `#!` is `#`
-///   then `!`;
-/// - an indented line before the script's first column-0 code is a
-///   comment: q skips it, having no statement to join it to;
-/// - a column-0 `/` line opens a block comment closed by a column-0 `\` line;
-/// - outside one, a column-0 `\` line ends the script;
-/// - a `\r` not before a newline is a blank (it ends no line);
-/// - a `/` at line start or after a blank comments to end of line;
-/// - a column-0 `k)` is a `KPrefix`, the k code after it lexed as q's, as
-///   if at column 0 (`k)\d .ns` is a command, `k)/ c` a comment);
-/// - `p)` at line start, or `k)` indented, makes the rest of the line a
-///   `DslLine`, with the lines q joins to it at column 0 ([`joined_len`]);
-/// - any other column-0 `\` line is a system command (`\l f.q`, `\:`,
-///   `\\x`) with the lines q joins to it, or exit if it is `\\` alone
-///   (trailing blanks aside) with no line joined, or `\\` before a blank and
-///   more text. After an exit the rest of the text is a comment, as after
-///   the terminator; a `\` elsewhere is the scan adverb (`x+\y`, `x+ \y`), or
-///   with `:` each-left;
-/// - a symbol starts with `_` only touching a symbol before it (`` `a`_b ``):
-///   elsewhere `` `_a `` is the null symbol, then `_` and `a`;
-/// - a `-` before a word that starts like a number is its sign unless it
-///   follows a noun, and q reads the two as one word: a bad one unless it is
-///   a literal that takes a sign (`x -1b`, `x -0:`, `x -1a` are errors);
-/// - a clock word takes the kind q types it as ([`clock_kind`]).
+/// Where the next token starts, and what stands before it.
+struct Place<'a> {
+    source: &'a str,
+    /// Where the lexer is: the token starts there, or past the blanks there.
+    pos: usize,
+    start: usize,
+    /// The tokens before it, blanks included.
+    tokens: &'a [LexedToken],
+    /// Has any code been lexed?
+    code: bool,
+}
+
+impl<'a> Place<'a> {
+    fn rest(&self) -> &'a str {
+        &self.source[self.start..]
+    }
+
+    /// The rest of the line. Read it only where a rule needs it: read for
+    /// every token, it made a long line quadratic.
+    fn line(&self) -> &'a str {
+        let rest = self.rest();
+        let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
+        line.strip_suffix('\r').unwrap_or(line)
+    }
+
+    /// The kind and length of the token here, if the start of a line makes
+    /// it one:
+    /// - an indented line before the script's first column-0 code is a
+    ///   comment: q skips it, having no statement to join it to;
+    /// - a `#!` line first in the script is a shebang; elsewhere `#!` is `#`
+    ///   then `!`;
+    /// - a column-0 `/` line opens a block comment closed by a column-0 `\`
+    ///   line;
+    /// - outside one, a column-0 `\` line ends the script;
+    /// - any other column-0 `\` line is a [command](command_token);
+    /// - a column-0 `k)` is a `KPrefix`, the k code after it lexed as q's, as
+    ///   if at column 0 (`k)\d .ns` is a command, `k)/ c` a comment);
+    /// - `p)`, or `k)` indented, makes the rest of the line a `DslLine`, with
+    ///   the lines q joins to it at column 0 ([`joined_len`]).
+    fn line_token(&self) -> Option<(SyntaxKind, usize)> {
+        // A `k)` starts a q line for the k code after it, though not a line
+        // of text: `k)/` opens no block comment, `k)\` ends no script.
+        let new_line = self.pos == 0 || self.source[..self.pos].ends_with('\n');
+        let after_k = (self.tokens.last()).is_some_and(|t| t.kind == SyntaxKind::KPrefix);
+        if !new_line && !after_k {
+            return None;
+        }
+        let rest = self.rest();
+        let col0 = self.start == self.pos;
+        let text_col0 = new_line && col0;
+        if new_line && !col0 && !self.code && !self.line().is_empty() {
+            Some((SyntaxKind::LineComment, self.line().len()))
+        } else if self.start == 0 && rest.starts_with("#!") {
+            Some((SyntaxKind::Shebang, self.line().len()))
+        } else if text_col0 && self.line().trim_end() == "/" {
+            Some((SyntaxKind::CommentBlock, block_comment_len(rest)))
+        } else if text_col0 && self.line().trim_end() == "\\" {
+            Some((SyntaxKind::CommentBlock, rest.len()))
+        } else if col0 && rest.starts_with('\\') {
+            Some(command_token(rest, self.line()))
+        } else if col0 && rest.starts_with("k)") {
+            Some((SyntaxKind::KPrefix, 2))
+        } else if rest.starts_with("k)") || rest.starts_with("p)") {
+            let len = if col0 {
+                joined_len(rest)
+            } else {
+                self.line().len()
+            };
+            Some((SyntaxKind::DslLine, len))
+        } else {
+            None
+        }
+    }
+
+    /// The kind and length of the token here, not a [line's](Self::line_token),
+    /// if what stands before it makes it one:
+    /// - after an exit the rest of the text is a comment, as after the
+    ///   terminator: q never reads it;
+    /// - a `\r` not before a newline is a blank (it ends no line);
+    /// - a `/` at line start or after a blank comments to the end of the
+    ///   line;
+    /// - a `\` is the scan adverb (`x+\y`, `x+ \y`), or with `:` each-left;
+    /// - a symbol starts with `_` only touching a symbol before it
+    ///   (`` `a`_b ``): elsewhere `` `_a `` is the null symbol, then `_` and
+    ///   `a`.
+    fn inner_token(&self) -> Option<(SyntaxKind, usize)> {
+        let rest = self.rest();
+        let exited = (self.tokens.last()).is_some_and(|t| t.kind == SyntaxKind::Exit);
+        if exited && !rest.is_empty() {
+            Some((SyntaxKind::CommentBlock, rest.len()))
+        } else if rest.starts_with('\r') && !rest.starts_with("\r\n") {
+            Some((SyntaxKind::Whitespace, 1))
+        } else if rest.starts_with('/') && starts_comment(self.tokens) {
+            Some((SyntaxKind::LineComment, self.line().len()))
+        } else if rest.starts_with('\\') && !rest.starts_with("\\:") {
+            Some((SyntaxKind::Backslash, 1))
+        } else if rest.starts_with("`_") && !after_symbol(self.tokens) {
+            Some((SyntaxKind::Symbol, 1))
+        } else {
+            None
+        }
+    }
+}
+
+/// The kind and length of the column-0 `\` line opening `rest`, whose first
+/// line is `line`: a system command (`\l f.q`, `\:`, `\\x`) with the lines q
+/// joins to it, or exit if it is `\\` alone (trailing blanks aside, a bare
+/// `\r` one of them) with no line joined, or `\\` before a blank and more
+/// text.
+fn command_token(rest: &str, line: &str) -> (SyntaxKind, usize) {
+    let len = joined_len(rest);
+    let first = line.trim_end_matches('\r');
+    let exit = first.strip_prefix("\\\\").is_some_and(|arg| {
+        if arg.trim_matches(COMMAND_BLANKS).is_empty() {
+            len == first.len()
+        } else {
+            arg.starts_with(COMMAND_BLANKS)
+        }
+    });
+    let kind = if exit {
+        SyntaxKind::Exit
+    } else {
+        SyntaxKind::SystemCmd
+    };
+    (kind, len)
+}
+
+/// Is a `-` that ends `tokens` the sign of the word `text` after it? It is
+/// if `text` starts like a number, unless the `-` follows a noun (`x-1`,
+/// `f[a]-1` subtract; `x -1`, `x*-1` are literals).
+fn signs(tokens: &[LexedToken], text: &str) -> bool {
+    let mut before = tokens.iter().rev();
+    starts_number(text)
+        && before.next().is_some_and(|t| t.kind == SyntaxKind::Minus)
+        && !before.next().is_some_and(|t| ends_noun(t.kind))
+}
+
+/// Lex the next word by itself, with its sign: a `-` that [signs] it is
+/// taken from `tokens`, as q reads the two as one word, a bad one unless it
+/// is a literal that takes a sign (`x -1b`, `x -0:`, `x -1a` are errors).
+fn next_word(
+    lexer: &mut logos::Lexer<'_, q_lexer::Token>,
+    tokens: &mut Vec<LexedToken>,
+) -> Option<LexedToken> {
+    let mut kind = lexer
+        .next()?
+        .map_or(SyntaxKind::Error, SyntaxKind::from_token);
+    let source = lexer.source();
+    let start = lexer.span().start;
+    let sign = signs(tokens, lexer.slice());
+    if sign {
+        tokens.pop();
+        if let Some((signed, len)) = signed_word(&source[start..]) {
+            lexer.bump(len - lexer.slice().len());
+            kind = signed;
+        }
+    }
+    let word = &source[start - usize::from(sign)..lexer.span().end];
+    let kind = word_kind(kind, lexer.slice(), sign, word);
+    Some(LexedToken::new(kind, word))
+}
+
+/// Lex `source`, re-inserting the whitespace logos skips. A token whose kind
+/// depends on where it stands, which the lexer can't see, is recognised
+/// before the text it covers is lexed: by where its line starts
+/// ([`Place::line_token`]), then by what is before it
+/// ([`Place::inner_token`]). Any other is a word ([`next_word`]), with its
+/// sign.
 pub(crate) fn lex(source: &str) -> Vec<LexedToken> {
     let mut tokens = Vec::new();
-    // Has any code been lexed?
     let mut code = false;
     let mut lexer = q_lexer::Token::lexer(source);
     loop {
         let pos = lexer.span().end;
-        let rest = source[pos..].trim_start_matches([' ', '\t']);
-        let start = source.len() - rest.len();
+        let start = source.len() - source[pos..].trim_start_matches([' ', '\t']).len();
         if start > pos {
             tokens.push(LexedToken::new(SyntaxKind::Whitespace, &source[pos..start]));
         }
-        // The rest of the line, read only where needed: read for every token,
-        // it made a long line quadratic.
-        let line = || {
-            let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
-            line.strip_suffix('\r').unwrap_or(line)
+        let place = Place {
+            source,
+            pos,
+            start,
+            tokens: &tokens,
+            code,
         };
-        // A `k)` starts a q line for the k code after it, though not a line
-        // of text: `k)/` opens no block comment, `k)\` ends no script.
-        let new_line = pos == 0 || source[..pos].ends_with('\n');
-        let line_start = new_line || tokens.last().is_some_and(|t| t.kind == SyntaxKind::KPrefix);
-        let (text_col0, col0) = (new_line && start == pos, line_start && start == pos);
-        let special = if new_line && !text_col0 && !code && !line().is_empty() {
-            Some((SyntaxKind::LineComment, line().len()))
-        } else if rest.starts_with('\r') && !rest.starts_with("\r\n") {
-            Some((SyntaxKind::Whitespace, 1))
-        } else if start == 0 && rest.starts_with("#!") {
-            Some((SyntaxKind::Shebang, line().len()))
-        } else if text_col0 && line().trim_end() == "/" {
-            Some((SyntaxKind::CommentBlock, block_comment_len(rest)))
-        } else if text_col0 && line().trim_end() == "\\" {
-            Some((SyntaxKind::CommentBlock, rest.len()))
-        } else if col0 && rest.starts_with('\\') {
-            // q exits at `\\` alone with no line joined, or before a blank
-            // and more text; a bare `\r` is a blank there.
-            let len = joined_len(rest);
-            let first = line().trim_end_matches('\r');
-            let exit = first.strip_prefix("\\\\").is_some_and(|arg| {
-                if arg.trim_matches(COMMAND_BLANKS).is_empty() {
-                    len == first.len()
-                } else {
-                    arg.starts_with(COMMAND_BLANKS)
-                }
-            });
-            if exit {
-                // q never reads the text after an exit: it is a comment,
-                // as after the terminator.
-                tokens.push(LexedToken::new(SyntaxKind::Exit, &rest[..len]));
-                if len < rest.len() {
-                    tokens.push(LexedToken::new(SyntaxKind::CommentBlock, &rest[len..]));
-                }
-                return tokens;
-            }
-            Some((SyntaxKind::SystemCmd, len))
-        } else if rest.starts_with('/') && (line_start || after_blank(&tokens)) {
-            Some((SyntaxKind::LineComment, line().len()))
-        } else if col0 && rest.starts_with("k)") {
-            Some((SyntaxKind::KPrefix, 2))
-        } else if line_start && (rest.starts_with("k)") || rest.starts_with("p)")) {
-            let len = if col0 { joined_len(rest) } else { line().len() };
-            Some((SyntaxKind::DslLine, len))
-        } else if !col0 && rest.starts_with('\\') && !rest.starts_with("\\:") {
-            Some((SyntaxKind::Backslash, 1))
-        } else if rest.starts_with("`_") && !(start == pos && after_symbol(&tokens)) {
-            Some((SyntaxKind::Symbol, 1))
-        } else {
-            None
-        };
-        if let Some((kind, len)) = special {
-            tokens.push(LexedToken::new(kind, &rest[..len]));
-            code |= !kind.is_trivia();
+        let token = if let Some((kind, len)) = place.line_token().or_else(|| place.inner_token()) {
             lexer.bump(start - pos + len);
-        } else if let Some(result) = lexer.next() {
-            let mut kind = result.map_or(SyntaxKind::Error, SyntaxKind::from_token);
-            let mut span = lexer.span();
-            // `-` right before a word that starts like a number is its sign
-            // unless it follows a noun (`x-1`, `f[a]-1` subtract; `x -1`,
-            // `x*-1` are literals).
-            let text = &source[span.clone()];
-            let sign = starts_number(text)
-                && tokens.last().is_some_and(|t| t.kind == SyntaxKind::Minus)
-                && !tokens
-                    .iter()
-                    .rev()
-                    .nth(1)
-                    .is_some_and(|t| ends_noun(t.kind));
-            if sign {
-                tokens.pop();
-                if let Some((word, len)) = signed_word(&source[span.start..]) {
-                    lexer.bump(len - span.len());
-                    (kind, span) = (word, lexer.span());
-                }
-            }
-            let text = &source[span.clone()];
-            let kind = word_kind(
-                kind,
-                text,
-                sign,
-                &source[span.start - usize::from(sign)..span.end],
-            );
-            tokens.push(LexedToken::new(
-                kind,
-                &source[span.start - usize::from(sign)..span.end],
-            ));
-            code |= !kind.is_trivia();
+            LexedToken::new(kind, &source[start..start + len])
+        } else if let Some(word) = next_word(&mut lexer, &mut tokens) {
+            word
         } else {
             return tokens;
-        }
+        };
+        code |= !token.kind.is_trivia();
+        tokens.push(token);
     }
 }
 
