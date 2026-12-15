@@ -1,0 +1,139 @@
+//! Which backtick symbols name a global: one that is assigned, amended or
+//! applied, or is a query's table.
+
+use q_parser::ast::{self, Amend, Application, Binary, Literal, unparen};
+use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken};
+use smol_str::SmolStr;
+
+use super::Role;
+use super::value::Value;
+use crate::syntax::{first_token, word};
+
+/// A backtick symbol that names a global ([`named_symbol`]).
+pub(super) struct NamedSymbol {
+    pub(super) token: SyntaxToken,
+    pub(super) role: Role,
+    /// What it is given, when the whole of it is replaced.
+    pub(super) value: Option<Value>,
+    /// The namespace it is in, when the code says (`` @[`.ns;`a;…] ``).
+    pub(super) ns: Option<SmolStr>,
+}
+
+/// A backtick symbol naming a global, with its role: the table of a qSQL
+/// `from` (a use), the first argument of `set`, `upsert` or `insert`, which
+/// assign it (`` `t upsert x ``, `` set[`a;1] ``), or a global a
+/// [functional amend](amended) changes. For `set`, which replaces the value
+/// (`upsert` and `insert` add rows), and an amend that replaces it whole,
+/// also the value. `` `. `` and `` `.. `` name no global.
+pub(super) fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
+    let symbol = Literal::cast(lit.clone())?;
+    let name = symbol
+        .symbol()
+        .filter(|s| !matches!(s.as_str(), "" | "." | ".."))?;
+    let token = symbol.token()?;
+    if let Some(named) = amended(lit, &token, &name) {
+        return Some(named);
+    }
+    let named = |role, value| NamedSymbol {
+        token: token.clone(),
+        role,
+        value,
+        ns: None,
+    };
+    // Only a qualified symbol names one global wherever it runs.
+    if name.starts_with('.') && applied(lit) {
+        return Some(named(Role::Use, None));
+    }
+    // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q, and
+    // an item of a vector is no operand or argument, so the match rejects it.
+    let (verb, value) = match ast::outer(lit)? {
+        around if around.kind() == SyntaxKind::FromClause => return Some(named(Role::Use, None)),
+        // `` `t verb x ``, `` (`t) verb x ``
+        around if around.kind() == SyntaxKind::BinExpr => {
+            let bin = Binary::cast(around)
+                .filter(|b| b.left().map(|l| unparen(&l)).as_ref() == Some(lit))?;
+            (bin.verb()?.into_token()?, bin.right())
+        }
+        // `` set `t `` is an error: `set` is infix
+        around if around.kind() == SyntaxKind::ApplyExpr => return None,
+        // `` verb[`t;x] ``, `` .[verb;(`t;x)] ``, with `verb` a name: not
+        // `(set 1)[`t]`
+        _ => {
+            let (call, 0) = Application::of_arg(lit)? else {
+                return None;
+            };
+            let name = Some(call.function).filter(|f| f.kind() == SyntaxKind::IdentExpr)?;
+            (first_token(&name)?, call.args.into_iter().nth(1).flatten())
+        }
+    };
+    let set = verb.text() == "set";
+    (set || matches!(verb.text(), "upsert" | "insert"))
+        .then(|| named(Role::Amend, set.then(|| Value::of(value.as_ref()))))
+}
+
+/// Is the symbol `lit` applied, which reads the global it names? It is
+/// the function of an [`Application`], or what `value`, `get`, `eval` or
+/// `reval` evaluates: the symbol (`` value `f ``) or the first item of a
+/// list (`` value(`f;x) ``). Not in a trap, which may try a name that isn't
+/// defined (`` @[value;`.a.b;0] ``).
+fn applied(lit: &SyntaxNode) -> bool {
+    let evaluated = |n: &SyntaxNode| {
+        Application::of_arg(n).is_some_and(|(a, _)| {
+            !a.trapped && a.args.len() == 1 && word(&a.function, &["value", "get", "eval", "reval"])
+        })
+    };
+    let first = |list: &SyntaxNode| ast::slots(list)[0].as_ref().map(unparen).as_ref() == Some(lit);
+    Application::of_function(lit).is_some_and(|a| !a.trapped)
+        || evaluated(lit)
+        || ast::outer(lit)
+            .is_some_and(|l| l.kind() == SyntaxKind::ListExpr && first(&l) && evaluated(&l))
+}
+
+/// A global that a functional [`Amend`] changes, named by the symbol
+/// `token` of `lit`: the amend's target (`` @[`a;0;neg] ``), or,
+/// where that is a [namespace](amended_namespace), each symbol of the
+/// index, which names an entry of it (`` @[`.;`f;:;v] `` is root `f`,
+/// `` @[`.ns;`a`b;…] `` is `.ns.a` and `.ns.b`); a symbol holding a `.`
+/// names an entry no name reads, as q reads a dotted name as a path
+/// (`` @[`.ns;`.x;…] `` makes no `.x`, `` @[`.;`c.d;…] `` no `c.d`). A
+/// namespace indexed by
+/// anything else is itself the global changed (`` @[`.ns;k;:;v] ``): its
+/// entry can't be named. The value is known where the amend assigns the
+/// whole of it: `` .[`f;();:;v] ``, `` @[`.;`f;:;v] ``. Even an amend that
+/// selects no item changes the global, defining it as `()` if it is
+/// undefined (`` @[`p;();:;1] ``).
+fn amended(lit: &SyntaxNode, token: &SyntaxToken, name: &str) -> Option<NamedSymbol> {
+    // A symbol vector's item is an entry name; anything else is the
+    // argument itself.
+    let vector = ast::vector_of(lit);
+    let (amend, i) = Amend::of_arg(vector.as_ref().unwrap_or(lit))?;
+    // Whether it replaces the whole global, and whether the value is the
+    // global's, not an item's of a vector the index names.
+    let (whole, known, ns) = match (i, amended_namespace(&amend)) {
+        (0, None) if vector.is_none() => (amend.selects_all(), true, None),
+        (1, Some(ns)) if !name.contains('.') => (true, vector.is_none(), Some(ns)),
+        _ => return None,
+    };
+    Some(NamedSymbol {
+        token: token.clone(),
+        role: Role::Amend,
+        value: (whole && amend.assigns()).then(|| Value::of(amend.value().filter(|_| known))),
+        ns,
+    })
+}
+
+/// The namespace whose entries `amend`'s index names: its target `` `. ``
+/// (the root) or a name starting with `.`, which `@` indexes by symbols
+/// (`` @[`.ns;`a`b;…] ``). q rejects `` `.. `` there, and `.` with a symbol
+/// index (`` .[`.ns;`a;…] ``).
+fn amended_namespace(amend: &Amend) -> Option<SmolStr> {
+    if amend.is_deep() || ast::symbols(amend.index()).is_none() {
+        return None;
+    }
+    let target = Literal::cast(amend.target().clone())?.symbol()?;
+    match target.as_str() {
+        "." => Some(SmolStr::default()),
+        ns if ns.starts_with('.') && ns != ".." => Some(SmolStr::new(ns)),
+        _ => None,
+    }
+}

@@ -39,7 +39,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 
 # q semantics
 
-Check behaviour against a real q 4.1 before changing it: intuition about q edge cases is often wrong, and q-ls's own diagnostics never settle a question about q. `cargo qcheck file.q` (or the source on stdin) shows whether q runs it or where it signals, beside q-ls's errors; `parse` shows structure only (run a form with `value` to see what it does); `-4!"text"` shows where q's tokenizer splits words. Each rule is documented where it is implemented: line context in `lex.rs`, literals in `crates/lexer`, grammar in `grammar/` (what q rejects in a well-formed tree in `validate.rs`), names in `binder.rs`, signals in `diagnostics.rs`. The ones easiest to get wrong, each of which q has caught:
+Check behaviour against a real q 4.1 before changing it: intuition about q edge cases is often wrong, and q-ls's own diagnostics never settle a question about q. `cargo qcheck file.q` (or the source on stdin) shows whether q runs it or where it signals, beside q-ls's errors; `parse` shows structure only (run a form with `value` to see what it does); `-4!"text"` shows where q's tokenizer splits words. Each rule is documented where it is implemented: line context in `lex.rs`, literals in `crates/lexer`, grammar in `grammar/` (what q rejects in a well-formed tree in `validate.rs`), names in `binder.rs` (its walk, the symbols that name globals, namespaces and values in `binder/`), signals in `diagnostics.rs`. The ones easiest to get wrong, each of which q has caught:
 
 - Right to left with no precedence and no prefix verbs (`-x` is an error). Never add precedence.
 - No closures. A name is local iff it is a parameter or the target of a plain `name:` in that lambda.
