@@ -21,6 +21,7 @@ mod scan;
 mod semantic;
 #[cfg(test)]
 mod snapshots;
+mod state;
 mod symbols;
 mod workspace_index;
 mod workspace_symbols;
