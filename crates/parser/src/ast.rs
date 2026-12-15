@@ -580,6 +580,17 @@ pub fn runs(node: &SyntaxNode) -> Runs {
     if maybe { Runs::Maybe } else { Runs::Always }
 }
 
+/// Is `kind` a part of a qSQL query that q builds a parse tree from rather
+/// than compiling it: its columns, groups, order or `where`
+/// (`select[n;>c] a by b from t where d`; not its `from` or `n`)?
+#[must_use]
+pub fn is_query_clause(kind: K) -> bool {
+    matches!(
+        kind,
+        K::ColumnList | K::ByClause | K::OrderClause | K::WhereClause
+    )
+}
+
 /// Is the top-level statement `stmt` part of a view's body: on a q line
 /// (with the indented lines that continue it) whose first thing is a
 /// [view](Assign::is_view)? Its body runs to the line's end only when the

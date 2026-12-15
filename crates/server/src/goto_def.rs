@@ -102,6 +102,8 @@ pub mod tests {
         "»b:5;\nf:{select a:b:c from t; «b}",                // an inner `b:` in a column assigns nothing
         "»b:5;\nf:{update a:(b:c) from t where d:e; «b}",
         "f:{select[»k:1] from t; «k}",                        // a limit's count is ordinary code
+        "»a:1;\nf:{select from t where c in exec c from a:t; «a}", // a query in a clause declares nothing
+        "f:{»n:1; select from t where c in exec c from select[«n] from t}", // ...and reads like one
         "»m:1;\nselect[«m;>c] from t",
         "`a`b set 1 2;\n«a",                               // a vector names no table
         "`a`b upsert ([]c:1);\n«a",                        // ...for any verb

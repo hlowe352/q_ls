@@ -337,7 +337,7 @@ fn ranks_match_q() {
 /// × a read outside the query (before or after, of `N` or another
 /// implicit parameter).
 fn clause_cases() -> Vec<(String, usize)> {
-    const SHAPES: [&str; 9] = [
+    const SHAPES: [&str; 11] = [
         "exec N from t",
         "exec first v from select v:c+N from t",
         "count select from t where c<N",
@@ -347,6 +347,8 @@ fn clause_cases() -> Vec<(String, usize)> {
         "exec first c from select[>c mod N] from t",
         "exec N from select from t",
         "exec first {N} each c from t",
+        "count select from t where c<=-1+exec count i from N#t", // a nested query's `from`
+        "count select from t where c<=-1+exec count i from select[N] from 101#t", // ...and count
     ];
     let sets = [("", ""), ("N:7;", ""), ("if[1b;N:7];", ""), ("", "N:7;")];
     let reads = [("", ""), ("N;", ""), ("", "N;"), ("z;", ""), ("", "y;")];
