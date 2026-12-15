@@ -8,7 +8,8 @@ use crate::document::Document;
 use crate::syntax::{first_token, lambda_at};
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::SyntaxKind;
-use q_parser::ast::{Call, Lambda, compile_order, slots};
+use q_parser::ast::{Call, Lambda, slots};
+use q_parser::execution::compile_order;
 use std::collections::HashSet;
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, Range};
 

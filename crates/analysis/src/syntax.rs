@@ -28,7 +28,7 @@ pub fn code_range(node: &SyntaxNode) -> TextRange {
 
 /// Is `node` in qSQL row context, where a bare name reads the table's
 /// column if it has one? True under a query's columns, groups, order or
-/// `where` ([`is_query_clause`](q_parser::ast::is_query_clause)), at any
+/// `where` ([`is_query_clause`](q_parser::execution::is_query_clause)), at any
 /// depth up to its lambda: q builds a parse tree from all of it, a query
 /// nested there included (`where c in exec c from a` reads `a` like a
 /// column). A query's own `from` and the count of `select[n]` are ordinary
@@ -38,7 +38,7 @@ pub fn code_range(node: &SyntaxNode) -> TextRange {
 pub fn in_row_context(node: &SyntaxNode) -> bool {
     node.ancestors()
         .take_while(|n| n.kind() != SyntaxKind::Lambda)
-        .any(|n| q_parser::ast::is_query_clause(n.kind()))
+        .any(|n| q_parser::execution::is_query_clause(n.kind()))
 }
 
 /// The innermost lambda around the token starting at `offset` under

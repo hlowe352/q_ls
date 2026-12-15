@@ -11,7 +11,7 @@
 //!   in that lambda's body: q fixes locals when a lambda compiles, and a
 //!   lambda never sees an enclosing lambda's names.
 //! - Every other name is a **global**, qualified by the `\d` namespace in
-//!   effect where q runs it ([`q_parser::ast::run_order`]), or for a lambda's names
+//!   effect where q runs it ([`q_parser::execution::run_order`]), or for a lambda's names
 //!   where its q line starts, as q compiles a line before running it. Inside
 //!   `\d .ns` a bare `a` means `.ns.a` (root `a` is not visible), a name
 //!   starting with `.` is absolute, and only a top-level `name::` assigns
