@@ -866,7 +866,8 @@ fn amended_namespace(amend: &Amend) -> Option<SmolStr> {
 /// blank, and only the first word (`\d .ns x` is `\d .ns`). A newline is
 /// no blank: with ` x` on a line q joins to it, the namespace is `.ns` and
 /// a newline.
-fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
+#[must_use]
+pub fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
     let cmd = match node.kind() {
         SyntaxKind::SystemCmdStmt => {
             // q drops each line's `\r` before joining lines to a command.

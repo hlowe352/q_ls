@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use q_analysis::binder::{Role, Symbol};
+use q_analysis::binder::{Role, Symbol, namespace_change};
 use q_analysis::syntax::code_range;
 use q_parser::ast::{Call, Lambda, unparen};
 use q_parser::{SyntaxKind, TextRange};
@@ -39,7 +39,26 @@ pub const RULES: &[Rule] = &[
         level: Level::Warning,
         check: unreachable,
     },
+    Rule {
+        id: "namespace-switch",
+        level: Level::Warning,
+        check: namespace_switches,
+    },
 ];
+
+/// Each switch into a namespace (`\d .ns`, `system "d .ns"`), after which
+/// a bare name means `.ns.name`: code that names its globals in full
+/// (`.ns.a`) reads the same wherever it runs. `\d .` and `system "d ."`,
+/// back to the root, are fine.
+fn namespace_switches(source: &Source) -> Vec<(TextRange, String)> {
+    (source.root.descendants())
+        .filter_map(|node| {
+            let ns = namespace_change(&node).filter(|ns| !ns.is_empty())?;
+            let message = format!("switches to `{ns}`: name its globals in full (`{ns}.a`)");
+            Some((code_range(&node), message))
+        })
+        .collect()
+}
 
 /// Each `a:` that assigns a local its lambda never uses. A functional
 /// query ([`Call::is_functional_query`]) reads the locals of the lambda
@@ -188,6 +207,23 @@ mod tests {
         ("{a:(:1); 2}", &[]),                                   // q returns, but only a statement's own is read
         ("{f:{:1; 2}; 3}", &["2"]),
     ];
+
+    /// `(source, the text of each namespace switch)`.
+    #[rustfmt::skip]
+    const SWITCHES: &[(&str, &[&str])] = &[
+        ("\\d .ns\na:1\n\\d .", &["\\d .ns"]),
+        ("system \"d .ns\"; system \"d .\"", &["system \"d .ns\""]),
+        ("f:{system \"d .ns\"}", &["system \"d .ns\""]),
+        ("\\d .", &[]), ("\\d", &[]), ("system \"d\"", &[]),         // the root, or show it
+        (".ns.a:1", &[]),
+    ];
+
+    #[test]
+    fn namespace_switches() {
+        for (src, want) in SWITCHES {
+            assert_eq!(found(src, "namespace-switch"), *want, "source {src:?}");
+        }
+    }
 
     #[test]
     fn unreachable() {

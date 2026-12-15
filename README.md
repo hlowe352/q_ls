@@ -67,7 +67,7 @@ nearest `.q-lint.toml` can turn off, raise, or add as q patterns:
 
 ```toml
 [rules]
-unused-local = "off"           # built-in: unused-local, repeated-param, unreachable
+unused-local = "off"           # built-in: unused-local, repeated-param, unreachable, namespace-switch
 
 [[rule]]
 id = "global-assign-in-lambda"
