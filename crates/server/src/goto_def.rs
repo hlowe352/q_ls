@@ -147,7 +147,13 @@ pub mod tests {
         "r: /c\n @[ /c\n system;\"d .ns\"]\n»a:1\n\\d .\n«.ns.a",
         "\\d .ns\nsystem[\"d .\"]\n»a:1\n«a",
         "»a:1\nsystem[\"d .ns\";]\n@[system;\"d .ns\";]\n«a",  // projections
-        "»a:1\n@[show;\"d .ns\"]\n.[system;\"d .ns\";{x}]\n«a",
+        "system . enlist \"d .ns\"\n»a:1\n\\d .\n«.ns.a",
+        ".[system;enlist \"d .ns\"]\n»a:1\n\\d .\n«.ns.a",
+        ".[(system);(enlist[\"d .ns\"]);{x}]\n»a:1\n\\d .\n«.ns.a",
+        "»a:1\n@[show;\"d .ns\"]\n.[system;\"d .ns\";{x}]\n«a",  // `.` takes a list
+        "»a:1\n.[system;(\"d .ns\";1);{x}]\n«a",              // of one argument
+        ".[set;(`»t;1)];\n«t", ".[set;(`»t;1);{x}];\n«t",        // `.` gives `set` both arguments
+        ".[upsert;enlist[`»t;1]];\n«t",
         "»a:1\nsystem[1] \"d .ns\"\n«a",                      // only `system` itself runs a command
         "system \"d .foo\\t\"\n»a:1\n\\d .\n«.foo.a",           // a string's escapes are decoded
         "\\d .ns x\n»a:1\n\\d .\n«.ns.a",                       // `\d` takes only the first word

@@ -38,7 +38,7 @@
 use std::collections::{HashMap, HashSet};
 
 use q_parser::ast::{
-    self, Amend, Apply, Assign, Binary, Call, Dict, Lambda, Literal, Select, Table, Target, unparen,
+    self, Amend, Application, Assign, Binary, Dict, Lambda, Literal, Select, Table, Target, unparen,
 };
 use q_parser::{COMMAND_BLANKS, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
 use smol_str::SmolStr;
@@ -730,8 +730,8 @@ fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
         ns: None,
     };
     // Only a qualified symbol names one global wherever it runs.
-    if applied(lit) {
-        return name.starts_with('.').then(|| named(Role::Use, None));
+    if name.starts_with('.') && applied(lit) {
+        return Some(named(Role::Use, None));
     }
     // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q, and
     // an item of a vector is no operand or argument, so the match rejects it.
@@ -743,15 +743,16 @@ fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
                 .filter(|b| b.left().map(|l| unparen(&l)).as_ref() == Some(lit))?;
             (bin.verb()?.into_token()?, bin.right())
         }
-        // `` verb[`t;x] ``, with `verb` a name: not `(set 1)[`t]`
+        // `` set `t `` is an error: `set` is infix
+        around if around.kind() == SyntaxKind::ApplyExpr => return None,
+        // `` verb[`t;x] ``, `` .[verb;(`t;x)] ``, with `verb` a name: not
+        // `(set 1)[`t]`
         _ => {
-            let (call, 0) = Call::of_arg(lit)? else {
+            let (call, 0) = Application::of_arg(lit)? else {
                 return None;
             };
-            (
-                call.callee_name()?,
-                call.args().into_iter().nth(1).flatten(),
-            )
+            let name = Some(call.function).filter(|f| f.kind() == SyntaxKind::IdentExpr)?;
+            (first_token(&name)?, call.args.into_iter().nth(1).flatten())
         }
     };
     let set = verb.text() == "set";
@@ -760,80 +761,27 @@ fn named_symbol(lit: &SyntaxNode) -> Option<NamedSymbol> {
 }
 
 /// Is the symbol `lit` applied, which reads the global it names? It is
-/// the function of an application (`` `f[x] ``, `` `f x ``, `` `f@x ``,
-/// `` `f . x ``, `` @[`f;x] ``, `` .[`f;x] ``), or what `value`, `get`,
-/// `eval` or `reval` evaluates: the symbol (`` value `f ``) or the first
-/// item of a list (`` value(`f;x) ``).
+/// the function of an [`Application`], or what `value`, `get`, `eval` or
+/// `reval` evaluates: the symbol (`` value `f ``) or the first item of a
+/// list (`` value(`f;x) ``). Not in a trap, which may try a name that isn't
+/// defined (`` @[value;`.a.b;0] ``).
 fn applied(lit: &SyntaxNode) -> bool {
-    let evaluated = |n: &SyntaxNode| word(sole_function(n), &["value", "get", "eval", "reval"]);
-    let first = |list: &SyntaxNode| ast::slots(list)[0].as_ref().map(unparen).as_ref() == Some(lit);
-    ast::outer(lit).is_some_and(|around| match around.kind() {
-        SyntaxKind::IndexExpr => Call::cast(around).and_then(|c| c.callee()).as_ref() == Some(lit),
-        SyntaxKind::ApplyExpr => {
-            Apply::cast(around).and_then(|a| a.callee()).as_ref() == Some(lit) || evaluated(lit)
-        }
-        SyntaxKind::BinExpr => {
-            Binary::cast(around).is_some_and(|b| {
-                b.left().map(|l| unparen(&l)).as_ref() == Some(lit)
-                    && b.verb()
-                        .is_some_and(|v| matches!(v.to_string().as_str(), "@" | "."))
-            }) || evaluated(lit)
-        }
-        SyntaxKind::ArgList => {
-            Call::of_arg(lit).is_some_and(|(call, i)| {
-                i == 0 && call.args().len() == 2 && word(call.callee(), &["@", "."])
-            }) || evaluated(lit)
-        }
-        SyntaxKind::ListExpr => first(&around) && evaluated(&around),
-        _ => false,
-    })
-}
-
-/// The function applied to `node` alone ([`application`]), unless trapped:
-/// a trap may try a name that isn't defined (`` @[value;`.a.b;0] ``).
-fn sole_function(node: &SyntaxNode) -> Option<SyntaxNode> {
-    let around = ast::outer(node)?;
-    let applying = match around.kind() {
-        SyntaxKind::ArgList => around.parent()?,
-        _ => around,
+    let evaluated = |n: &SyntaxNode| {
+        Application::of_arg(n).is_some_and(|(a, _)| {
+            !a.trapped && a.args.len() == 1 && word(&a.function, &["value", "get", "eval", "reval"])
+        })
     };
-    let (f, x) = application(&applying)?;
-    (x == *node && Amend::cast(applying).is_none()).then_some(f)
-}
-
-/// The function `node` applies to one argument, and the argument, without
-/// parentheses: `f` and `x` of `f x`, `f[x]`, `f@x`, `@[f;x]` and the trap
-/// `@[f;x;e]`. Where `f` is data, these index or amend it instead.
-fn application(node: &SyntaxNode) -> Option<(SyntaxNode, SyntaxNode)> {
-    match node.kind() {
-        SyntaxKind::ApplyExpr => {
-            let apply = Apply::cast(node.clone())?;
-            Some((apply.callee()?, apply.arg()?))
-        }
-        SyntaxKind::BinExpr => {
-            let bin = Binary::cast(node.clone())
-                .filter(|b| b.verb().is_some_and(|v| v.kind() == SyntaxKind::At))?;
-            Some((unparen(&bin.left()?), unparen(&bin.right()?)))
-        }
-        SyntaxKind::IndexExpr => {
-            let call = Call::cast(node.clone())?;
-            match call.args().as_slice() {
-                [Some(x)] => Some((call.callee()?, unparen(x))),
-                [Some(f), Some(x)] | [Some(f), Some(x), Some(_)] if word(call.callee(), &["@"]) => {
-                    Some((unparen(f), unparen(x)))
-                }
-                _ => None,
-            }
-        }
-        _ => None,
-    }
+    let first = |list: &SyntaxNode| ast::slots(list)[0].as_ref().map(unparen).as_ref() == Some(lit);
+    Application::of_function(lit).is_some_and(|a| !a.trapped)
+        || evaluated(lit)
+        || ast::outer(lit)
+            .is_some_and(|l| l.kind() == SyntaxKind::ListExpr && first(&l) && evaluated(&l))
 }
 
 /// Is `node` one of `words` alone: a name or a verb, not `value[d]`?
-fn word(node: Option<SyntaxNode>, words: &[&str]) -> bool {
-    node.filter(|n| matches!(n.kind(), SyntaxKind::IdentExpr | SyntaxKind::VerbExpr))
-        .and_then(|n| first_token(&n))
-        .is_some_and(|t| words.contains(&t.text()))
+fn word(node: &SyntaxNode, words: &[&str]) -> bool {
+    matches!(node.kind(), SyntaxKind::IdentExpr | SyntaxKind::VerbExpr)
+        && first_token(node).is_some_and(|t| words.contains(&t.text()))
 }
 
 /// A global that a functional [`Amend`] changes, named by the symbol
@@ -886,7 +834,7 @@ fn amended_namespace(amend: &Amend) -> Option<SmolStr> {
 }
 
 /// The namespace `node` switches to: `\d .ns` / `\d .`, or `system`
-/// applied to `"d .ns"` (`application`). A bare `\d` (`system "d"`) only
+/// applied to `"d .ns"` ([`Application`]). A bare `\d` (`system "d"`) only
 /// shows the current one, and `\d.ns` is a shell command: `d` takes its
 /// namespace after a blank, and only the first word (`\d .ns x` is
 /// `\d .ns`). A newline is no blank: with ` x` on a line q joins to it, the
@@ -898,9 +846,12 @@ pub fn namespace_change(node: &SyntaxNode) -> Option<SmolStr> {
         let t = tokens(node).find(|t| t.kind() == SyntaxKind::SystemCmd)?;
         t.text()[1..].replace("\r\n", "\n")
     } else {
-        let (f, x) = application(node)?;
-        let command = Literal::cast(x)?.chars()?;
-        word(Some(f), &["system"]).then_some(command)?
+        let call = Application::cast(node.clone())?;
+        let [Some(x)] = call.args.as_slice() else {
+            return None;
+        };
+        let command = Literal::cast(x.clone())?.chars()?;
+        word(&call.function, &["system"]).then_some(command)?
     };
     let directive = cmd
         .strip_prefix('d')
