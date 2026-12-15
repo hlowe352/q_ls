@@ -591,6 +591,45 @@ pub fn is_query_clause(kind: K) -> bool {
     )
 }
 
+/// The nodes under `node` that q compiles as code, in the order it compiles
+/// them: the statements of a script, a lambda or a block (`[a:1;a]`), and
+/// the arguments of a [control word](Call::control_word), left to right;
+/// the parts of anything else right to left, as q runs them (`a+a:1`
+/// assigns `a` before it reads it, and `f[a;b]` and `(a;b)` read `b`
+/// first). A [query clause](is_query_clause) is left out (q builds a parse
+/// tree from it), but not a lambda in one, which q
+/// compiles; nor is a lambda q can't close, which it never compiles.
+pub fn compile_order(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> + use<> {
+    // Each node with whether it is part of a query's parse tree.
+    let mut work = vec![(node.clone(), false)];
+    std::iter::from_fn(move || {
+        loop {
+            let (node, quoted) = work.pop()?;
+            let lambda = node.kind() == K::Lambda;
+            if lambda && node.last_token().is_none_or(|t| t.kind() != K::RBrace) {
+                continue;
+            }
+            let quoted = !lambda && quoted || is_query_clause(node.kind());
+            let forward = matches!(node.kind(), K::Root | K::Lambda | K::PrognExpr)
+                || (node.kind() == K::ArgList
+                    && node
+                        .parent()
+                        .and_then(Call::cast)
+                        .is_some_and(|c| c.control_word().is_some()));
+            // The stack pops the last pushed first.
+            if forward {
+                let last_first = std::iter::successors(node.last_child(), SyntaxNode::prev_sibling);
+                work.extend(last_first.map(|c| (c, quoted)));
+            } else {
+                work.extend(node.children().map(|c| (c, quoted)));
+            }
+            if !quoted {
+                return Some(node);
+            }
+        }
+    })
+}
+
 /// Is the top-level statement `stmt` part of a view's body: on a q line
 /// (with the indented lines that continue it) whose first thing is a
 /// [view](Assign::is_view)? Its body runs to the line's end only when the

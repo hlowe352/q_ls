@@ -2,8 +2,11 @@ use crate::binder::{Role, Symbol};
 use crate::builtins::in_builtin_namespace;
 use crate::config::Config;
 use crate::document::Document;
+use crate::syntax::first_token;
 use crate::workspace_index::WorkspaceIndex;
-use q_parser::ast::{Call, Lambda, slots};
+use q_parser::SyntaxKind;
+use q_parser::ast::{Call, Lambda, compile_order, slots};
+use std::collections::HashSet;
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, Range};
 
 /// Every diagnostic on `doc`, reading the other files of `workspace`.
@@ -16,6 +19,7 @@ pub fn compute_diagnostics(
         .chain(unresolved_reference_warnings(doc, workspace, config))
         .chain(dictionary_dot_warnings(doc, workspace))
         .chain(rank_warnings(doc, workspace))
+        .chain(unassigned_local_errors(doc))
         .collect()
 }
 
@@ -185,6 +189,40 @@ fn rank_warnings<'a>(
                     format!("takes {rank} argument{s}, given {args}: q signals 'rank"),
                 )
             })
+        })
+}
+
+/// q compiles code in order ([`compile_order`]) and rejects a lambda
+/// (`'a`, when the statement holding it runs) on reaching a use of a local
+/// before any `a:`: a read (`{a:a+1}`, `{b:a; a:1}`) or an amend
+/// (`{a+:1; a:2}`), even on a path that never runs (`{if[0b; b:a]; a:1}`).
+/// Parameters, implicit ones included, are assigned from the start.
+fn unassigned_local_errors(doc: &Document) -> impl Iterator<Item = Diagnostic> + '_ {
+    let bindings = doc.bindings();
+    let mut assigned = HashSet::new();
+    compile_order(&doc.parse().syntax())
+        .filter(|n| n.kind() == SyntaxKind::IdentExpr)
+        .filter_map(move |n| {
+            let name = bindings.name_at(first_token(&n)?.text_range().start().into())?;
+            if !matches!(name.symbol, Symbol::Local { .. }) {
+                return None;
+            }
+            if matches!(name.role, Role::Param | Role::Declare) {
+                assigned.insert(&name.symbol);
+                return None;
+            }
+            (!assigned.contains(&name.symbol) && bindings.implicit(&name.symbol).is_none()).then(
+                || {
+                    let text = &doc.text()[name.range];
+                    diagnostic(
+                        doc,
+                        name.range.start().into(),
+                        text.len(),
+                        DiagnosticSeverity::ERROR,
+                        format!("local `{text}` is used before it is assigned: q signals '{text}"),
+                    )
+                },
+            )
         })
 }
 
@@ -473,6 +511,82 @@ mod tests {
             let doc = Document::new((*src).to_string(), 0);
             let got = flagged(&doc, &WorkspaceIndex::default(), "type letter `s`");
             assert_eq!(got, *want, "source {src:?}");
+        }
+    }
+
+    /// `(source, the text of each local used before it is assigned)`, each
+    /// checked against q 4.1: q signals `'a` defining the lambda, or not.
+    #[rustfmt::skip]
+    const UNASSIGNED: &[(&str, &[&str])] = &[
+        ("a:10; {a:a+1}", &["a"]),                           // not the global
+        ("{b:a;a:1;b}", &["a"]), ("{a+a:1}", &[]),              // right to left
+        ("{f[a;a:1]}", &[]), ("{f[a:1;a]}", &["a"]),            // arguments too
+        ("{(a;a:1)}", &[]), ("{(a:1;a)}", &["a"]),
+        ("{`a`b!(a:1;a)}", &["a"]), ("{f[a:1][a]}", &["a"]), ("{(a:1)a}", &["a"]),
+        ("{a:1 f/a}", &["a"]), ("{.[f;(a:1;a)]}", &["a"]),
+        ("{if[1b;a:1;b:a]}", &[]), ("{if[1b;b:a;a:1]}", &["a"]), // a control word: left to right
+        ("{if[a:1;a]}", &[]), ("{$[1b;b:a;a:1]}", &["a"]), ("{$[a:1;a;0]}", &[]),
+        ("{do[2;b:a;a:1]}", &["a"]), ("{while[0b;a:1;b:a]}", &[]),
+        ("{$[1b;[a:1;a];0]}", &[]), ("{$[1b;[b:a;a:1];0]}", &["a"]), // a block too
+        ("{if[1b;[b:a;a:1]]}", &["a"]), ("{1+[a:1;a]}", &["a"]),   // ...not arguments
+        ("{$[a:1;a]}", &["a"]),                                // two arguments: a cast
+        ("{if'[a;a:1]}", &[]), ("{if'[a:1;a]}", &["a"]),        // ...and a derived one
+        ("{if[x;b:a];a:1}", &["a"]), ("{if[x;a:1];a}", &[]),    // compiled, if never run
+        ("{a:$[x;a;1]}", &["a"]),
+        ("{i:0; while[i<2; s:$[i;s+1;0]; i+:1]; s}", &["s"]),
+        ("{a+:1;a:2}", &["a"]), ("{a[0]:1;a:2}", &["a"]),       // an amend uses it
+        ("{a::1;a:2}", &["a"]),
+        ("{(a;b):(b;1); a}", &["b"]),                          // a pattern assigns each
+        ("{([]c:a); a:1}", &["a"]), ("{select from a; a:t}", &["a"]),
+        ("{select[a] from t; a:1}", &["a"]),
+        ("{select from t where c=a; a:1}", &[]),               // a clause reads nothing yet
+        ("{select c by a from t; a:1}", &[]), ("{exec a from t; a:1}", &[]),
+        ("{select from t where c in exec c from a;a:1}", &[]), // ...even a query in one
+        ("{select from t where c in select[a] from t;a:1}", &[]),
+        ("{select from t where c in exec c from a:t;a}", &[]),   // ...nor declares
+        ("{select[1;>a] from t; a:1}", &[]), ("{update c:a from t; a:1}", &[]),
+        ("{exec c from select from a;a:1}", &["a"]), ("{update c:1 from a; a:1}", &["a"]),
+        ("{select from t where {b:a;a:1} c}", &["a"]),         // a lambda in one compiles
+        ("{select {b:a;a:1}c from t}", &["a"]),
+        ("{y; y:1}", &[]), ("{z:z}", &[]), ("{[b] a:b}", &[]),  // parameters
+        ("{f:{a}; a:1}", &[]), ("{a:1; {a}}", &[]),             // a nested lambda's own
+        ("{a}", &[]), ("{a+:1}", &[]), ("{a::a}", &[]),         // globals
+        ("{c:a.b; a:1}", &[]),
+        ("{b:a;a:1}; {b:c;c:1}", &["a", "c"]),
+    ];
+
+    #[test]
+    fn unassigned_locals() {
+        for (src, want) in UNASSIGNED {
+            let doc = Document::new((*src).to_string(), 0);
+            let got = flagged(&doc, &WorkspaceIndex::default(), "before it is assigned");
+            assert_eq!(got, *want, "source {src:?}");
+        }
+        // q signals only '{: a lambda it can't close never compiles.
+        let doc = Document::new("f:{b:a;a:1".to_string(), 0);
+        let got = flagged(&doc, &WorkspaceIndex::default(), "before it is assigned");
+        assert_eq!(got, Vec::<&str>::new());
+    }
+
+    /// q 4.1 defines each `UNASSIGNED` source, or signals `'a` for the
+    /// first local flagged in it.
+    #[test]
+    fn unassigned_locals_match_q() {
+        let Some(q) = q_test_support::q_bin() else {
+            eprintln!("skipping: no q binary (set Q_BIN)");
+            return;
+        };
+        let defines = |(src, _): &(&str, &[&str])| {
+            let s = q_test_support::qstr(src);
+            format!("-1 @[{{value x;\"ok\"}};{s};{{\"'\",x}}];")
+        };
+        let lines: Vec<String> = UNASSIGNED.iter().map(defines).collect();
+        let script = format!("a:10;t:([]c:1 2);f:{{x}};x:0b\n{}", lines.join("\n"));
+        let stdout = q_test_support::run_q(&q, &script).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(stdout.lines().count(), UNASSIGNED.len(), "{stdout}");
+        for ((src, flagged), got) in UNASSIGNED.iter().zip(stdout.lines()) {
+            let want = flagged.first().map_or("ok".into(), |n| format!("'{n}"));
+            assert_eq!(got, want, "source {src:?}");
         }
     }
 
