@@ -1,12 +1,14 @@
 //! `.q-lint.toml`: each file takes the nearest one above it. Its `[rules]`
 //! table sets a built-in rule's level by id (`unused-local = "off"`); a
 //! rule it doesn't name keeps its default. Each `[[rule]]` adds a rule
-//! written as a q pattern ([`patterns`](crate::patterns)).
+//! written as a q pattern ([`patterns`](crate::patterns)), and `[layout]`
+//! sets the layout rule ([`layout`](crate::layout)).
 
 use std::collections::HashMap;
 
 use serde::Deserialize;
 
+use crate::layout::Layout;
 use crate::patterns::{Pattern, RawPattern};
 use crate::rules::{Rule, rule};
 
@@ -23,6 +25,8 @@ pub enum Level {
 #[derive(Debug, Default)]
 pub struct Config {
     rules: HashMap<String, Level>,
+    /// The `[layout]` rule, if set.
+    pub(crate) layout: Option<Layout>,
     /// The pattern rules, in config order.
     pub patterns: Vec<Pattern>,
 }
@@ -33,6 +37,7 @@ pub struct Config {
 struct Raw {
     #[serde(default)]
     rules: HashMap<String, Level>,
+    layout: Option<Layout>,
     #[serde(default, rename = "rule")]
     patterns: Vec<RawPattern>,
 }
@@ -61,6 +66,7 @@ impl Config {
         patterns.retain(|p| p.level != Level::Off);
         Ok(Config {
             rules: raw.rules,
+            layout: raw.layout.filter(|l| l.level != Level::Off),
             patterns,
         })
     }

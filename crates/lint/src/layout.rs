@@ -1,0 +1,331 @@
+//! The `layout` rule, set by `[layout]` in `.q-lint.toml`:
+//!
+//! ```toml
+//! [layout]
+//! indent = 4               # a bracket's items: this far past its opening line
+//! closer_indent = 2        # a multi-line bracket's closer: this far past it
+//! closer_own_line = true   # ...and first on its line
+//! blank_lines = 1          # around a multi-line top-level definition
+//! level = "warning"        # the default
+//! ```
+//!
+//! A multi-line bracket (`{}`, `[]` or `()` whose closer is on a later line
+//! than its opener) sets the indent of the lines it holds, from the indent
+//! of the line it opens on. A line starting one of its items (a statement,
+//! an argument, a list item) sits `indent` past that; a line continuing
+//! an item sits at least that far. Blank lines, comment lines and lines
+//! inside a string are left alone, as is code outside any bracket. Each
+//! blank or tab counts as one column.
+//!
+//! `blank_lines` sets how many blank lines part a top-level definition
+//! spanning several lines from the statements before and after it; the
+//! comment lines right above a statement go with it. One-line statements
+//! may sit together (`a:1` then `b:2`).
+
+use serde::Deserialize;
+
+use q_analysis::syntax::{code_range, first_token};
+use q_parser::ast::Assign;
+use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
+
+use crate::{Level, Source};
+
+/// The `[layout]` table.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layout {
+    indent: Option<usize>,
+    closer_indent: Option<usize>,
+    #[serde(default)]
+    closer_own_line: bool,
+    blank_lines: Option<usize>,
+    #[serde(default = "warning")]
+    pub level: Level,
+}
+
+fn warning() -> Level {
+    Level::Warning
+}
+
+impl Layout {
+    /// Each line `source` lays out otherwise than this says.
+    pub(crate) fn check(&self, source: &Source) -> Vec<(TextRange, String)> {
+        let lines = Lines::new(source.text);
+        let mut found = Vec::new();
+        // Each line's indent once laid out, so a bracket's lines follow
+        // where its opening line goes, not where it is.
+        let mut wanted: Vec<usize> = (0..lines.starts.len()).map(|l| lines.indent(l)).collect();
+        for token in line_starts(&source.root) {
+            let line = lines.of(&token);
+            let (start, at) = (lines.starts[line], usize::from(token.text_range().start()));
+            let skip = [SyntaxKind::LineComment, SyntaxKind::CommentBlock];
+            let governs = governing(&token, &lines).filter(|_| !skip.contains(&token.kind()));
+            let Some((bracket, open)) = governs else {
+                continue;
+            };
+            let base = wanted[lines.of(&open)];
+            let closes = closer(&bracket).is_some_and(|c| c == token);
+            // Does the line start one of the bracket's items?
+            let child = token
+                .parent_ancestors()
+                .find(|a| a.parent().as_ref() == Some(&bracket));
+            let item = child.is_some_and(|c| first_token(&c).as_ref() == Some(&token));
+            let (want, exact) = if closes {
+                (self.closer_indent, true)
+            } else {
+                (self.indent, item)
+            };
+            let Some(want) = want.map(|w| base + w) else {
+                continue;
+            };
+            let actual = lines.indent(line);
+            if actual != want && (exact || actual < want) {
+                wanted[line] = want;
+                let what = if closes {
+                    "closer"
+                } else if exact {
+                    "item"
+                } else {
+                    "continued line"
+                };
+                let least = if exact { "" } else { "at least " };
+                let range = TextRange::new(size(start), size(at));
+                found.push((
+                    range,
+                    format!("{what} indented {actual}, not {least}{want}"),
+                ));
+            }
+        }
+        if self.closer_own_line {
+            for bracket in source.root.descendants().filter(|n| !in_k(n)) {
+                let (Some(open), Some(close)) = (opener(&bracket), closer(&bracket)) else {
+                    continue;
+                };
+                let line = lines.of(&close);
+                let first = lines.starts[line] + lines.indent(line);
+                if line != lines.of(&open) && usize::from(close.text_range().start()) != first {
+                    let message = "a multi-line bracket's closer goes on its own line";
+                    found.push((close.text_range(), message.into()));
+                }
+            }
+        }
+        if let Some(want) = self.blank_lines {
+            found.extend(blank_lines(source, &lines, want));
+        }
+        found.sort_by_key(|(r, _)| r.start());
+        found
+    }
+}
+
+/// Each gap between top-level statements, one of them a multi-line
+/// definition, that doesn't hold `want` blank lines.
+fn blank_lines(source: &Source, lines: &Lines, want: usize) -> Vec<(TextRange, String)> {
+    let statements: Vec<SyntaxNode> = source.root.children().collect();
+    let multi_line_definition = |s: &SyntaxNode| {
+        let first = first_token(s);
+        let definition = s.first_child().and_then(Assign::cast).is_some();
+        definition && first.is_some_and(|f| lines.of(&f) != lines.of_offset(s.text_range().end()))
+    };
+    statements
+        .windows(2)
+        .filter(|pair| pair.iter().any(multi_line_definition))
+        .filter_map(|pair| {
+            let start = code_range(&pair[1]).start();
+            let gap = &source.text[TextRange::new(pair[0].text_range().end(), start)];
+            if !gap.contains('\n') {
+                return None; // on one line (`a:1;f:{`): nothing to part
+            }
+            // The whole lines between, less the comment lines right above.
+            let mut between: Vec<&str> = gap.split('\n').collect();
+            between.pop();
+            while between.len() > 1 && between.last().is_some_and(|l| !l.trim().is_empty()) {
+                between.pop();
+            }
+            let blanks = between
+                .iter()
+                .skip(1)
+                .filter(|l| l.trim().is_empty())
+                .count();
+            let message =
+                format!("{blanks} blank lines around a multi-line definition, not {want}");
+            (blanks != want).then(|| (TextRange::empty(start), message))
+        })
+        .collect()
+}
+
+fn size(at: usize) -> TextSize {
+    TextSize::try_from(at).expect("a q file under 4 GiB")
+}
+
+/// The token each line starts with, past its blanks: none for a blank line
+/// or one inside a string, whose line breaks are the string's own.
+fn line_starts(root: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
+    let mut fresh = true;
+    (root.descendants_with_tokens())
+        .filter_map(SyntaxElement::into_token)
+        .filter(move |t| match t.kind() {
+            SyntaxKind::Newline => {
+                fresh = true;
+                false
+            }
+            SyntaxKind::Whitespace => false,
+            _ => std::mem::replace(&mut fresh, false),
+        })
+}
+
+/// Is `node` on a `k)` line? In k a newline in a bracket parts its items,
+/// so its layout is no style.
+fn in_k(node: &SyntaxNode) -> bool {
+    node.ancestors().any(|a| a.kind() == SyntaxKind::KLine)
+}
+
+/// The innermost bracket around `token` that opens on an earlier line, and
+/// its opener; none on a `k)` line.
+fn governing(token: &SyntaxToken, lines: &Lines) -> Option<(SyntaxNode, SyntaxToken)> {
+    if token.parent().is_some_and(|p| in_k(&p)) {
+        return None;
+    }
+    let line = lines.of(token);
+    (token.parent_ancestors())
+        .find_map(|b| opener(&b).filter(|o| lines.of(o) < line).map(|o| (b, o)))
+}
+
+/// `node`'s opener, if it is a bracket: its own first token `{`, `[` or `(`.
+fn opener(node: &SyntaxNode) -> Option<SyntaxToken> {
+    let first = node.children_with_tokens().find(|e| !e.kind().is_trivia());
+    let token = first.and_then(SyntaxElement::into_token);
+    token.filter(|t| {
+        matches!(
+            t.kind(),
+            SyntaxKind::LBrace | SyntaxKind::LBracket | SyntaxKind::LParen
+        )
+    })
+}
+
+/// `node`'s closer, if it is a bracket the parser closed.
+fn closer(node: &SyntaxNode) -> Option<SyntaxToken> {
+    let closes = |t: &SyntaxToken| {
+        matches!(
+            t.kind(),
+            SyntaxKind::RBrace | SyntaxKind::RBracket | SyntaxKind::RParen
+        )
+    };
+    node.last_token()
+        .filter(|t| closes(t) && t.parent().as_ref() == Some(node))
+}
+
+/// Where each line of a text starts.
+struct Lines<'a> {
+    text: &'a str,
+    starts: Vec<usize>,
+}
+
+impl<'a> Lines<'a> {
+    fn new(text: &'a str) -> Self {
+        let breaks = text.match_indices('\n').map(|(i, _)| i + 1);
+        Lines {
+            text,
+            starts: std::iter::once(0).chain(breaks).collect(),
+        }
+    }
+
+    /// The line `token` starts on.
+    fn of(&self, token: &SyntaxToken) -> usize {
+        self.of_offset(token.text_range().start())
+    }
+
+    /// The line byte `at` is on.
+    fn of_offset(&self, at: TextSize) -> usize {
+        self.starts.partition_point(|&s| s <= usize::from(at)) - 1
+    }
+
+    /// How many blanks and tabs line `line` starts with.
+    fn indent(&self, line: usize) -> usize {
+        let rest = &self.text[self.starts[line]..];
+        rest.len() - rest.trim_start_matches([' ', '\t']).len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Config, lint};
+
+    /// The message of each layout finding on `src`, with the line it is on
+    /// (from 1), under `[layout]` `table`.
+    fn found(table: &str, src: &str) -> Vec<(usize, String)> {
+        let config = Config::parse(&format!("[layout]\n{table}")).unwrap();
+        let findings = lint(src, &config)
+            .into_iter()
+            .filter(|f| f.rule == "layout");
+        let line =
+            |f: &crate::Finding| src[..usize::from(f.range.start())].matches('\n').count() + 1;
+        findings.map(|f| (line(&f), f.message)).collect()
+    }
+
+    const STYLE: &str = "indent = 4\ncloser_indent = 2\ncloser_own_line = true";
+
+    /// `(source, (line, message) of each finding)` under [`STYLE`].
+    #[rustfmt::skip]
+    const CASES: &[(&str, &[(usize, &str)])] = &[
+        ("f:{[x]\n    a:1;\n    b:2\n  }", &[]),
+        ("f:{[x]\n  a:1;\n      b:2\n  }", &[(2, "item indented 2, not 4"), (3, "item indented 6, not 4")]),
+        ("f:{[x]\n    a:1\n }", &[(3, "closer indented 1, not 2")]),
+        ("f:{[x]\n    a:1}", &[(2, "a multi-line bracket's closer goes on its own line")]),
+        ("f:{[x] a:1}", &[]),                                          // one line: nothing to lay out
+        // Each bracket counts from the line it opens on.
+        ("f:{[x]\n    g:{\n        1\n      };\n    if[x;\n        2\n      ]\n  }", &[]),
+        ("f:{[x]\n    g:{\n      1\n    }\n  }", &[(3, "item indented 6, not 8"), (4, "closer indented 4, not 6")]),
+        ("f:{[x]\n    a:1+\n        2;\n    b:(1;\n        2\n      )\n  }", &[]), // a continued line may sit deeper
+        ("f:{[x]\n    a:1+\n   2\n  }", &[(3, "continued line indented 3, not at least 4")]),
+        ("f:{[x]\n    / why\n  / so\n\n    a:1\n  }", &[]),               // comment and blank lines
+        ("f:{[x]\n    s:\"a\nb\";\n    s\n  }", &[]),                     // ...and a string's
+        ("a:1+\n 2", &[]),                                              // outside any bracket
+        ("f:{[x]\n\ta:1\n  }", &[(2, "item indented 1, not 4")]),          // a tab is one column
+        ("k)f:{x+\n 1}", &[]), ("k)l:(1;2\n )", &[]),                   // in k a newline parts items
+        ("f:{[x]\n    s:\"a\nb\"}", &[(3, "a multi-line bracket's closer goes on its own line")]),
+        ("f:{[x]\n    a:1 / c\n  }", &[]),                              // a comment after code
+        ("f:{[x]\r\n    a:1\r\n  }", &[]),                             // CRLF
+        // Nested brackets follow where their opening line goes.
+        ("f:{\n  g:{\n    1\n    }\n  }", &[(2, "item indented 2, not 4"), (3, "item indented 4, not 8"), (4, "closer indented 4, not 6")]),
+    ];
+
+    #[test]
+    fn layout() {
+        for (src, want) in CASES {
+            let want: Vec<(usize, String)> =
+                want.iter().map(|(l, m)| (*l, (*m).to_string())).collect();
+            assert_eq!(found(STYLE, src), want, "source {src:?}");
+        }
+    }
+
+    /// `(source, (line, message) of each finding)` under `blank_lines = 1`.
+    #[rustfmt::skip]
+    const BLANKS: &[(&str, &[(usize, &str)])] = &[
+        ("a:1\nb:2\n\nf:{\n  1\n  }\n\nc:3", &[]),
+        ("a:1\nf:{\n  1\n  }\nc:3", &[(2, "0 blank lines around a multi-line definition, not 1"), (5, "0 blank lines around a multi-line definition, not 1")]),
+        ("a:1\n\n\nf:{\n  1\n  }", &[(4, "2 blank lines around a multi-line definition, not 1")]),
+        ("a:1\n\n/ why\nf:{\n  1\n  }", &[]),             // its comment goes with it
+        ("a:1\nb:2\nc:{x}", &[]),                             // one-liners sit together
+        ("a:1;f:{\n  1\n  }", &[]),                           // on one line
+        ("a:1\nf[\n  1]", &[]),                               // a call is no definition
+    ];
+
+    #[test]
+    fn blank_lines() {
+        for (src, want) in BLANKS {
+            let want: Vec<(usize, String)> =
+                want.iter().map(|(l, m)| (*l, (*m).to_string())).collect();
+            assert_eq!(found("blank_lines = 1", src), want, "source {src:?}");
+        }
+    }
+
+    /// Each setting checks only what it says.
+    #[test]
+    fn settings() {
+        let src = "f:{[x]\n  a:1}";
+        assert_eq!(found("indent = 2", src), []);
+        assert_eq!(found("closer_indent = 2", src), []);
+        assert_eq!(found("closer_own_line = true", src).len(), 1);
+        assert_eq!(found("indent = 4\nlevel = \"off\"", src), []);
+    }
+}
