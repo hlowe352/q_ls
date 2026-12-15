@@ -4,6 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+# No benches here: cargo's own harness rejects criterion's flags.
+[lib]
+bench = false
+
+[[bin]]
+name = "q-lint"
+path = "src/main.rs"
+bench = false
+
 [dependencies]
 q-parser = { path = "../parser" }
 q-analysis = { path = "../analysis" }

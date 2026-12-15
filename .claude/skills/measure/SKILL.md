@@ -1,11 +1,15 @@
 ---
 name: measure
-description: Measure a q-ls change's test coverage, speed or fuzz results, and what each CI job runs. Use before pushing a crates change (coverage), when a hot path changes (benchmarks), or when fuzzing or reading a CI result.
+description: Measure a q-ls change's test coverage, speed or fuzz results, and find what each CI job runs. Use before pushing a crates change, when the user reports an uncovered line, lost coverage or a PR's coverage comment, when a hot path changes or something got slower (benchmarks), or when fuzzing or reading a CI result.
 ---
 
 # Coverage
 
-Needs `cargo install cargo-llvm-cov`. CI has no q, so measure both ways:
+Needs `cargo install cargo-llvm-cov`. CI has no q, so measure both ways. With
+q, use the 2026.01.22 build (set `Q_BIN`, `QHOME` and `QLIC`): the latest
+KDB-X fails some oracles (#406), and a failing test stops the report. Check
+the exit status before reading the output, as no missing lines can also mean
+no report.
 
 ```sh
 rm -rf target/llvm-cov-target   # a stale build skews it
@@ -23,9 +27,7 @@ than test around it. `--summary-only` prints the totals.
 
 # Benchmarks
 
-Criterion, over `real_q`: `parse` in q-parser; `features` in q-ls, with
-`exercise` (every request at every token), and workspace `diagnostics` and
-`references`.
+Criterion, in each crate's `benches/`.
 
 1. On main: `cargo bench -- --save-baseline main`.
 2. On the branch: `cargo bench -- --baseline main`.
@@ -42,19 +44,21 @@ Install from the repo root, with stable:
 picks its pinned nightly:
 
 ```sh
-cargo fuzz run <parse|document> corpus/<target> ../crates/parser/tests/data/real_q -- -max_len=4096
+cargo fuzz run <parse|document> corpus/<target> ../crates/parser/tests/data/real_q -- -max_len=4096 -max_total_time=60
 ```
 
-The fixtures go second because libFuzzer writes into the first directory.
+Without `-max_total_time` it runs until stopped. The fixtures go second
+because libFuzzer writes into the first directory.
 `parse` checks the parser never panics and is lossless; `document` runs every
 editor feature (`q_ls::exercise`).
 
 # CI
 
-- `ci.yml`: fmt, clippy pedantic, build, nextest (with a test results check)
-  and rustdoc (`.github/actions/checks`), on Linux, and on macOS only on pushes
-  to main, as its runners are scarce. On PRs, a sticky coverage and test
-  comment against `main-coverage`, the artifact each push to main keeps. On
-  pushes to main, a 60 s fuzz of each target (no sanitizer, for speed).
-- `fuzz.yml`: 10 minutes nightly under AddressSanitizer.
-- `docs.yml`: publishes rustdoc.
+The jobs are in `.github/workflows/` and `.github/actions/checks`. What they
+don't say at a glance:
+
+- macOS runs only on pushes to main, as its runners are scarce.
+- A PR's coverage comment compares it with `main-coverage`, the artifact each
+  push to main keeps.
+- The fuzz smoke on main has no sanitizer, for speed; the nightly fuzz uses
+  AddressSanitizer.
