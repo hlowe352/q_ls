@@ -83,6 +83,9 @@ closer_own_line = true         # ...on its own line
 blank_lines = 1                # around a multi-line top-level definition
 ```
 
+`q-lint --fix` applies each fix that leaves the code doing what it did
+(layout, an unused local's `a:`, a pattern's `fix`), checking each parses as
+before; `--fix-unsafe` also deletes unreachable code; `--diff` previews.
 The pattern language is documented in `crates/lint/src/patterns.rs`, the
 layout rule in `layout.rs`.
 

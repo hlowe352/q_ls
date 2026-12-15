@@ -120,3 +120,53 @@ fn reports_what_it_cannot_read() {
     assert_eq!((code, err.as_str()), (Some(2), "q-lint: .: no .q file\n"));
     assert_eq!(run(&empty, &["a", "b"]).0, Some(2));
 }
+
+/// `--diff` shows the fixes, `--fix` writes the safe ones, and
+/// `--fix-unsafe` the rest; each reports what is left.
+#[test]
+fn fixes_files() {
+    let d = dir(
+        "lint-fix",
+        &[("a.q", "f:{a:g x; 2}\n"), ("b.q", "h:{:1; 2}\n")],
+    );
+    let read = |f: &str| std::fs::read_to_string(d.join(f)).unwrap();
+    let (code, out, _) = run(&d, &["--diff"]);
+    assert_eq!(code, Some(1));
+    assert!(out.contains("-f:{a:g x; 2}\n+f:{g x; 2}"), "{out}");
+    assert_eq!(read("a.q"), "f:{a:g x; 2}\n");
+    let (code, out, _) = run(&d, &["--fix"]);
+    assert_eq!(
+        (read("a.q"), read("b.q")),
+        ("f:{g x; 2}\n".into(), "h:{:1; 2}\n".into())
+    );
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        out,
+        "./b.q:1:8: warning[unreachable]: unreachable: the lambda returns before this\n"
+    );
+    // No safe fix, but the finding is still there.
+    assert_eq!(
+        run(&d, &["--diff"]),
+        (Some(1), String::new(), String::new())
+    );
+    assert_eq!(run(&d, &["--fix-unsafe", "--diff"]).0, Some(1));
+    assert_eq!(
+        run(&d, &["--fix-unsafe"]),
+        (Some(0), String::new(), String::new())
+    );
+    assert_eq!(read("b.q"), "h:{:1}\n");
+    assert_eq!(
+        run(&d, &["--diff"]),
+        (Some(0), String::new(), String::new())
+    );
+    // A file it can't write.
+    std::fs::write(d.join("c.q"), "f:{a:g x; 2}\n").unwrap();
+    let mut perms = std::fs::metadata(d.join("c.q")).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(d.join("c.q"), perms).unwrap();
+    let (code, _, err) = run(&d, &["--fix"]);
+    assert_eq!(code, Some(2));
+    assert!(err.contains("c.q: "), "{err}");
+    assert_eq!(run(&d, &["--fix", "a", "b"]).0, Some(2));
+    assert_eq!(run(&d, &["--frobnicate"]).0, Some(2));
+}

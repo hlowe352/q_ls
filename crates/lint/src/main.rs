@@ -1,26 +1,53 @@
-//! `q-lint [path]`: lints every `.q` file under `path` (default `.`),
-//! skipping what `.gitignore` ignores, each by the nearest `.q-lint.toml`
-//! above it. Prints `file:line:column: level[rule]: message` (line and
-//! column from 1, the column in chars) and exits 1 if any finding is a
-//! warning or an error, 2 if it can't read a config or finds no `.q` file.
+//! `q-lint [--fix | --fix-unsafe] [--diff] [path]`: lints every `.q` file
+//! under `path` (default `.`), skipping what `.gitignore` ignores, each by
+//! the nearest `.q-lint.toml` above it. Prints `file:line:column:
+//! level[rule]: message` (line and column from 1, the column in chars) and
+//! exits 1 if any finding is a warning or an error, 2 if it can't read a
+//! config or finds no `.q` file.
+//!
+//! `--fix` first applies each fix that leaves the code doing what it did
+//! ([`q_lint::fix`]), `--fix-unsafe` the others too, and then reports what
+//! is left; `--diff` instead prints the fixes as a diff, and exits 1 if
+//! there are any or a warning or error would be left.
 
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use q_lint::{Config, Level, lint};
+use q_lint::{Config, Finding, Level, lint};
+
+/// What to do with fixes.
+#[derive(Default)]
+struct Fixing {
+    /// Apply them: `None` to only lint, `Some(risky)` to fix, unsafe fixes too if `risky`.
+    apply: Option<bool>,
+    /// Print them as a diff, not writing them.
+    diff: bool,
+}
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let path = match args.as_slice() {
+    let mut fixing = Fixing::default();
+    let mut paths = Vec::new();
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--fix" => fixing.apply = Some(fixing.apply.unwrap_or(false)),
+            "--fix-unsafe" => fixing.apply = Some(true),
+            "--diff" => fixing.diff = true,
+            _ => paths.push(arg),
+        }
+    }
+    let path = match paths.as_slice() {
         [] => ".",
-        [path] => path.as_str(),
+        [path] if !path.starts_with("--") => path.as_str(),
         _ => {
-            eprintln!("usage: q-lint [path]");
+            eprintln!("usage: q-lint [--fix | --fix-unsafe] [--diff] [path]");
             std::process::exit(2);
         }
     };
-    match run(Path::new(path)) {
+    if fixing.diff && fixing.apply.is_none() {
+        fixing.apply = Some(false);
+    }
+    match run(Path::new(path), &fixing) {
         Ok(failed) => std::process::exit(i32::from(failed)),
         Err(e) => {
             eprintln!("q-lint: {e}");
@@ -29,9 +56,9 @@ fn main() {
     }
 }
 
-/// Lint the `.q` files under `path`, printing each finding; whether any is
-/// a warning or an error.
-fn run(path: &Path) -> Result<bool, String> {
+/// Lint the `.q` files under `path`, fixing them as `fixing` says, printing
+/// each finding left; whether any is a warning or an error.
+fn run(path: &Path, fixing: &Fixing) -> Result<bool, String> {
     // `.gitignore` applies outside a git repository too.
     // A file, not a link to one: a link below `path` (one it names itself
     // is read) could lead anywhere.
@@ -55,6 +82,24 @@ fn run(path: &Path) -> Result<bool, String> {
         let text =
             std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let config = config_for(&file, &mut configs)?;
+        let text = match fixing.apply {
+            Some(risky) => {
+                let fixed = q_lint::fix(&text, config, risky);
+                if fixing.diff {
+                    let diff = similar::TextDiff::from_lines(&text, &fixed);
+                    let name = file.display().to_string();
+                    let _ = write!(out, "{}", diff.unified_diff().header(&name, &name));
+                    failed |= fixed != text || lint(&fixed, config).iter().any(fails);
+                    continue;
+                }
+                if fixed != text {
+                    std::fs::write(&file, &fixed)
+                        .map_err(|e| format!("{}: {e}", file.display()))?;
+                }
+                fixed
+            }
+            None => text,
+        };
         let line_starts: Vec<usize> = std::iter::once(0)
             .chain(text.match_indices('\n').map(|(i, _)| i + 1))
             .collect();
@@ -67,7 +112,7 @@ fn run(path: &Path) -> Result<bool, String> {
                 Level::Warning => "warning",
                 _ => "hint",
             };
-            failed |= matches!(finding.level, Level::Warning | Level::Error);
+            failed |= fails(&finding);
             // A reader that stops early (`| head`) is no error.
             let _ = writeln!(
                 out,
@@ -79,6 +124,11 @@ fn run(path: &Path) -> Result<bool, String> {
         }
     }
     Ok(failed)
+}
+
+/// Does `finding` fail the run: is it a warning or an error?
+fn fails(finding: &Finding) -> bool {
+    matches!(finding.level, Level::Warning | Level::Error)
 }
 
 /// The config of the nearest `.q-lint.toml` above `file` (above the
