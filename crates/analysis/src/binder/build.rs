@@ -9,11 +9,11 @@ use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
 use smol_str::SmolStr;
 
 use super::namespace::{namespace_change, qualify};
-use super::symbols::{applied, named_symbol};
+use super::symbols::{applied, named_symbol, unspelled};
 use super::value::Value;
 use super::{Bindings, Function, Name, Role, Symbol};
 use crate::builtins::lookup_doc;
-use crate::syntax::{first_token, in_row_context};
+use crate::syntax::{code_range, first_token, in_row_context};
 
 /// A lambda's local names, known once its whole body is walked.
 #[derive(Default)]
@@ -57,6 +57,8 @@ pub(super) struct Builder {
     values: HashMap<u32, Value>,
     /// Where each name is spelled as a column's, for [`Bindings::columns`].
     columns: HashMap<SmolStr, Vec<u32>>,
+    /// The globals defined where nothing spells them, and where.
+    unspelled: Vec<(Symbol, u32)>,
 }
 
 impl Builder {
@@ -126,6 +128,7 @@ impl Builder {
                     self.column(&node, names.iter().flatten().map(String::as_str));
                 }
                 SyntaxKind::IdentExpr | SyntaxKind::Namespace => {
+                    self.unspelled(&node, None, symbol_ns);
                     if let Some(token) = first_token(&node).filter(|t| is_name(&node, t)) {
                         let off = token.text_range().start().into();
                         let role = self.targets.get(&off).copied().unwrap_or_else(|| {
@@ -138,10 +141,14 @@ impl Builder {
                         self.push(token, false, role, lambda, name_ns);
                     }
                 }
+                SyntaxKind::FileSymbolExpr => {
+                    self.unspelled(&node, Application::of(&node).as_ref(), symbol_ns);
+                }
                 SyntaxKind::LiteralExpr => {
                     let token = first_token(&node).filter(|t| t.kind() == SyntaxKind::Symbol);
                     let symbol = token.as_ref().and_then(|t| t.text().strip_prefix('`'));
                     let application = token.as_ref().and_then(|_| Application::of(&node));
+                    self.unspelled(&node, application.as_ref(), symbol_ns);
                     // One q applies or evaluates names a global.
                     let applied = applied(&node, application.as_ref());
                     self.column(&node, symbol.filter(|_| applied.is_none()).into_iter());
@@ -164,6 +171,21 @@ impl Builder {
             );
         }
         self.resolve()
+    }
+
+    /// Record the global [`unspelled`] finds `node` to define, in `ns` unless
+    /// it says another.
+    fn unspelled(
+        &mut self,
+        node: &SyntaxNode,
+        application: Option<&(Application, Place)>,
+        ns: &SmolStr,
+    ) {
+        if let Some((name, own)) = unspelled(node, application) {
+            let global = Symbol::Global(qualify(&name, own.as_ref().unwrap_or(ns)));
+            let at = code_range(node).start().into();
+            self.unspelled.push((global, at));
+        }
     }
 
     /// Record `names`, spelled in `node` as columns' may be.
@@ -314,6 +336,9 @@ impl Builder {
                 role: p.role,
                 symbol,
             });
+        }
+        for (symbol, at) in self.unspelled {
+            out.defs.entry(symbol).or_default().push(at);
         }
         for defs in out.defs.values_mut() {
             defs.sort_unstable();

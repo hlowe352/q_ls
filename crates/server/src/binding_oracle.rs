@@ -13,7 +13,8 @@ use crate::binder::Symbol;
 use crate::document::Document;
 
 /// `(prelude, code, names to watch)`. The prelude runs first at the root;
-/// a name not starting with `.` is also watched as `.ns.name`.
+/// a name not starting with `.` is also watched as `.ns.name`. One that
+/// names a file runs in a directory of its own.
 #[rustfmt::skip]
 const CASES: &[(&str, &str, &[&str])] = &[
     ("", "a:1", &["a"]),
@@ -107,6 +108,27 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("", ".[set;`.x.y`b]", &[".x.y", "b"]),
     ("", ".Q.trpd[set;`.x.y`b;{[e;b]0}]", &[".x.y", "b"]),
     ("", "`..r set 1", &["r"]),
+    // An enumeration's list is in the root, whatever `\d` says.
+    ("", "`e?`a`b", &["e"]),
+    ("", "?[`e;`a]", &["e"]),
+    ("", "(`e)?`a", &["e"]),
+    ("", "`.x.y?`a", &[".x.y"]),
+    ("", "`e?/:`a`b", &["e"]),
+    ("", ".[?;(`e;`a)]", &["e"]),
+    ("", "`a`b?`a", &["a", "b"]),
+    ("a:1 2;.ns.a:1 2", "a?1", &["a"]),
+    ("", ".Q.ens[`:d;([]c:`a`b);`e]", &["e", "sym"]),
+    ("", ".Q.en[`:d;([]c:`a`b)]", &["sym"]),
+    ("", ".Q.en[`:d]([]c:`a`b)", &["sym"]),
+    ("", "`:d/e?`a`b", &["e"]),
+    ("", "?[`:d/e;`a]", &["e"]),
+    ("", ".[?;(`:d/e;`a)]", &["e"]),
+    ("", "`:d/e?/:`a`b", &["e"]),
+    ("", "`:d/f`:d/g set'1 2;load(`:d/f;`:d/g)", &["f", "g"]),
+    ("", "`:d/f set 1;load`:d/f", &["f"]),
+    ("", "`:d/f set 1;@[load;`:d/f;0]", &["f"]),
+    ("", "`:d/f`:d/g set'1 2;load`:d/f`:d/g", &["f", "g"]),
+    ("", "`:d/f set 1;get`:d/f", &["f"]),
     ("", "a:0;`a set 1", &["a"]),
     ("", "`p`q set 3 4", &["p", "q"]),
     ("", "system \"d\";g:1", &["g"]),
@@ -197,6 +219,10 @@ const KNOWN: &[(&str, Ctx, &str)] = &[
     ("@[`a;0;neg]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     (".[`a;();neg]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     (".[`g;();:;{x}]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("`:d/f set 1;load`:d/f", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("`:d/f set 1;@[load;`:d/f;0]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("`:d/f`:d/g set'1 2;load(`:d/f;`:d/g)", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("`:d/f`:d/g set'1 2;load`:d/f`:d/g", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -282,27 +308,37 @@ fn bindings_match_q() {
         eprintln!("skipping: no q binary (set Q_BIN)");
         return;
     };
+    let dir = std::env::temp_dir().join(format!("q_ls_binding_{}", std::process::id()));
     let results: Vec<_> = std::thread::scope(|s| {
         let jobs: Vec<_> = CASES
             .iter()
             .flat_map(|case| CONTEXTS.iter().map(move |&ctx| (case, ctx)))
-            .filter_map(|(&(prelude, code, names), ctx)| {
-                let (src, at) = wrap(ctx, prelude, code);
+            .enumerate()
+            .filter_map(|(i, (&(prelude, code, names), ctx))| {
+                let (src, at) = if code.contains("`:") {
+                    let own = dir.join(i.to_string());
+                    std::fs::create_dir_all(&own).unwrap();
+                    let prelude = format!("system\"cd {}\";{prelude}", own.display());
+                    wrap(ctx, &prelude, code)
+                } else {
+                    wrap(ctx, prelude, code)
+                };
                 // A `k)` line must start a line, as no lambda context does.
                 let k_inside = code.starts_with("k)") && !src[..at].ends_with('\n');
-                (!k_inside).then_some((src, at, code, names, ctx))
+                (!k_inside).then_some((src, at..at + code.len(), code, names, ctx))
             })
             .map(|(src, at, code, names, ctx)| {
                 let q = &q;
                 s.spawn(move || {
                     let cands = candidates(names);
-                    let ours = ours(&src, at..at + code.len(), &cands);
+                    let ours = ours(&src, at, &cands);
                     (code, ctx, theirs(q, &src, &cands), ours)
                 })
             })
             .collect();
         jobs.into_iter().map(|j| j.join().unwrap()).collect()
     });
+    let _ = std::fs::remove_dir_all(&dir);
 
     let mut failures = Vec::new();
     let mut matched_known = Vec::new();

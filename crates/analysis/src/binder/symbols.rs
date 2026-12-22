@@ -7,7 +7,7 @@ use smol_str::SmolStr;
 
 use super::Role;
 use super::value::Value;
-use crate::syntax::word;
+use crate::syntax::{first_token, word};
 
 /// A backtick symbol that names a global ([`named_symbol`]).
 pub(super) struct NamedSymbol {
@@ -24,7 +24,8 @@ pub(super) struct NamedSymbol {
 /// assign it (`` `t upsert x ``, `` set[`a;1] ``), or a global a
 /// [functional amend](amended) changes. For `set`, which replaces the value
 /// (`upsert` and `insert` add rows), and an amend that replaces it whole,
-/// also the value. `` `. `` and `` `.. `` name no global. `application` is the
+/// also the value. The list a `?` or a `.Q` function [enumerates](is_domain)
+/// over is one in the root, wherever the code runs. `` `. `` and `` `.. `` name no global. `application` is the
 /// one `lit` is a part of, and `applied` its role if q [applies](applied) it.
 pub(super) fn named_symbol(
     lit: &SyntaxNode,
@@ -47,6 +48,12 @@ pub(super) fn named_symbol(
         value,
         ns: None,
     };
+    if is_domain(lit, application) {
+        return Some(NamedSymbol {
+            ns: Some(SmolStr::default()),
+            ..named(Role::Amend, None)
+        });
+    }
     // Only a qualified symbol names one global wherever it runs.
     if name.starts_with('.')
         && let Some(role) = applied
@@ -59,9 +66,7 @@ pub(super) fn named_symbol(
     }
     // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q, and
     // an item of a vector is no operand or argument, so neither match has it.
-    let infix = Binary::cast(outer)
-        .filter(|b| b.left().map(|l| unparen(&l)).as_ref() == Some(lit))
-        .and_then(|b| Some((b.verb_token()?, b.right())));
+    let infix = infix_on(lit).and_then(|b| Some((b.verb_token()?, b.right())));
     let (verb, value) = if let Some(infix) = infix {
         // `` `t verb x ``, `` (`t) verb x ``
         infix
@@ -84,6 +89,71 @@ pub(super) fn named_symbol(
     let set = verb.text() == "set";
     (set || matches!(verb.text(), "upsert" | "insert"))
         .then(|| named(Role::Amend, set.then(|| Value::of(value.as_ref()))))
+}
+
+/// The dyad whose left operand is `node`: `` `t upsert x `` of `` `t ``.
+fn infix_on(node: &SyntaxNode) -> Option<Binary> {
+    Binary::cast(ast::outer(node)?).filter(|b| b.left().map(|l| unparen(&l)).as_ref() == Some(node))
+}
+
+/// Is `node` the list, or its file, that q enumerates over, adding to it or
+/// making it: `` `s?x ``, `` ?[`s;x] ``, `` .Q.ens[d;t;`s] ``?
+/// `application` is the one `node` is a part of.
+fn is_domain(node: &SyntaxNode, application: Option<&(Application, Place)>) -> bool {
+    // Each function, the place of the list and how many arguments it takes.
+    let functions = [
+        ("?", 0, 2),
+        (".Q.ens", 2, 3),
+        (".Q.dpts", 3, 4),
+        (".Q.dpfts", 4, 5),
+    ];
+    let infix = || infix_on(node)?.verb_token();
+    infix().is_some_and(|v| v.text() == "?")
+        || application.is_some_and(|(a, place)| {
+            functions.iter().any(|(function, at, count)| {
+                *place == Place::Arg(*at)
+                    && a.args.len() == *count
+                    && word(&a.function, &[function])
+            })
+        })
+}
+
+/// The functions that enumerate over the root's `sym`, which they don't
+/// name.
+const OVER_SYM: &[&str] = &[".Q.en", ".Q.dpt", ".Q.dpft", ".Q.hdpf"];
+
+/// The global that `node` has q define without spelling its name alone, and
+/// its namespace if that isn't the one current there: `sym`, for a function
+/// that [enumerates](OVER_SYM) over it, and the last part of a file's path,
+/// for the file `load` or `rload` reads (`` load`:db/s ``) or `?` enumerates
+/// over (`` `:db/s?x ``). `application` is the one `node` is a part of.
+pub(super) fn unspelled(
+    node: &SyntaxNode,
+    application: Option<&(Application, Place)>,
+) -> Option<(SmolStr, Option<SmolStr>)> {
+    let root = Some(SmolStr::default());
+    let token = first_token(node)?;
+    let Some(symbol) = token.text().strip_prefix('`') else {
+        return word(node, OVER_SYM).then(|| ("sym".into(), root));
+    };
+    let loads = |a: &Application| word(&a.function, &["load", "rload"]);
+    let loaded = match application {
+        Some((a, place)) => loads(a) && matches!(place, Place::Arg(0) | Place::ItemOf(0)),
+        None => ast::outer(node)
+            .filter(|list| list.kind() == SyntaxKind::ListExpr)
+            .and_then(|list| Application::of_arg(&list))
+            .is_some_and(|(a, i)| loads(&a) && i == 0),
+    };
+    let ns = if loaded {
+        None
+    } else if symbol.starts_with(':') && is_domain(node, application) {
+        root
+    } else {
+        return None;
+    };
+    // `load` rejects a dotted file; `?` makes a dictionary for one, unread.
+    let name = symbol.trim_start_matches(':').rsplit('/').next()?;
+    (!name.is_empty() && !name.contains('.')).then(|| (name.into(), ns))
 }
 
 /// The role of the symbol `lit` if it is applied, which reads the global it

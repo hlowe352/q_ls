@@ -124,6 +124,13 @@ fn check(symbol: &Symbol, sites: &[Site], workspace: &WorkspaceIndex) -> Result<
     if builtin(symbol) || builtin(&new) {
         return Err("touches a namespace q defines");
     }
+    let unspelled = |s: &Symbol| {
+        let mut sites = workspace.sites(s);
+        sites.any(|(_, d, at)| !d.bindings().spells(at))
+    };
+    if unspelled(symbol) || unspelled(&new) {
+        return Err("touches a name that q takes from a file or a function");
+    }
     let (uri, doc) = (sites[0].uri, sites[0].doc);
     let renamed_doc = after.get(uri).expect("re-bound above");
     if renamed_doc.bindings().implicit(&new) != doc.bindings().implicit(symbol) {
@@ -195,6 +202,7 @@ mod tests {
     const NOT_ONE: &str = "doesn't name one thing at every site";
     const ERROR: &str = "makes the code an error";
     const BUILTIN: &str = "touches a namespace q defines";
+    const UNSPELLED: &str = "touches a name that q takes from a file or a function";
 
     /// A rename that changes what the code means is refused, with why.
     #[rustfmt::skip]
@@ -231,6 +239,9 @@ mod tests {
         ("«foo:1", ".z.p", ERROR),                    // read-only in q
         // q's own namespaces' names mean what q makes them.
         ("«foo:{x}", ".z.pg", BUILTIN),
+        ("u:.Q.en[`:db;t]; «sym", "s", UNSPELLED),        // the function still makes `sym`
+        ("load`:db/s; «s", "r", UNSPELLED),
+        ("load`:db/s; «a:1", "s", UNSPELLED),
         ("«.z.pg:{x}", "pg", BUILTIN),
     ];
 
