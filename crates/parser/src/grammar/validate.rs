@@ -7,9 +7,9 @@ use std::collections::HashSet;
 use super::keywords;
 use crate::ast::{
     Apply, Assign, Binary, Call, Dict, Lambda, Projection, Query, Return, Table, entry_value,
-    parts, runs_as_names, slots, unparen,
+    name_of, parts, runs_as_names, slots, unparen,
 };
-use crate::execution::Runs;
+use crate::execution::{Runs, in_k_line};
 use crate::first_token;
 use crate::parser::ParseError;
 use crate::syntax_kind::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken};
@@ -89,7 +89,7 @@ fn unclosed_by_column0(root: &SyntaxNode, errors: &mut Vec<ParseError>) {
                     .skip(1)
                     .map(|l| (l.strip_suffix("\r\n").or(l.strip_suffix('\n'))).unwrap_or(l))
                     .any(|l| !l.is_empty() && !l.starts_with([' ', '\t']))
-                && !t.parent_ancestors().any(|n| n.kind() == K::KLine)
+                && !t.parent().is_some_and(|n| in_k_line(&n))
         });
     for t in strings {
         match innermost_bracket(&t) {
@@ -170,12 +170,9 @@ fn reserved_assignment(bin: &SyntaxNode, errors: &mut Vec<ParseError>) {
     if Assign::cast(bin.clone()).is_none() {
         return;
     }
-    let target = Binary::cast(bin.clone()).and_then(|b| b.left());
-    let Some(target) = target.filter(|t| t.kind() == K::IdentExpr) else {
-        return;
-    };
-    let name = first_token(&target).filter(|n| keywords::is_reserved(n.text()));
-    if let Some(name) = name {
+    if let Some(target) = Binary::cast(bin.clone()).and_then(|b| b.left())
+        && let Some(name) = name_of(&target).filter(|n| keywords::is_reserved(n.text()))
+    {
         let message = format!("`{}` is reserved in q: it cannot be assigned", name.text());
         errors.push(ParseError::covering(&target, message));
     }

@@ -12,8 +12,15 @@ use std::slice::from_ref;
 
 use crate::execution::{Runs, is_line_statement, runs, starts_line};
 use crate::grammar::keywords;
-use crate::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange};
+use crate::{COMMAND_BLANKS, SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange};
 use rowan::Language;
+
+/// Is `node` a literal or a vector of them: `1`, `1 2`, `` `a`b ``? Not a
+/// file symbol (`` `:f ``).
+#[must_use]
+pub fn is_literal(node: &SyntaxNode) -> bool {
+    matches!(node.kind(), K::LiteralExpr | K::VectorExpr)
+}
 
 /// Is `node` a literal q runs as names: one ending in a word with the type
 /// letter `s` (`1s` reads the name `1`, `1 2s` is the call `1[2]`)? An
@@ -21,7 +28,7 @@ use rowan::Language;
 #[must_use]
 pub fn runs_as_names(node: &SyntaxNode) -> bool {
     use rowan::NodeOrToken;
-    if !matches!(node.kind(), K::LiteralExpr | K::VectorExpr) {
+    if !is_literal(node) {
         return false;
     }
     // Read the last word in the green tree: a cursor walk for every
@@ -238,9 +245,9 @@ fn leaf_target(leaf: &SyntaxNode) -> Option<Target> {
 /// it (`1 :1` runs, `2 :1` signals `'match`).
 fn is_constant(node: &SyntaxNode) -> bool {
     match node.kind() {
-        K::LiteralExpr | K::VectorExpr | K::VerbExpr => true,
+        K::VerbExpr => true,
         K::IdentExpr => is_reserved(node),
-        _ => false,
+        _ => is_literal(node),
     }
 }
 
@@ -271,12 +278,13 @@ fn bracket(node: &SyntaxNode) -> Option<SyntaxNode> {
 
 /// Is `node` a name q reserves, so its own function: `count`?
 fn is_reserved(node: &SyntaxNode) -> bool {
-    name_of(Some(node.clone())).is_some_and(|t| keywords::is_reserved(t.text()))
+    name_of(node).is_some_and(|t| keywords::is_reserved(t.text()))
 }
 
-/// The name a callee is, if it is one: `f`, not `f'` or `{x}`.
-fn name_of(callee: Option<SyntaxNode>) -> Option<SyntaxToken> {
-    crate::first_token(&callee.filter(|c| c.kind() == K::IdentExpr)?)
+/// The name `node` is, a word of q's included: `a`, `count`.
+#[must_use]
+pub fn name_of(node: &SyntaxNode) -> Option<SyntaxToken> {
+    (node.kind() == K::IdentExpr).then(|| crate::first_token(node))?
 }
 
 macro_rules! views {
@@ -310,6 +318,8 @@ views! {
     Lambda: Lambda;
     /// A literal: `1`, `2020.01.02`, `"x"`, `` `a`b ``, `` `:f ``.
     Literal: LiteralExpr | FileSymbolExpr;
+    /// A column-0 `\` line: `\d .ns`, `\l a.q`, `\\`.
+    Command: SystemCmdStmt;
     /// `([a:1;b:2])`.
     Dict: DictExpr;
     /// `([] a:1 2)` or keyed, `([k:1 2] v:3 4)`.
@@ -347,6 +357,12 @@ impl Binary {
     #[must_use]
     pub fn verb(&self) -> Option<SyntaxElement> {
         self.part(1)
+    }
+
+    /// Its [`verb`](Self::verb), if that is a token: none for `f/`.
+    #[must_use]
+    pub fn verb_token(&self) -> Option<SyntaxToken> {
+        self.verb()?.into_token()
     }
 
     #[must_use]
@@ -532,7 +548,7 @@ impl Call {
     /// The name it calls, if its callee is one: `f` of `f[1]` or `(f)[1]`.
     #[must_use]
     pub fn callee_name(&self) -> Option<SyntaxToken> {
-        name_of(self.callee())
+        name_of(&self.callee()?)
     }
 
     /// The arguments ([`slots`]); empty with no argument list.
@@ -574,6 +590,17 @@ impl Call {
         }
         let word = self.verb_word()?;
         (word.text() == "$" && self.args().len() > 2).then_some(word)
+    }
+
+    /// Is its argument `i` a condition: the first of `if` and `while`, or
+    /// each of `$[c;x;d;y;z]` that chooses (`c` and `d`)?
+    #[must_use]
+    pub fn is_condition(&self, i: usize) -> bool {
+        self.control_word().is_some_and(|w| match w.text() {
+            "$" => i.is_multiple_of(2) && i + 1 < self.args().len(),
+            "do" => false,
+            _ => i == 0,
+        })
     }
 }
 
@@ -724,7 +751,7 @@ impl Application {
         let (mut function, mut args) = written(syntax.clone(), focus)?;
         // `written` reads only these for an item of a list.
         let mut iterated = Binary::cast(syntax.clone())
-            .and_then(|b| b.verb()?.into_token())
+            .and_then(|b| b.verb_token())
             .is_some_and(|t| infix_iterator(&t).is_some());
         let mut trapped = false;
         let mut filled = false;
@@ -828,7 +855,7 @@ impl Application {
     }
 
     fn applies_enlist(&self) -> bool {
-        name_of(Some(self.function.clone())).is_some_and(|f| f.text() == "enlist")
+        name_of(&self.function).is_some_and(|f| f.text() == "enlist")
     }
 }
 
@@ -909,7 +936,7 @@ fn written(syntax: SyntaxNode, focus: Option<&SyntaxNode>) -> Option<(SyntaxNode
 fn reduce(function: &SyntaxNode, args: &Slots) -> Option<(SyntaxNode, Slots, bool)> {
     let verb = verb_of(function);
     let is_verb = verb.is_some();
-    let deep = takes_list(&verb.or_else(|| name_of(Some(function.clone())))?)?;
+    let deep = takes_list(&verb.or_else(|| name_of(function))?)?;
     let (f, x, traps) = match args.as_slice() {
         [Some(Arg::Written(f)), Some(x)] if is_verb => (f, x, false),
         [Some(Arg::Written(f)), Some(x), Some(_)] if !(is_verb && is_data(f)) => (f, x, true),
@@ -927,7 +954,7 @@ fn iterate(function: &SyntaxNode, args: &Slots, focus: &SyntaxNode) -> Option<(S
     if args.len() < least_rank(function) {
         return None;
     }
-    let infix = name_of(Some(function.clone())).and_then(|f| infix_iterator(&f));
+    let infix = name_of(function).and_then(|f| infix_iterator(&f));
     let (f, iterator, args) = match (infix, args.as_slice()) {
         (Some(iterator), [Arg::Written(f), x @ ..]) => (f.clone(), iterator, x),
         (_, args) => {
@@ -1115,7 +1142,7 @@ fn least_rank(function: &SyntaxNode) -> usize {
     if let Some(lambda) = Lambda::cast(function.clone()) {
         return lambda.param_slots().unwrap_or(1);
     }
-    match name_of(Some(function.clone())) {
+    match name_of(function) {
         Some(name) if matches!(name.text(), ".Q.trp" | ".Q.trpd") => 3,
         Some(name) if keywords::is_builtin_infix(name.text()) => 2,
         None if function.kind() == K::VerbExpr => 2,
@@ -1136,7 +1163,7 @@ fn takes_list(word: &SyntaxToken) -> Option<bool> {
 /// Is `node` written as data, which `@` and `.` given three arguments amend,
 /// where they trap a function: a literal, a vector or a list?
 fn is_data(node: &SyntaxNode) -> bool {
-    matches!(node.kind(), K::LiteralExpr | K::VectorExpr | K::ListExpr)
+    is_literal(node) || node.kind() == K::ListExpr
 }
 
 /// The arguments `x` gives a function: the items of a list where the word
@@ -1225,7 +1252,7 @@ impl Apply {
     /// The name it applies, if its callee is one: `f` of `f x` or `(f) x`.
     #[must_use]
     pub fn callee_name(&self) -> Option<SyntaxToken> {
-        name_of(self.callee())
+        name_of(&self.callee()?)
     }
 
     /// Its argument, without parentheses: `x` of `f (x)`.
@@ -1275,6 +1302,13 @@ impl Literal {
     #[must_use]
     pub fn token(&self) -> Option<SyntaxToken> {
         crate::first_token(&self.0)
+    }
+
+    /// Is it a boolean, or a list of them: `1b`, `01b`?
+    #[must_use]
+    pub fn is_boolean(&self) -> bool {
+        self.token()
+            .is_some_and(|t| matches!(t.kind(), K::Boolean | K::BooleanList))
     }
 
     /// The value of an integer literal: `2`, `-1`, `1j`.
@@ -1339,6 +1373,25 @@ fn unescape(text: &str) -> String {
     }
     out.extend_from_slice(rest.as_bytes());
     String::from_utf8_lossy(&out).into_owned()
+}
+
+impl Command {
+    /// The command, without its backslash: `d .ns` of `\d .ns`. q drops
+    /// each line's `\r` before joining lines to a command. `None` for exit.
+    #[must_use]
+    pub fn text(&self) -> Option<String> {
+        let token = crate::first_token(&self.0).filter(|t| t.kind() == K::SystemCmd)?;
+        Some(token.text()[1..].replace("\r\n", "\n"))
+    }
+}
+
+/// What the command `text` gives the one-letter command `letter`, which
+/// takes it after a blank: `.ns` of `d .ns`, for `d`. `None` without one:
+/// `d` alone shows the namespace, and `d.ns` is a shell command.
+#[must_use]
+pub fn command_argument(text: &str, letter: char) -> Option<&str> {
+    let rest = text.strip_prefix(letter)?.strip_prefix(COMMAND_BLANKS)?;
+    Some(rest.trim_matches(COMMAND_BLANKS)).filter(|argument| !argument.is_empty())
 }
 
 impl Dict {
@@ -1612,6 +1665,21 @@ mod tests {
                 want.map(|w| w.iter().map(ToString::to_string).collect()),
                 "{src}"
             );
+        }
+    }
+
+    /// `(command, what it gives `d`)`.
+    #[rustfmt::skip]
+    const COMMANDS: &[(&str, Option<&str>)] = &[
+        ("d .ns", Some(".ns")), ("d\t .ns \r", Some(".ns")), ("d .ns x", Some(".ns x")),
+        ("d\r.ns", Some(".ns")), ("d .ns\n x", Some(".ns\n x")),
+        ("d", None), ("d ", None), ("d.ns", None), ("d\n .ns", None), ("l a.q", None),
+    ];
+
+    #[test]
+    fn command_arguments() {
+        for &(command, want) in COMMANDS {
+            assert_eq!(command_argument(command, 'd'), want, "{command:?}");
         }
     }
 
