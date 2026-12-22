@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use q_analysis::binder::{Role, Symbol, namespace_change};
 use q_analysis::builtins::is_builtin;
-use q_analysis::syntax::{code_range, first_token, in_row_context, word};
+use q_analysis::syntax::{COMPARISONS, code_range, first_token, in_row_context, word};
 use q_parser::ast::{
     Application, Assign, Binary, Call, Command, Lambda, Literal, command_argument, is_literal,
     name_of, unparen,
@@ -121,9 +121,6 @@ fn load_command(_: &Source, node: &SyntaxNode) -> Option<Hit> {
     let message = "`\\l` loads a file: write `system \"l ...\"`".to_string();
     Some(Hit::new(range, message).fixed_by(fix))
 }
-
-/// The verbs that compare, each giving booleans.
-const COMPARISONS: &[&str] = &["=", "<>", "<", ">", "<=", ">=", "~", "in", "within", "like"];
 
 /// `node` as a dyadic use of one of `verbs`.
 fn binary_of(node: &SyntaxNode, verbs: &[&str]) -> Option<Binary> {

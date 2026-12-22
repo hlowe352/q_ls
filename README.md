@@ -2,10 +2,10 @@
 
 A language server for q/kdb+ 4.1: diagnostics (parse errors, code q rejects
 such as `-x` or `1j 2`, unresolved names, dot notation on dictionaries, a
-query reading a namespace's global by its bare name, unindented closing
-brackets), go to definition, references, rename, hover,
-completion, semantic tokens, document and workspace symbols, and call
-hierarchy, across every `.q` file in the workspace.
+query reading a namespace's global by its bare name, a `y` read only in a
+query, which is no parameter, unindented closing brackets), go to definition,
+references, rename, hover, completion, semantic tokens, document and workspace
+symbols, and call hierarchy, across every `.q` file in the workspace.
 
 ## Layout
 
