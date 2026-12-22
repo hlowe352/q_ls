@@ -34,8 +34,8 @@ use std::sync::OnceLock;
 
 use q_analysis::binder::{Role, Symbol};
 use q_analysis::builtins::is_builtin;
-use q_analysis::syntax::{code_range, first_token, in_row_context};
-use q_parser::ast::unparen;
+use q_analysis::syntax::{code_range, in_row_context};
+use q_parser::ast::{is_literal, name_of, unparen};
 use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode};
 use regex::Regex;
 use serde::Deserialize;
@@ -322,15 +322,9 @@ impl Condition {
 impl Kind {
     fn holds(self, node: &SyntaxNode, text: &str, source: &Source) -> bool {
         let bindings = &source.bindings;
-        let name = (node.kind() == SyntaxKind::IdentExpr)
-            .then(|| first_token(node))
-            .flatten()
-            .and_then(|t| bindings.name_at(t.text_range().start().into()));
+        let name = name_of(node).and_then(|t| bindings.name_at(t.text_range().start().into()));
         match self {
-            Kind::Literal => matches!(
-                node.kind(),
-                SyntaxKind::LiteralExpr | SyntaxKind::VectorExpr
-            ),
+            Kind::Literal => is_literal(node),
             Kind::Lambda => node.kind() == SyntaxKind::Lambda,
             Kind::Builtin => {
                 node.kind() == SyntaxKind::IdentExpr && name.is_none() && is_builtin(text)
@@ -398,7 +392,7 @@ fn noun(node: &SyntaxNode) -> SyntaxNode {
 
 /// The placeholder `node` is, by name (`X` of `$X`).
 fn placeholder(node: &SyntaxNode) -> Option<String> {
-    let token = first_token(node).filter(|_| node.kind() == SyntaxKind::IdentExpr)?;
+    let token = name_of(node)?;
     token.text().strip_prefix(PREFIX).map(String::from)
 }
 

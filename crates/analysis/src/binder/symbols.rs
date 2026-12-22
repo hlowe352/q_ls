@@ -1,13 +1,13 @@
 //! Which backtick symbols name a global: one that is assigned, amended or
 //! applied, or is a query's table.
 
-use q_parser::ast::{self, Amend, Application, Arg, Binary, Literal, Place, unparen};
+use q_parser::ast::{self, Amend, Application, Arg, Binary, Literal, Place, name_of, unparen};
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken};
 use smol_str::SmolStr;
 
 use super::Role;
 use super::value::Value;
-use crate::syntax::{first_token, word};
+use crate::syntax::word;
 
 /// A backtick symbol that names a global ([`named_symbol`]).
 pub(super) struct NamedSymbol {
@@ -61,7 +61,7 @@ pub(super) fn named_symbol(
     // an item of a vector is no operand or argument, so neither match has it.
     let infix = Binary::cast(outer)
         .filter(|b| b.left().map(|l| unparen(&l)).as_ref() == Some(lit))
-        .and_then(|b| Some((b.verb()?.into_token()?, b.right())));
+        .and_then(|b| Some((b.verb_token()?, b.right())));
     let (verb, value) = if let Some(infix) = infix {
         // `` `t verb x ``, `` (`t) verb x ``
         infix
@@ -73,13 +73,13 @@ pub(super) fn named_symbol(
             return None;
         };
         let bracket = call.syntax.kind() == SyntaxKind::IndexExpr;
-        let name = Some(&call.function).filter(|f| f.kind() == SyntaxKind::IdentExpr)?;
+        let name = name_of(&call.function)?;
         let value = match call.args.as_slice() {
             [_] if bracket => None,
             [_, value] => value.as_ref().and_then(Arg::node).cloned(),
             _ => return None,
         };
-        (first_token(name)?, value)
+        (name, value)
     };
     let set = verb.text() == "set";
     (set || matches!(verb.text(), "upsert" | "insert"))

@@ -159,6 +159,12 @@ pub(crate) fn starts_line(token: &SyntaxToken) -> bool {
         .is_none_or(|p| matches!(p.kind(), K::Newline | K::KPrefix))
 }
 
+/// Is `node` on a `k)` line?
+#[must_use]
+pub fn in_k_line(node: &SyntaxNode) -> bool {
+    node.ancestors().any(|n| n.kind() == K::KLine)
+}
+
 /// Is `stmt` a statement of a q line's own, at the top level or in a
 /// `k)` line, rather than in a lambda or a bracket?
 #[must_use]

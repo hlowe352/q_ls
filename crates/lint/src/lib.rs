@@ -15,6 +15,7 @@ use q_analysis::syntax::{code_range, tokens};
 use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, TextRange, TextSize, WalkEvent};
 
 pub use config::{Config, Level};
+use rules::Check;
 pub use rules::RULES;
 
 /// A rule's finding: the text it covers, why, and how to fix it if a rule
@@ -46,6 +47,17 @@ impl Hit {
 
     pub(crate) fn fixed_by(self, fix: Option<Fix>) -> Self {
         Hit { fix, ..self }
+    }
+
+    /// The finding it is of rule `rule`, which reports at `level`.
+    fn under(self, rule: &str, level: Level) -> Finding {
+        Finding {
+            rule: rule.to_string(),
+            level,
+            range: self.range,
+            message: self.message,
+            fix: self.fix,
+        }
     }
 }
 
@@ -104,23 +116,28 @@ pub fn lint(text: &str, config: &Config) -> Vec<Finding> {
 }
 
 fn findings(source: &Source, config: &Config) -> Vec<Finding> {
-    let built_in = (RULES.iter())
-        .filter_map(|rule| Some((rule.id, config.level(rule)?, (rule.check)(source))));
-    let patterns = (config.patterns.iter()).map(|p| (p.id.as_str(), p.level, p.find(source)));
-    let layout = (config.layout.iter()).map(|l| ("layout", l.level, l.check(source)));
-    let mut findings: Vec<Finding> = built_in
-        .chain(patterns)
-        .chain(layout)
-        .flat_map(|(id, level, found)| {
-            found.into_iter().map(move |hit| Finding {
-                rule: id.to_string(),
-                level,
-                range: hit.range,
-                message: hit.message,
-                fix: hit.fix,
-            })
-        })
-        .collect();
+    let mut findings = Vec::new();
+    let mut node_rules = Vec::new();
+    for rule in RULES {
+        match (config.level(rule), rule.check) {
+            (None, _) => {}
+            (Some(level), Check::Node(check)) => node_rules.push((rule.id, level, check)),
+            (Some(level), Check::File(check)) => {
+                findings.extend(check(source).into_iter().map(|h| h.under(rule.id, level)));
+            }
+        }
+    }
+    for node in source.root.descendants() {
+        for &(id, level, check) in &node_rules {
+            findings.extend(check(source, &node).map(|h| h.under(id, level)));
+        }
+    }
+    for p in &config.patterns {
+        findings.extend((p.find(source).into_iter()).map(|h| h.under(&p.id, p.level)));
+    }
+    if let Some(l) = &config.layout {
+        findings.extend((l.check(source).into_iter()).map(|h| h.under("layout", l.level)));
+    }
     findings.sort_by(|a, b| (a.range.start(), &a.rule).cmp(&(b.range.start(), &b.rule)));
     findings
 }
@@ -299,6 +316,9 @@ mod tests {
     const LAYOUT: &str =
         "[layout]\nindent = 4\ncloser_indent = 2\ncloser_own_line = true\nblank_lines = 1";
 
+    const SPACE: &str = "[layout]\nassign_space = true";
+    const LOAD: &str = "[rules]\nload-command = \"warning\"";
+
     /// `(config, source, fixed with safe fixes, fixed with unsafe ones too)`.
     #[rustfmt::skip]
     const FIXES: &[(&str, &str, &str, &str)] = &[
@@ -338,6 +358,7 @@ mod tests {
         ("", "f . enlist[x]", "f @ x", "f @ x"),
         ("", "f . @[;1+2]enlist", "f @ (1+2)", "f @ (1+2)"),
         ("", "f . enlist[1 2]", "f @ 1 2", "f @ 1 2"),
+        ("", "f . enlist[{x}]", "f @ {x}", "f @ {x}"),
         ("", ".[f;enlist[+/]]", "@[f;+/]", "@[f;+/]"), // `f @ ::` is a projection
         ("", ".[.[f;enlist g;0];enlist .[h;enlist x];1]", "@[@[f;g;0];@[h;x];1]", "@[@[f;g;0];@[h;x];1]"),
         ("", ".[f;enlist / why\n x;0]", ".[f;enlist / why\n x;0]", ".[f;enlist / why\n x;0]"), // a comment stays
@@ -372,6 +393,12 @@ mod tests {
         ("", "f:{a:1; 2}\ng:{x -a:1}\nh:{a:1; 2}", "f:{1; 2}\ng:{x -a:1}\nh:{1; 2}", "f:{1; 2}\ng:{x -a:1}\nh:{1; 2}"),
         ("[[rule]]\nid = \"c\"\nmessage = \"m\"\npattern = \"$X+0\"\nfix = \"$X\"",
             "select a+0 from t; 1 (2+0)", "select a from t; 1 (2)", "select a from t; 1 (2)"), // a lone column
+        (SPACE, "f:{[x]a:-1;b::a;\"\",c+:1}", "f: {[x]a: -1;b:: a;\"\",c+: 1}", "f: {[x]a: -1;b:: a;\"\",c+: 1}"),
+        (SPACE, "a:b:([k:1]v:2)\nv::a", "a: b: ([k: 1]v: 2)\nv:: a", "a: b: ([k: 1]v: 2)\nv:: a"),
+        (LOAD, "\\l a.q\n\\l  db \na:1", "system \"l a.q\"\nsystem \"l db\"\na:1", "system \"l a.q\"\nsystem \"l db\"\na:1"),
+        (LOAD, "k)\\l a.q", "k)\\l a.q", "k)\\l a.q"), // k has no `system`
+        (LOAD, "\\l a.q\u{a0}", "\\l a.q\u{a0}", "\\l a.q\u{a0}"), // part of the name
+        (LOAD, "\\l a.q / why", "\\l a.q / why", "\\l a.q / why"), // a comment stays
         ("[layout]\nindent = 0", "f:{\n  1\n  }", "f:{\n  1\n  }", "f:{\n  1\n  }"), // never to column 0
     ];
 

@@ -6,6 +6,7 @@
 //! closer_indent = 2        # a multi-line bracket's closer: this far past it
 //! closer_own_line = true   # ...and first on its line
 //! blank_lines = 1          # around a multi-line top-level definition
+//! assign_space = true      # a blank after an assignment's `:`
 //! level = "warning"        # the default
 //! ```
 //!
@@ -14,19 +15,28 @@
 //! of the line it opens on. A line starting one of its items (a statement,
 //! an argument, a list item) sits `indent` past that; a line continuing
 //! an item sits at least that far. Blank lines, comment lines and lines
-//! inside a string are left alone, as is code outside any bracket. Each
-//! blank or tab counts as one column.
+//! inside a string are left alone, as is code outside any bracket, and
+//! `k)` lines: in k a newline in a bracket parts its items. Each blank or
+//! tab counts as one column.
 //!
 //! `blank_lines` sets how many blank lines part a top-level definition
 //! spanning several lines from the statements before and after it; the
 //! comment lines right above a statement go with it. One-line statements
 //! may sit together (`a:1` then `b:2`).
+//!
+//! `assign_space` asks for a blank or a line break after each `:`, `::` or
+//! `op:` that gives a name a value (`a: 1`), a column's or a dictionary
+//! entry's too (`([] c: 1 2)`), and after the `:` of a parameter's type
+//! check (``{[a: `long] a}``). `k)` lines are left alone.
 
 use serde::Deserialize;
 
 use q_analysis::syntax::{code_range, first_token};
 use q_parser::ast::Assign;
-use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize};
+use q_parser::execution::in_k_line;
+use q_parser::{
+    SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize, WalkEvent,
+};
 
 use crate::{Fix, FixKind, Hit, Level, Source};
 
@@ -39,6 +49,8 @@ pub struct Layout {
     #[serde(default)]
     closer_own_line: bool,
     blank_lines: Option<usize>,
+    #[serde(default)]
+    assign_space: bool,
     #[serde(default = "warning")]
     pub level: Level,
 }
@@ -95,7 +107,7 @@ impl Layout {
             }
         }
         if self.closer_own_line {
-            for bracket in source.root.descendants().filter(|n| !in_k(n)) {
+            for bracket in q_nodes(&source.root) {
                 let (Some(open), Some(close)) = (opener(&bracket), closer(&bracket)) else {
                     continue;
                 };
@@ -121,6 +133,9 @@ impl Layout {
         }
         if let Some(want) = self.blank_lines {
             found.extend(blank_lines(source, &lines, want));
+        }
+        if self.assign_space {
+            found.extend(tight_assignments(source));
         }
         found.sort_by_key(|h| h.range.start());
         found
@@ -182,6 +197,26 @@ fn blank_lines(source: &Source, lines: &Lines, want: usize) -> Vec<Hit> {
         .collect()
 }
 
+/// Each assignment whose value follows its `:` with no blank between.
+fn tight_assignments(source: &Source) -> Vec<Hit> {
+    q_nodes(&source.root)
+        .filter_map(Assign::cast)
+        .filter_map(|assign| {
+            let op = assign.verb()?.text_range();
+            if source.text[usize::from(op.end())..].starts_with(char::is_whitespace) {
+                return None;
+            }
+            let fix = Fix {
+                range: TextRange::empty(op.end()),
+                text: " ".to_string(),
+                kind: FixKind::Layout,
+            };
+            let message = format!("no blank after `{}`", &source.text[op]);
+            Some(Hit::new(op, message).fixed_by(Some(fix)))
+        })
+        .collect()
+}
+
 /// The line break `text` uses: CRLF if it has one, else LF.
 fn eol(text: &str) -> &'static str {
     if text.contains("\r\n") { "\r\n" } else { "\n" }
@@ -207,16 +242,24 @@ fn line_starts(root: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
         })
 }
 
-/// Is `node` on a `k)` line? In k a newline in a bracket parts its items,
-/// so its layout is no style.
-fn in_k(node: &SyntaxNode) -> bool {
-    node.ancestors().any(|a| a.kind() == SyntaxKind::KLine)
+/// Each node under `root` but the `k)` lines and what they hold.
+fn q_nodes(root: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> + use<> {
+    let mut walk = root.preorder();
+    std::iter::from_fn(move || {
+        loop {
+            match walk.next()? {
+                WalkEvent::Enter(n) if n.kind() == SyntaxKind::KLine => walk.skip_subtree(),
+                WalkEvent::Enter(n) => return Some(n),
+                WalkEvent::Leave(_) => {}
+            }
+        }
+    })
 }
 
 /// The innermost bracket around `token` that opens on an earlier line, and
 /// its opener; none on a `k)` line.
 fn governing(token: &SyntaxToken, lines: &Lines) -> Option<(SyntaxNode, SyntaxToken)> {
-    if token.parent().is_some_and(|p| in_k(&p)) {
+    if token.parent().is_some_and(|p| in_k_line(&p)) {
         return None;
     }
     let line = lines.of(token);
@@ -323,15 +366,6 @@ mod tests {
         ("f:{\n  g:{\n    1\n    }\n  }", &[(2, "item indented 2, not 4"), (3, "item indented 4, not 8"), (4, "closer indented 4, not 6")]),
     ];
 
-    #[test]
-    fn layout() {
-        for (src, want) in CASES {
-            let want: Vec<(usize, String)> =
-                want.iter().map(|(l, m)| (*l, (*m).to_string())).collect();
-            assert_eq!(found(STYLE, src), want, "source {src:?}");
-        }
-    }
-
     /// `(source, (line, message) of each finding)` under `blank_lines = 1`.
     #[rustfmt::skip]
     const BLANKS: &[(&str, &[(usize, &str)])] = &[
@@ -344,12 +378,32 @@ mod tests {
         ("a:1\nf[\n  1]", &[]),                               // a call is no definition
     ];
 
+    /// `(source, (line, message) of each finding)` under `assign_space = true`.
+    #[rustfmt::skip]
+    const ASSIGNS: &[(&str, &[(usize, &str)])] = &[
+        ("a: 1\nb:: 2\nc+: 3\nd:  4\ne:\n 5", &[]),
+        ("a:1", &[(1, "no blank after `:`")]), ("f:{b::x}", &[(1, "no blank after `:`"), (1, "no blank after `::`")]),
+        ("a+:1\na[0],:2\n(b;c):3", &[(1, "no blank after `+:`"), (2, "no blank after `,:`"), (3, "no blank after `:`")]),
+        ("([k:1] v: 2)", &[(1, "no blank after `:`")]), ("select c:d from t", &[(1, "no blank after `:`")]),
+        ("{:x}", &[]), ("+:[x]", &[]), ("f:", &[]), ("@[a;0;:;1]", &[]), ("`:f 0:x", &[]), // no assignment
+        ("k)a:1", &[]),
+        ("{[a:`long;(b:`s;c)] a}", &[(1, "no blank after `:`"), (1, "no blank after `:`")]), // type checks
+    ];
+
     #[test]
-    fn blank_lines() {
-        for (src, want) in BLANKS {
-            let want: Vec<(usize, String)> =
-                want.iter().map(|(l, m)| (*l, (*m).to_string())).collect();
-            assert_eq!(found("blank_lines = 1", src), want, "source {src:?}");
+    fn findings() {
+        let tables = [
+            (STYLE, CASES),
+            ("blank_lines = 1", BLANKS),
+            ("assign_space = true", ASSIGNS),
+        ];
+        for (table, cases) in tables {
+            for (src, want) in cases {
+                let found = found(table, src);
+                let found: Vec<(usize, &str)> =
+                    found.iter().map(|(l, m)| (*l, m.as_str())).collect();
+                assert_eq!(found, *want, "{table} on {src:?}");
+            }
         }
     }
 

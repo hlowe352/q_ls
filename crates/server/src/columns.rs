@@ -6,7 +6,7 @@ use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::ast::{self, Amend, Application, Assign, Binary, Query, Table};
 use q_parser::execution::is_query_clause;
-use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, TextSize};
+use q_parser::{SyntaxKind, SyntaxNode, TextSize};
 use std::collections::HashSet;
 
 /// Columns that q names itself: the row number, the fields a database on disk
@@ -129,7 +129,7 @@ impl Origin<'_> {
     /// takes rows of or adds rows to, or those of both it joins (`t,u` is `u`
     /// where `t` is empty).
     fn of_verb(&mut self, doc: &Document, binary: &Binary) -> Option<Made> {
-        let verb = binary.verb().and_then(SyntaxElement::into_token)?;
+        let verb = binary.verb_token()?;
         let (left, right) = (binary.left()?, binary.right()?);
         match verb.text() {
             "upsert" => self.of(doc, &left),
