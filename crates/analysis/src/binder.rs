@@ -21,7 +21,8 @@
 //! - A backtick symbol before `set`, `upsert` or `insert` (or first in
 //!   `` set[`a;1] ``) assigns that global; `` `..name `` is a root name.
 //! - Enumerating (`` `s?x ``, `` .Q.ens[d;t;`s] ``) defines the list it is
-//!   over in the root, whatever `\d` says. `.Q.en`, `.Q.dpft` and their like
+//!   over in the root, whatever `\d` says, and `` `s$x `` and `` `s!0 1 ``
+//!   read it ([`Role::Unchecked`]). `.Q.en`, `.Q.dpft` and their like
 //!   define `sym` so, and `load` a global named like its file, with no name
 //!   to record: such a definition is where the function or file is written.
 //! - A qualified symbol q applies reads that global (`` `.ns.f[x] ``,
@@ -83,6 +84,10 @@ pub enum Role {
     /// A symbol that a trap applies (`` .Q.trp[`.ns.f;2;g] ``) or evaluates
     /// (`` @[value;`.ns.a;0] ``): the trap handles the error if that fails.
     Trapped,
+    /// A symbol naming a global that may well be undefined: the list an
+    /// enumeration reads (`` `s$x ``), often one a database holds, which only
+    /// running the code loads.
+    Unchecked,
 }
 
 impl Role {
@@ -93,10 +98,10 @@ impl Role {
     }
 
     /// May reading the symbol fail with no error: the name is the table's
-    /// column instead, or a trap handles it?
+    /// column instead, a trap handles it, or a database defines it?
     #[must_use]
     pub fn may_fail(self) -> bool {
-        matches!(self, Role::Column | Role::Trapped)
+        matches!(self, Role::Column | Role::Trapped | Role::Unchecked)
     }
 }
 

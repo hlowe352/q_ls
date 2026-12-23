@@ -19111,6 +19111,7 @@ init Function 78:1-87:3 78:1-78:5
 292:73 u directory@18617
 295:4 u directory@18617
 295:14 d r@18617
+295:24 e sym
 295:28 c .replay.sym
 295:39 u tabdata@18617
 295:49 u x@19194

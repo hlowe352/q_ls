@@ -99,6 +99,16 @@ mod tests {
         "«».n.f:{x}; (`.n.f;`); g[`.n.f]; `.n.f`.n.g 2; value(2;`.n.f); `.n.f+2",
         "«».n.f:{x}; value[`d] `.n.f; value[`d](`.n.f;`x)",
         "«»f:{x}; `f[2]; value `f; @[value;`f;0]",
+        // An enumeration reads its list, one in the root whatever `\d` says
+        "`«»s?`a; `»s$`a; (`»s)$`a; $[`»s;`a]; $[`»s;]`a; $[`»s]`a; (`»s$)each`a`b; f:`»s$; .[$;(`»s;`a)]; `»..s$`a",
+        "«»s:`a`b; `»s$/:`a`b; `»s$\\:`a`b; `»s$'`a`b; `»s`u$`a`b; `u`»s$'`a`b; $[`u`»s;`a`b]; select `»s$c from t",
+        "«»s:`a`b; `»s!0 1; (`»s)!0 1; ![`»s;0 1]; (`»s!)0 1; `»s!/:(0 1;1 0); .[!;(`»s;0 1)]; `u`»s!'0 1",
+        "«»s:`a`b; (`»s$')`a`b; f:`»s$'; (`u`»s$')`a`b; (`»s$/:)each x; (`»s!')0 1; f:$[`»s]; @[x;i;$[`»s]]; f:![`»s]; f:?[`»s]; (`»s?')x",
+        "\\d .n\ns:1\nf:{`»s$x}\n`»s$`a\n\\d .\n«»s:`a; `»s$`a",
+        "«».n.s:`a; `».n.s$`a",
+        // ...but a type's name is a cast, and a symbol keys a dictionary
+        "«»int:`a; `int$2.5; `int`int2$1 2",
+        "«»s:`a; `s`u!0 1; `s!([a:1]); `s!`a`b!1 2; `s!(`a`b!1 2); `s!d:([a:1]); `s!([k:1 2]v:3 4); `s$[1b;2;3]; `a$`s; x!`s",
         // Qualified and bare forms are the same symbol
         "\\d .cache\n»cache:1\nf:{exec size from »cache}\n\\d .\nshow «».cache.cache",
         "\\d .cache\n«»cache:1\nf:{if[1b; exec size from »cache; 0]}",

@@ -186,6 +186,7 @@ mod tests {
         ("\\d .cache\n«cache:1\n\\d .\nshow .cache.cache", "tbl",
          "\\d .cache\ntbl:1\n\\d .\nshow .cache.tbl"),
         ("«.n.a:@[value;`.n.a;10]", "b", ".n.b:@[value;`.n.b;10]"),
+        ("`«s?`a`b\ne:`s$`a\ncount s", "dom", "`dom?`a`b\ne:`dom$`a\ncount dom"),
         ("f:{«a:1; a}", "b", "f:{b:1; b}"),
         ("f:{[«k] select from t where a<k}", "j", "f:{[j] select from t where a<j}"),
         ("f:{[«x] x+1}", "y", "f:{[y] y+1}"),          // a signature fixes the rank
@@ -230,6 +231,7 @@ mod tests {
         ("«a:1; f:{b:2; a+b}", "b", NOT_ONE),
         ("f:{«a:1; a}", "g.h", NOT_ONE),              // a local made global
         ("\\d .c\n«c:1\n\\d .\n.c.c", ".ns.x", NOT_ONE), // `.ns.x`, `.c..ns.x`
+        ("«s:`a; `s$`a", "int", NOT_ONE),             // `` `int$ `` is a cast
         // The renamed text is an error.
         ("f:{«a:1; a}", "select", ERROR),
         ("f:{«a:1; a}", "count", ERROR),

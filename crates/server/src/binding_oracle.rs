@@ -57,6 +57,7 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("", "`t upsert ([]c:1 2)", &["t"]),
     ("", "`t insert ([]c:1 2)", &["t"]),
     ("", "set[`a;1]", &["a"]),
+    ("", "(`.x.y set)1", &[".x.y"]),
     ("", ".[set;(`a;1)]", &["a"]),
     ("", ".[set;(`.x.y;1);{x}]", &[".x.y"]),
     ("", ".Q.trpd[set;(`.x.y;1);{0}]", &[".x.y"]),
@@ -114,6 +115,12 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("", "(`e)?`a", &["e"]),
     ("", "`.x.y?`a", &[".x.y"]),
     ("", "`e?/:`a`b", &["e"]),
+    ("", "`e`f?'`a`b", &["e", "f"]),
+    ("", "(`e?)`a", &["e"]),
+    ("", "(`e?)each`a`b", &["e"]),
+    ("", "(`e?')`a`b", &["e"]),
+    ("", "f:?[`e];f`a", &["e", "f"]),
+    ("", "(`.x.y`.x.z set')1 2", &[".x.y", ".x.z"]),
     ("", ".[?;(`e;`a)]", &["e"]),
     ("", "`a`b?`a", &["a", "b"]),
     ("a:1 2;.ns.a:1 2", "a?1", &["a"]),
@@ -538,6 +545,34 @@ fn ranks_match_q() {
         wrong.len(),
         lambdas.len(),
         wrong.join("\n")
+    );
+}
+
+/// `` `name$x `` casts where `name` is a type's, or a part of a time's, for
+/// some `x`, and otherwise reads the list `name`: q signals it is undefined
+/// for each `x`.
+#[test]
+fn casts_match_q() {
+    let Some(q) = q_test_support::q_bin() else {
+        eprintln!("skipping: no q binary (set Q_BIN)");
+        return;
+    };
+    let names = "boolean guid byte short int long real float char symbol timestamp month date \
+                 datetime timespan minute second time year mm dd hh uu ss week \
+                 bool bytes string sym ts day days hour min sec ms ns ddd yy mon enum table dict \
+                 list text null any i j h f e g b c x s p m d z n u v t";
+    let script = format!(
+        "{{if[all (string x)~/:{{@[x$;y;{{x}}]}}[x] each \
+         (1;1.5;0b;2020.01.01;12:30;.z.p;\"a\";`a);-1 string x]}}each `$\" \"vs{};",
+        q_test_support::qstr(names)
+    );
+    let theirs = q_test_support::run_q(&q, &script).unwrap_or_else(|e| panic!("q failed:\n{e}"));
+    let lists = names
+        .split(' ')
+        .filter(|n| global_read(&format!("`{n}$x"), 1));
+    assert_eq!(
+        theirs.lines().collect::<Vec<_>>(),
+        lists.collect::<Vec<_>>()
     );
 }
 
