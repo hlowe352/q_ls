@@ -131,14 +131,27 @@ fn check(symbol: &Symbol, sites: &[Site], workspace: &WorkspaceIndex) -> Result<
     if unspelled(symbol) || unspelled(&new) {
         return Err("touches a name that q takes from a file or a function");
     }
+    let nested = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|r| r.starts_with('.'));
     let (uri, doc) = (sites[0].uri, sites[0].doc);
+    // Where `.a` has a value, `.a.x` reads it, unless `.a.x` is defined too.
+    let holds = |g: &str| {
+        let mut names = (workspace.files()).flat_map(|(_, d)| {
+            d.bindings()
+                .names()
+                .iter()
+                .map(move |n| workspace.target(d, n).0)
+        });
+        names.any(|s| matches!(s, Symbol::Global(name) if nested(&name, g)))
+    };
+    if matches!(symbol, Symbol::Global(g) if holds(g)) {
+        return Err("leaves the names in that namespace behind");
+    }
     let renamed_doc = after.get(uri).expect("re-bound above");
     if renamed_doc.bindings().implicit(&new) != doc.bindings().implicit(symbol) {
         return Err("changes which argument a parameter is");
     }
     // `b.c` is member `c` of `b`'s value, so a global defined on either
     // side of the new name's dots is in use too (`b:5; b.c:1` signals).
-    let nested = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|r| r.starts_with('.'));
     let collides = |g: &str| {
         matches!(&new, Symbol::Global(n) if nested(g, n) || nested(n, g))
             && !matches!(symbol, Symbol::Global(o) if o == g)
@@ -195,6 +208,7 @@ mod tests {
         (".ns.b:2; «a:1; a", ".ns.x", ".ns.b:2; .ns.x:1; .ns.x"), // a sibling
         ("«a:1; f:{b:1; b}; a", "b", "b:1; f:{b:1; b}; b"), // another lambda's local
         ("«foo:1", ".ns.x", ".ns.x:1"),                // a global may move
+        ("«.a:([x:1]); .a.x", "b", ".b:([x:1]); .b.x"), // a dictionary
         ("\\d .ns\nt:([]a:1)\n\\d .\n«.ns.t.a", "v",     // a column read renames its table
          "\\d .ns\nv:([]a:1)\n\\d .\n.ns.v.a"),
     ];
@@ -204,6 +218,7 @@ mod tests {
     const NOT_ONE: &str = "doesn't name one thing at every site";
     const ERROR: &str = "makes the code an error";
     const BUILTIN: &str = "touches a namespace q defines";
+    const NAMESPACE: &str = "leaves the names in that namespace behind";
     const UNSPELLED: &str = "touches a name that q takes from a file or a function";
 
     /// A rename that changes what the code means is refused, with why.
@@ -246,6 +261,13 @@ mod tests {
         ("load`:db/s; «s", "r", UNSPELLED),
         ("load`:db/s; «a:1", "s", UNSPELLED),
         ("«.z.pg:{x}", "pg", BUILTIN),
+        (".a.x:1; key «.a", "b", NAMESPACE),
+        ("\\d .a\nx:1\n\\d .\nkey`«.a", "b", NAMESPACE),
+        (".a.b.x:1; key`«.a.b", "c", NAMESPACE),
+        ("key «.a; .a.x", "b", NAMESPACE),              // defined out of sight
+        ("«.a:``x!(::;1); .a.y:2; key .a", "b", NAMESPACE), // with a value too
+        (".a.x:1; .a[`x]:2; «.a", "b", NAMESPACE),
+        ("«.a:``x!(::;1)\n\\d .a\nx", "b", NAMESPACE),
     ];
 
     #[test]
