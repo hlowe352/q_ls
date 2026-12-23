@@ -6,11 +6,11 @@ use crate::builtins::in_builtin_namespace;
 use crate::columns::{self, Column};
 use crate::config::Config;
 use crate::document::Document;
-use crate::syntax::{COMPARISONS, first_token, lambda_at};
+use crate::syntax::{first_token, lambda_at};
 use crate::workspace_index::WorkspaceIndex;
-use q_parser::ast::{Application, Binary, Call, Lambda, Place, name_of, outer, slots, unparen};
-use q_parser::execution::{compile_order, is_query_clause};
-use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode};
+use q_parser::SyntaxKind;
+use q_parser::ast::{Application, Call, Lambda, Place, slots};
+use q_parser::execution::compile_order;
 use std::collections::HashSet;
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, Range};
 
@@ -262,11 +262,10 @@ fn clause_namespace_warnings<'a>(
 
 /// Warn on a `y` or `z` that a lambda with no signature reads only in qSQL
 /// clauses: q takes no parameter from a clause, so the lambda takes fewer
-/// arguments, and the clause reads a column or a global. Silent where this
-/// file defines that global (a `y` in another file, a script's perhaps, is
-/// rarely meant), or the name may be the table's [column](columns::column):
-/// where only data could have that column (points have an `x` and a `y`),
-/// any but one [compared with another](compared_with_column).
+/// arguments, and the clause reads a column or a global. Silent where the
+/// workspace defines that global, here or in the root (the clause reads the
+/// namespace it runs in), or the name may be the table's
+/// [column](columns::column).
 fn clause_parameter_warnings<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
@@ -274,23 +273,22 @@ fn clause_parameter_warnings<'a>(
     let bindings = doc.bindings();
     bindings.names().iter().filter_map(move |name| {
         let text = &doc.text()[name.range];
-        let global = matches!(name.symbol, Symbol::Global(_));
-        if name.role != Role::Column || !global || !matches!(text, "y" | "z") {
+        let Symbol::Global(global) = &name.symbol else {
+            return None;
+        };
+        if name.role != Role::Column || !matches!(text, "y" | "z") {
             return None;
         }
         let start = name.range.start();
         let node = columns::name_node(doc, start.into())?;
         let lambda = node.ancestors().find_map(Lambda::cast)?;
-        if lambda.param_slots().is_some() || !bindings.defs(&name.symbol).is_empty() {
+        let defined = [global, text].iter().any(|g| workspace.is_defined(doc, g));
+        if lambda.param_slots().is_some() || defined {
             return None;
         }
         let rank = bindings.rank(lambda.syntax().text_range().start().into())?;
-        let parameter = match columns::column(doc, workspace, &node, text)? {
-            Column::Possible => false,
-            Column::Unseen => compared_with_column(doc, &node).unwrap_or(false),
-            Column::Never => true,
-        };
-        parameter.then(|| {
+        let column = columns::column(doc, workspace, &node, text)?;
+        (column == Column::Never).then(|| {
             let s = if rank == 1 { "" } else { "s" };
             diagnostic(
                 doc,
@@ -304,49 +302,6 @@ fn clause_parameter_warnings<'a>(
             )
         })
     })
-}
-
-/// Does a `where` clause compare a column with `node`: `y` of `sym=y`,
-/// `` sym=`$y ``, `sym in((),y)` and `t within(y;z)`, not of `y>1`, nor of
-/// `x<y` or `10>a+y`, which read points as well?
-fn compared_with_column(doc: &Document, node: &SyntaxNode) -> Option<bool> {
-    let clause = node.ancestors().find(|n| is_query_clause(n.kind()))?;
-    if clause.kind() != SyntaxKind::WhereClause {
-        return None;
-    }
-    let mut operand = node.clone();
-    loop {
-        let around = outer(&operand)?;
-        let binary = Binary::cast(around.clone());
-        let verb = binary.as_ref().and_then(Binary::verb);
-        // A derived verb (`in\:`) starts with the verb it is made from.
-        let verb = verb.and_then(|v| match v {
-            SyntaxElement::Node(derived) => first_token(&derived),
-            SyntaxElement::Token(verb) => Some(verb),
-        });
-        let verb = verb.as_ref().map_or("", |v| v.text());
-        let right = binary.as_ref().and_then(Binary::right);
-        let right = right.is_some_and(|r| unparen(&r) == unparen(&operand));
-        match around.kind() {
-            SyntaxKind::ListExpr | SyntaxKind::ApplyExpr => {}
-            _ if right && matches!(verb, "$" | ",") => {}
-            _ if right && COMPARISONS.contains(&verb) => {
-                let left = binary.and_then(|b| name_of(&unparen(&b.left()?)));
-                return left.map(|l| {
-                    let at = usize::from(l.text_range().start());
-                    let name = doc.bindings().name_at(at);
-                    !matches!(l.text(), "x" | "y" | "z")
-                        && name.is_some_and(|n| {
-                            n.role == Role::Column
-                                && matches!(n.symbol, Symbol::Global(_))
-                                && doc.bindings().defs(&n.symbol).is_empty()
-                        })
-                });
-            }
-            _ => return None,
-        }
-        operand = around;
-    }
 }
 
 /// q compiles code in order ([`compile_order`]) and rejects a lambda
@@ -698,31 +653,20 @@ mod tests {
     /// `(a lambda, its rank in q, the names warned on)`.
     #[rustfmt::skip]
     const CLAUSE_PARAMETERS: &[(&str, usize, &[&str])] = &[
-        ("{exec p from x where s=y}", 1, &["y"]),            // the table may come from anywhere
-        ("{select from x where s=y,p>z}", 1, &["y", "z"]),
-        ("{select from x where p within(y;z)}", 1, &["y", "z"]),
-        ("{select from x where (s)in(y)}", 1, &["y"]),
-        ("{select from x where s in exec s from t where p=y}", 1, &["y"]),
-        ("{select s,p*y from t}", 1, &["y"]),                // the code makes the whole table
+        ("{exec p from t where s=y}", 1, &["y"]),            // the code makes the whole table
+        ("{select from t where s=y,p>z}", 1, &["y", "z"]),
+        ("{select from t where p within(y;z)}", 1, &["y", "z"]),
+        ("{select s,p*y by z from t}", 1, &["y", "z"]),
         ("{update p:y from t}", 1, &["y"]),
-        ("{select p by y from x}", 1, &[]),                  // data may have the column
-        ("{select p*y from x}", 1, &[]),
-        ("{select from x where x<y,y>1,1<z}", 1, &[]),
-        ("{select from x where f y}", 1, &[]),
-        ("{select from x where 10>h+y}", 1, &[]),
-        ("{select from x where 0<sum p*y}", 1, &[]),
-        ("{d:5;select from x where d<y}", 1, &[]),           // `d` is no column
-        ("{select from x where t<y}", 1, &[]),
-        ("{select from x where s=`$y}", 1, &["y"]),
-        ("{select from x where s in((),y)}", 1, &["y"]),
-        ("{select from x where s in enlist y}", 1, &["y"]),
-        ("{select from x where s in\\:y}", 1, &["y"]),
-        ("{y;exec p from x where s=y}", 2, &[]),             // read outside the clause too
-        ("{z;exec p from x where s=y}", 3, &[]),
-        ("{select[z] from x where s=y}", 3, &[]),            // the row count is no clause
+        ("{exec p from x where s=y}", 1, &[]),               // data may have the column
+        ("{select p*y by z from x}", 1, &[]),
+        ("{select from x where s in exec s from t where p=y}", 1, &[]),  // `t` may be a column
+        ("{y;exec p from t where s=y}", 2, &[]),             // read outside the clause too
+        ("{z;exec p from t where s=y}", 3, &[]),
+        ("{select[z] from t where s=y}", 3, &[]),            // the row count is no clause
         ("{select from y where s=y}", 2, &[]),
-        ("{[t]exec p from t where s=y}", 1, &[]),            // a signature says the rank
-        ("{exec p from x where s={y}[1;2]}", 1, &[]),        // its own lambda's
+        ("{[x]exec p from t where s=y}", 1, &[]),            // a signature says the rank
+        ("{exec p from t where s={y}[1;2]}", 1, &[]),        // its own lambda's
     ];
 
     /// The names warned on as read only in a query, and the rank given.
@@ -755,17 +699,21 @@ mod tests {
         }
         // A global or a column of that name may be what is meant.
         for src in [
-            "y:1; {exec p from x where s=y}",
-            "t:([]y:1 2); {exec p from x where s=y}",
-            "f:{exec p from x where s=y}; u:([]y:1 2)",
+            "y:1; {exec p from t where s=y}",
+            "\\d .n\nt:([]s:`a`b;p:1 2); f:{exec p from t where s=y}\n\\d .\ny:1",
+            "\\d .n\nt:([]s:`a`b;p:1 2); f:{exec p from t where s=y}; y:1",
+            "f:{exec p from t where s=y}; u:([]y:1 2)",
             "exec p from t where s=y",
         ] {
-            assert_eq!(clause_parameters(src), [], "{src}");
+            assert_eq!(
+                clause_parameters(&format!("{PARAMETER_SETUP}{src}")),
+                [],
+                "{src}"
+            );
         }
-        // Another file's column may be this table's; its global isn't meant.
-        for (other, want) in [("y:1", 1), ("update y:s+p from `t", 0)] {
+        let d = doc(&format!("{PARAMETER_SETUP}{{exec p from t where s=y}}"));
+        for (other, want) in [("y:1", 0), ("update y:s+p from `t", 0), ("w:1", 1)] {
             let other = index(&[("o.q", other)]);
-            let d = doc("{exec p from x where s=y}");
             assert_eq!(clause_parameter_warnings(&d, &other).count(), want);
         }
     }

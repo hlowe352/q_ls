@@ -429,6 +429,10 @@ fn check_resolves_names_in_libraries() {
     assert_eq!(check(&ws.0, ".").0, Some(0));
     let (code, out, _) = check(&ws.0, "vendor/l");
     assert!(code == Some(1) && out.contains("`ghost`"), "{out}");
+    // One the project doesn't ignore is part of it.
+    ws.write(".gitignore", "");
+    let (code, out, _) = check(&ws.0, ".");
+    assert!(code == Some(1) && out.contains("`ghost`"), "{out}");
 }
 
 /// A file outside every git repository is checked with its directory as
