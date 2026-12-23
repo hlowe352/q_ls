@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use q_analysis::binder::{Name, Role, Symbol, namespace_change, untaken_message};
+use q_analysis::binder::{Name, Role, Symbol, untaken_message};
 use q_analysis::builtins::is_builtin;
 use q_analysis::syntax::{code_range, first_token, in_row_context, word};
 use q_parser::ast::{
@@ -57,7 +57,7 @@ pub const RULES: &[Rule] = &[
     Rule {
         id: "namespace-switch",
         level: Level::Off,
-        check: Check::Node(namespace_switch),
+        check: Check::File(namespace_switches),
     },
     Rule {
         id: "enlisted-argument",
@@ -116,10 +116,12 @@ pub const RULES: &[Rule] = &[
 /// (`.ns.a`) reads the same wherever it runs. `\d .` and `system "d ."`,
 /// back to the root, are fine. Off unless the config turns it on: many
 /// codebases switch on purpose.
-fn namespace_switch(_: &Source, node: &SyntaxNode) -> Option<Hit> {
-    let (switch, ns) = namespace_change(node).filter(|(_, ns)| !ns.is_empty())?;
-    let message = format!("switches to `{ns}`: name its globals in full (`{ns}.a`)");
-    Some(Hit::new(code_range(&switch), message))
+fn namespace_switches(source: &Source) -> Vec<Hit> {
+    let switches = source.bindings.switches().iter();
+    let away = switches.filter(|(_, ns)| !ns.is_empty());
+    let message = |ns| format!("switches to `{ns}`: name its globals in full (`{ns}.a`)");
+    away.map(|(range, ns)| Hit::new(*range, message(ns)))
+        .collect()
 }
 
 /// Each `\l file`, which `system "l file"` does too. Off unless the config
