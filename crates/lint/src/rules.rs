@@ -3,12 +3,13 @@
 
 use std::collections::HashSet;
 
+use q_analysis::application::{Application, symbols};
 use q_analysis::binder::{Name, Role, Symbol, untaken_message};
 use q_analysis::builtins::is_builtin;
-use q_analysis::syntax::{code_range, first_token, in_row_context, word};
+use q_analysis::syntax::{code_range, first_token, in_row_context};
 use q_parser::ast::{
-    Application, Assign, Binary, Call, Command, Lambda, Literal, command_argument, is_literal,
-    name_of, slots, symbols, unparen,
+    Assign, Binary, Call, Command, Lambda, Literal, command_argument, is_literal, name_of, slots,
+    unparen,
 };
 use q_parser::execution::{in_k_line, in_view_line};
 use q_parser::{SyntaxKind, SyntaxNode, TextRange, TextSize, has_value};
@@ -188,25 +189,17 @@ fn binary_of(node: &SyntaxNode, verbs: &[&str]) -> Option<Binary> {
 /// The one argument `node` applies `function` to, without parentheses: `x`
 /// of `count x` or `count[x]`, not of a trap (`@[count;x;0]`).
 fn argument_of(node: &SyntaxNode, function: &str) -> Option<SyntaxNode> {
-    let application =
-        Application::cast(node.clone()).filter(|a| !a.trapped && word(&a.function, &[function]))?;
-    match application.args.as_slice() {
-        [Some(argument)] => argument.node().cloned(),
-        _ => None,
-    }
+    let call = Application::of(node).filter(|a| !a.trapped && a.word() == function)?;
+    call.arg(0).filter(|_| call.args.len() == 1).cloned()
 }
 
 /// The first argument written in `x function y` or `function[x;y]`, or in
 /// its projection `function[x]`.
 fn first_of_two(node: &SyntaxNode, function: &str) -> Option<SyntaxNode> {
-    let first = if let Some(infix) = binary_of(node, &[function]) {
-        infix.left()?
-    } else {
-        let call = Call::cast(node.clone())?;
-        let named = call.callee_name().is_some_and(|f| f.text() == function);
-        call.args().into_iter().next().filter(|_| named)??
-    };
-    Some(unparen(&first))
+    // `xcol[x]t` gives it at `xcol[x]`.
+    let two = matches!(node.kind(), SyntaxKind::BinExpr | SyntaxKind::IndexExpr);
+    let call = Application::written(node).filter(|a| two && a.word() == function)?;
+    call.arg(0).cloned()
 }
 
 /// The verbs that join booleans. On other values they are the lesser and
@@ -368,16 +361,10 @@ fn listed(node: &SyntaxNode) -> Vec<SyntaxNode> {
 /// `.Q.trp[f;x;g]`. The same goes for an index: `.[d;enlist i;:;v]` is
 /// `@[d;i;:;v]`.
 fn enlisted_argument(source: &Source, node: &SyntaxNode) -> Option<Hit> {
-    let (word, list) = if let Some(binary) = Binary::cast(node.clone()) {
-        (binary.verb_token()?, binary.right()?)
-    } else {
-        let call = Call::cast(node.clone())?;
-        // Not a verb made from it: `.'[f;enlist x]` takes each of a list.
-        let callee = (call.callee())
-            .filter(|c| matches!(c.kind(), SyntaxKind::VerbExpr | SyntaxKind::IdentExpr))?;
-        let word = first_token(&callee)?;
-        (word, call.args().into_iter().nth(1)??)
-    };
+    let call = Application::written(node)?;
+    // Not a verb made from it: `.'[f;enlist x]` takes each of a list.
+    let word = call.function.as_token()?;
+    let list = parenthesised(call.arg(1)?);
     let plain = match word.text() {
         "." => "@",
         ".Q.trpd" => ".Q.trp",
@@ -434,7 +421,7 @@ fn enlisted(node: &SyntaxNode) -> Option<SyntaxNode> {
 }
 
 /// Each `a:` that assigns a local its lambda never uses. A functional
-/// query ([`Call::is_functional_query`]) reads the locals of the lambda
+/// query ([`Application::is_functional_query`]) reads the locals of the lambda
 /// applying it by any symbol in its parse trees, computed or passed in
 /// (`` ?[t;enlist(=;`c;`$"a");0b;()] `` reads the local `a`), so such a
 /// lambda's locals all count as used. One applied by another name
@@ -448,16 +435,15 @@ fn unused_locals(source: &Source) -> Vec<Hit> {
         .map(|n| &n.symbol)
         .collect();
     // The lambdas, by start, making a call of their own that is `kind`.
-    let calling = |kind: fn(&Call) -> bool| -> HashSet<u32> {
+    let calling = |kind: fn(&SyntaxNode) -> bool| -> HashSet<u32> {
         (source.root.descendants())
-            .filter_map(Call::cast)
             .filter(kind)
-            .filter_map(|c| c.syntax().ancestors().find_map(Lambda::cast))
+            .filter_map(|c| c.ancestors().find_map(Lambda::cast))
             .map(|l| l.syntax().text_range().start().into())
             .collect()
     };
-    let querying = calling(Call::is_functional_query);
-    let may_query = calling(may_query);
+    let querying = calling(|c| Application::written(c).is_some_and(|a| a.is_functional_query()));
+    let may_query = calling(|c| Call::cast(c.clone()).is_some_and(|c| may_query(&c)));
     names
         .iter()
         .filter_map(|name| {

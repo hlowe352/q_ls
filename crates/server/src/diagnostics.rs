@@ -1,6 +1,7 @@
 //! Diagnostics: the parser's errors and warnings, and checks on names and
 //! calls, some of which read the other files of the workspace.
 
+use crate::application::{Application, Certainty, call_of, derived, paired};
 use crate::binder::{Name, Role, Symbol, untaken_message};
 use crate::builtins::in_builtin_namespace;
 use crate::columns::{self, Column, name_node};
@@ -8,9 +9,9 @@ use crate::config::Config;
 use crate::document::Document;
 use crate::syntax::{code_range, first_token, lambda_at};
 use crate::workspace_index::WorkspaceIndex;
-use q_parser::ast::{self, Application, Arg, Binary, Call, Place, Query, name_of, outer, unparen};
+use q_parser::ast::{Binary, Call, Query, is_name, outer};
 use q_parser::execution::compile_order;
-use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken};
+use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode};
 use std::collections::{HashMap, HashSet};
 use std::ptr;
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, Range};
@@ -24,8 +25,7 @@ pub fn compute_diagnostics(
     syntax_diagnostics(doc)
         .chain(unresolved_reference_warnings(doc, workspace, config))
         .chain(dictionary_dot_warnings(doc, workspace))
-        .chain(rank_errors(doc, workspace))
-        .chain(called_projection_warnings(doc, workspace))
+        .chain(call_diagnostics(doc, workspace))
         .chain(clause_namespace_warnings(doc, workspace))
         .chain(clause_parameter_warnings(doc, workspace))
         .chain(unassigned_local_errors(doc))
@@ -198,12 +198,12 @@ type LambdaAt<'a> = (&'a Document, u32);
 fn lambdas_named<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
-    function: &SyntaxNode,
+    function: &SyntaxElement,
 ) -> Option<Vec<LambdaAt<'a>>> {
     if function.kind() == SyntaxKind::Lambda {
         return Some(vec![(doc, function.text_range().start().into())]);
     }
-    let token = name_of(function)?;
+    let token = function.as_token()?;
     let name = (doc.bindings().name_at(token.text_range().start().into()))
         .filter(|n| n.range == token.text_range() && n.role == Role::Use)?;
     // `d.f` reading into a defined `d` calls a member, not `d`.
@@ -216,9 +216,12 @@ fn lambdas_named<'a>(
 /// Is `function` a member of a namespace that code defines or changes itself
 /// (`` .a[`f]:g ``, `.a,:d`, `` update f:g from `.a ``)? That may replace the
 /// member with any function. It looks in every file, so ask it last.
-fn in_changed_namespace(doc: &Document, workspace: &WorkspaceIndex, function: &SyntaxNode) -> bool {
-    let name = name_of(function)
-        .and_then(|token| doc.bindings().name_at(token.text_range().start().into()));
+fn in_changed_namespace(
+    doc: &Document,
+    workspace: &WorkspaceIndex,
+    function: &SyntaxElement,
+) -> bool {
+    let name = doc.bindings().name_at(function.text_range().start().into());
     let Some(Symbol::Global(global)) = name.map(|n| &n.symbol) else {
         return false;
     };
@@ -232,137 +235,144 @@ fn in_changed_namespace(doc: &Document, workspace: &WorkspaceIndex, function: &S
     })
 }
 
-/// A lambda applied to more arguments than it takes.
+/// A call that gives a lambda more arguments than it takes.
 struct Excess<'a> {
-    /// The name or lambda applied, without its iterators.
-    function: SyntaxNode,
-    /// Where the lambda is.
-    doc: &'a Document,
-    lambda: u32,
+    call: Application,
+    lambda: LambdaAt<'a>,
+    /// The most it takes, called as it is.
     rank: usize,
-    given: usize,
-    /// Whether `'` applies it to what may be empty lists, on which it never
-    /// calls it.
-    maybe_uncalled: bool,
 }
 
-/// The lambda that `node` applies to more arguments than it takes, however
-/// it writes that (`f[1;2]`, `f . (1;2)`, `1 f' 2`, `f/:[1;2]`), not in a
-/// trap, which handles the error. Argument slots count as q counts them
-/// (`f[]` is one, `f[1;]` two), but a projection or a derived function waits
-/// for them all: `f[1;][1;]` is a projection whatever `f` takes. Each
-/// iterator but an accumulator, which may take a count of steps, hands its
-/// function as many as it is given.
+/// The first call that `node`, written as `call`, makes that gives a lambda
+/// more arguments than it takes, however it writes that (`f[1;2]`,
+/// `f . (1;2)`, `1 f' 2`, `f/:[1;2]`), not in a trap, which handles the error,
+/// nor by an accumulator, which may take a count of steps. Argument slots
+/// count as q counts them (`f[]` is one, `f[1;]` two), but a projection waits
+/// for them all: `f[1;][1;]` is one whatever `f` takes, as is `f/:[1;;]`.
 fn excess<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
     node: &SyntaxNode,
+    call: Application,
 ) -> Option<Excess<'a>> {
-    let application = Application::cast(node.clone()).filter(|a| !a.trapped)?;
-    let given = application.args.len();
-    if given < 2 {
-        return None;
-    }
-    let mut function = application.function;
-    let outermost = ast::derived(&function);
-    let waits = own_call(&function).as_ref() != Some(node) || outermost.is_some();
-    if waits && application.args.iter().any(Option::is_none) {
-        return None;
-    }
-    let maybe_uncalled = outermost.is_some_and(|(f, iterator)| {
-        let nested = f.kind() == SyntaxKind::AdverbExpr;
-        iterator == SyntaxKind::Each && (nested || !pairs_items(&application.args))
-    });
-    while let Some((f, iterator)) = ast::derived(&function) {
-        if !matches!(
-            iterator,
-            SyntaxKind::Each | SyntaxKind::EachLeft | SyntaxKind::EachRight | SyntaxKind::EachPrior
-        ) {
+    call.calls().into_iter().find_map(|call| {
+        let given = call.args.len();
+        let pairing = paired(&call.function);
+        let own = || pairing.is_none() && own_call(&call).as_ref() == Some(node);
+        if given < 2
+            || call.trapped
+            || call.certainty == Certainty::Accumulator
+            || (call.args.iter().any(Option::is_none) && !own())
+        {
             return None;
         }
-        function = f;
-    }
-    // The highest rank counts, and of equals, one that reads no `y` or `z`
-    // only in a query, as that explains nothing of it.
-    let (rank, _, (of, lambda)) = (lambdas_named(doc, workspace, &function)?.into_iter())
-        .filter_map(|(d, l)| {
-            let bindings = d.bindings();
-            Some((bindings.rank(l)?, bindings.untaken_in(l).is_none(), (d, l)))
-        })
-        .max_by_key(|&(rank, taken, _)| (rank, taken))?;
-    (given > rank && !in_changed_namespace(doc, workspace, &function)).then_some(Excess {
-        function,
-        doc: of,
-        lambda,
-        rank,
-        given,
-        maybe_uncalled,
-    })
-}
-
-/// Are `args` all lists written out, of one length and not empty? `'` then
-/// surely calls its function; for other lengths q signals `'length`.
-fn pairs_items(args: &[Option<Arg>]) -> bool {
-    let mut counts = args.iter().map(|a| a.as_ref()?.node().and_then(ast::count));
-    let first = counts.next().flatten();
-    first.is_some_and(|n| n > 0) && counts.all(|n| n == first)
-}
-
-/// The call of `function` by its brackets: `f[1;]` for the `f` of `f[1;]2`.
-fn own_call(function: &SyntaxNode) -> Option<SyntaxNode> {
-    outer(function).filter(|call| call.kind() == SyntaxKind::IndexExpr)
-}
-
-/// Each application of a function to more arguments than it takes
-/// ([`excess`]), where q signals `'rank`: an error, but a warning under `'`
-/// where the lists may be empty, as it then calls nothing. The message names
-/// a `y` or `z` that its lambda reads only in a query, as that is likely why.
-fn rank_errors<'a>(
-    doc: &'a Document,
-    workspace: &'a WorkspaceIndex,
-) -> impl Iterator<Item = Diagnostic> + 'a {
-    let root = doc.parse().syntax();
-    root.descendants().filter_map(move |node| {
-        let found = excess(doc, workspace, &node)?;
-        // `f[1;]2` and `@[f[1;];2]` are reported once, at `f[1;]`.
-        let own = own_call(&found.function).filter(|call| *call != node);
-        if own.is_some_and(|call| excess(doc, workspace, &call).is_some()) {
-            return None;
-        }
-        let range = Call::cast(node.clone())
-            .and_then(|c| c.arg_list())
-            .map_or_else(|| code_range(&node), |list| list.text_range());
-        let Excess { rank, given, .. } = found;
-        let (severity, unless) = if found.maybe_uncalled {
-            (DiagnosticSeverity::WARNING, " unless the lists are empty")
-        } else {
-            (DiagnosticSeverity::ERROR, "")
+        let function = pairing.as_ref().unwrap_or(&call.function);
+        // The highest rank counts, and of equals, one that reads no `y` or
+        // `z` only in a query, as that explains nothing of it.
+        let ranks = lambdas_named(doc, workspace, function)?.into_iter();
+        let (rank, _, lambda) = ranks
+            .filter_map(|(d, l)| {
+                let bindings = d.bindings();
+                Some((bindings.rank(l)?, bindings.untaken_in(l).is_none(), (d, l)))
+            })
+            .max_by_key(|&(rank, taken, _)| (rank, taken))?;
+        // `f/:` calls `f` on two, and projects given fewer than `f` takes.
+        let (rank, projects) = match pairing {
+            Some(_) => (2, given < rank),
+            None => (rank, false),
         };
-        let s = if rank == 1 { "" } else { "s" };
-        let why = (found.doc.bindings().untaken_in(found.lambda)).map_or_else(String::new, |n| {
-            let name = &found.doc.text()[n.range];
-            format!(" (`{name}` is read only in a query, so it is no parameter)")
-        });
-        Some(diagnostic(
-            doc,
-            range.start().into(),
-            range.len().into(),
-            severity,
-            format!("takes {rank} argument{s}, given {given}: q signals 'rank{unless}{why}"),
-        ))
+        (given > rank && !projects && !in_changed_namespace(doc, workspace, function))
+            .then_some(Excess { call, lambda, rank })
     })
 }
 
-/// Warn on a function given all its arguments before `each`, `peach` or `'`
-/// applies the result, where its lambda (each one it may be) reads a `y` or
-/// `z` only in a query and nothing in the workspace says what that is: it is
-/// meant as a projection, awaiting that argument, but q calls it.
-/// `` {exec d from x where s=y}[t] each `a`b `` signals `'y`.
-fn called_projection_warnings<'a>(
+/// The call of `call`'s function by its own brackets: `f[1;]` for the `f`
+/// of `f[1;]2`.
+fn own_call(call: &Application) -> Option<SyntaxNode> {
+    let function = match &call.function {
+        SyntaxElement::Node(node) => node.clone(),
+        SyntaxElement::Token(word) => word.parent()?,
+    };
+    outer(&function).filter(|call| call.kind() == SyntaxKind::IndexExpr)
+}
+
+/// Is `node` an operator between two arguments, which takes both? Most calls
+/// are, and none of [`call_diagnostics`] is about them. `@` and `.` apply one
+/// to the other, and a word may be an iterator.
+fn is_operation(node: &SyntaxNode) -> bool {
+    let verb = Binary::cast(node.clone()).and_then(|b| b.verb_token());
+    verb.is_some_and(|v| !is_name(&v) && !matches!(v.text(), "@" | "."))
+}
+
+/// What is wrong with how each call uses its function: [`rank_error`] and
+/// [`called_projection`], in one walk, as both read every application.
+fn call_diagnostics<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
 ) -> impl Iterator<Item = Diagnostic> + 'a {
+    let mut called_projection = called_projection(doc, workspace);
     let root = doc.parse().syntax();
+    let calls = root.descendants().filter(|node| !is_operation(node));
+    calls.flat_map(move |node| {
+        let call = Application::written(&node);
+        let projection = iterated(&node, call.as_ref()).and_then(&mut called_projection);
+        let rank = call.and_then(|call| rank_error(doc, workspace, &node, call));
+        [rank, projection].into_iter().flatten()
+    })
+}
+
+/// Report `node`, written as `call`, if it gives a function more arguments
+/// than it takes ([`excess`]), where q signals `'rank`: an error, but a
+/// warning under `'` where the lists may be empty, as it then calls nothing.
+/// The message names a `y` or `z` that its lambda reads only in a query, as
+/// that is likely why.
+fn rank_error(
+    doc: &Document,
+    workspace: &WorkspaceIndex,
+    node: &SyntaxNode,
+    call: Application,
+) -> Option<Diagnostic> {
+    let found = excess(doc, workspace, node, call)?;
+    // `f[1;]2` and `@[f[1;];2]` are reported once, at `f[1;]`.
+    let own = own_call(&found.call).filter(|own| own != node);
+    let reported = |own| excess(doc, workspace, &own, Application::written(&own)?);
+    if own.and_then(reported).is_some() {
+        return None;
+    }
+    let range = Call::cast(node.clone())
+        .and_then(|c| c.arg_list())
+        .map_or_else(|| code_range(node), |list| list.text_range());
+    let Excess { call, lambda, rank } = found;
+    let given = call.args.len();
+    let (severity, unless) = match call.certainty {
+        Certainty::UnlessEmpty => (DiagnosticSeverity::WARNING, " unless the lists are empty"),
+        _ => (DiagnosticSeverity::ERROR, ""),
+    };
+    let s = if rank == 1 { "" } else { "s" };
+    let (of, lambda) = lambda;
+    let why = (of.bindings().untaken_in(lambda)).map_or_else(String::new, |n| {
+        let name = &of.text()[n.range];
+        format!(" (`{name}` is read only in a query, so it is no parameter)")
+    });
+    Some(diagnostic(
+        doc,
+        range.start().into(),
+        range.len().into(),
+        severity,
+        format!("takes {rank} argument{s}, given {given}: q signals 'rank{unless}{why}"),
+    ))
+}
+
+/// Warns on a function given all its arguments before `each`, `peach` or `'`
+/// applies the result ([`iterated`]), where its lambda (each one it may be)
+/// reads a `y` or `z` only in a query and nothing in the workspace says what
+/// that is: it is meant as a projection, awaiting that argument, but q calls
+/// it.
+/// `` {exec d from x where s=y}[t] each `a`b `` signals `'y`.
+fn called_projection<'a>(
+    doc: &'a Document,
+    workspace: &'a WorkspaceIndex,
+) -> impl FnMut(SyntaxNode) -> Option<Diagnostic> + 'a {
     // Whether nothing says what each lambda's name is, by its document and
     // start: many calls may be of one lambda.
     let mut unknowns: HashMap<(*const Document, u32), bool> = HashMap::new();
@@ -377,8 +387,8 @@ fn called_projection_warnings<'a>(
             docs.any(|d| d.bindings().selects(text) || !d.bindings().columns(text).is_empty())
         })
     };
-    root.descendants().filter_map(move |node| {
-        let call = Application::cast(iterated(&node)?).filter(|a| !a.trapped)?;
+    move |function| {
+        let call = Application::of(&function).filter(|a| !a.trapped)?;
         let mut message = None;
         for (of, lambda) in lambdas_named(doc, workspace, &call.function)? {
             let rank = of.bindings().rank(lambda)?;
@@ -407,7 +417,7 @@ fn called_projection_warnings<'a>(
         if in_changed_namespace(doc, workspace, &call.function) {
             return None;
         }
-        let range = code_range(&call.syntax);
+        let range = code_range(&function);
         Some(diagnostic(
             doc,
             range.start().into(),
@@ -415,25 +425,17 @@ fn called_projection_warnings<'a>(
             DiagnosticSeverity::WARNING,
             format!("runs the function, rather than projecting it: {message}"),
         ))
-    })
+    }
 }
 
-/// What `node` applies to each item: `f` of `f each x`, `f peach x`,
-/// `each[f;x]` or `f'`.
-fn iterated(node: &SyntaxNode) -> Option<SyntaxNode> {
-    if let Some((f, iterator)) = ast::derived(node) {
+/// What `node`, written as `call` if an application, applies to each item:
+/// `f` of `f each x`, `f peach x`, `each[f;x]` or `f'`.
+fn iterated(node: &SyntaxNode, call: Option<&Application>) -> Option<SyntaxNode> {
+    if let Some((f, iterator)) = derived(node) {
         return (iterator == SyntaxKind::Each).then_some(f);
     }
-    let each = |t: SyntaxToken| matches!(t.text(), "each" | "peach");
-    let f = if let Some(infix) = Binary::cast(node.clone()) {
-        infix
-            .left()
-            .filter(|_| infix.verb_token().is_some_and(each))
-    } else {
-        let call = Call::cast(node.clone()).filter(|c| c.callee_name().is_some_and(each))?;
-        call.args().into_iter().next()?
-    };
-    f.map(|f| unparen(&f))
+    let call = call.filter(|call| matches!(call.word(), "each" | "peach"))?;
+    call.arg(0).cloned()
 }
 
 /// Warn on a bare name in a qSQL clause of a function under `\d .ns` that
@@ -466,7 +468,7 @@ fn clause_namespace_warnings<'a>(
         let node = name_node(doc, start.into())?;
         let column = text.split('.').next()?;
         let mut applied = || {
-            Application::of(&node).is_some_and(|(_, place)| place == Place::Function)
+            call_of(&node).is_some_and(|call| call.applies(&node))
                 && definitions.all(|(d, off)| d.bindings().function(off).is_some())
         };
         let global = match columns::column(doc, workspace, &node, column)? {
@@ -850,6 +852,11 @@ mod tests {
         ("1 g/: 2 3", &["1 g/: 2 3"]), ("g\\:[1 2;3]", &["[1 2;3]"]), ("1 2 g': 3", &["1 2 g': 3"]),
         ("1 g/:\\: 2 3", &["1 g/:\\: 2 3"]), ("g'[1 2;]3 4", &["g'[1 2;]3 4"]),
         ("g . (1;2)", &["g . (1;2)"]), (".[g;1 2]", &["[g;1 2]"]), ("value(g;1;2)", &["value(g;1;2)"]),
+        // `/:`, `\\:` and `':` give a function two arguments, and project one that awaits more.
+        ("{x+y+z}/:[1;1 2;3]", &["[1;1 2;3]"]), ("{x+y}\\:[1 2;1;3]", &["[1 2;1;3]"]), ("{x+y}':[1;1 2;3]", &["[1;1 2;3]"]),
+        ("{[a;b;c;d]a}/:[1;2;3]", &[]), ("{[a;b;c;d]a}/:[1;2;3;4]", &["[1;2;3;4]"]), ("{[a;b;c;d]a}'/:[1;2;3]", &[]),
+        (".[g/:;(1;2;3)]", &["[g/:;(1;2;3)]"]), ("g/:[;1;][2;3]", &["[2;3]"]), ("g'\\:[1;2;3;4]", &["[1;2;3;4]"]),
+        ("{x+y}/:'[1;2;3]", &["[1;2;3]"]), ("{x+y}/:[1;;3]", &[]), ("{x+y}/:[;1;]", &[]),
         ("{[a;b]a}[1][2;3]", &["[2;3]"]), ("g[1;]2", &["[1;]"]), ("g[;1]each 1 2", &["[;1]"]), // once each
         ("@[g[1;];1]", &["[1;]"]), (".[g[1;];1 2]", &["[1;]"]), ("value(g[1;];1;1)", &["[1;]"]),
         ("{[a;b]a}[1][2;]", &[]), ("{[a;b]a}[;1][2;]", &[]), ("{[a;b]a}[1][2;;3]", &[]), // still waiting
@@ -859,6 +866,8 @@ mod tests {
         ("g/[3;1]", &[]), ("3 g\\ 1", &[]), ("g'/[1;1]", &[]), // a count of steps
         ("g/:[1;()]", &["[1;()]"]), ("g'/:[();()]", &["[();()]"]), // the outer iterator signals, even so
         (".[g;1 2;{x}]", &[]), (".[g;(1;2);`bad]", &[]),    // a trap
+        ("(g .)1 2", &["(g .)1 2"]),
+        ("g\\:[()]1", &[]), ("(()g\\:)1", &[]),            // `g\\:` runs on one argument
     ];
 
     /// Applications of `g:{x+1}` that q runs, as `'` calls nothing on empty
@@ -877,7 +886,7 @@ mod tests {
     #[rustfmt::skip]
     const EACH_SURE: &[(&str, bool)] = &[
         ("g'[1 2;3 4]", true), ("1 2 g' 3 4", true), ("g'[1 2;]3 4", true), ("g'[(1;2);enlist[3],4]", false),
-        ("g'[(a;b);1 2]", true), ("g'[enlist 1;enlist 2]", true),
+        ("g'[1;1]", true), ("g'[(a;b);1 2]", true), ("g'[enlist 1;enlist 2]", true),
         ("g'[a;b]", false), ("g'[1 2;b]", false), ("g'[1 2;1 2 3]", false), // may be empty, or 'length
         ("g''[(();());(();())]", false), ("g'/:[();()]", true),
     ];
@@ -1005,14 +1014,14 @@ mod tests {
             got,
             [
                 (
-                    format!("takes 1 argument, given 2: q signals 'rank ({why})"),
-                    DiagnosticSeverity::ERROR
-                ),
-                (
                     format!(
                         "runs the function, rather than projecting it: {why}: this lambda takes 1 argument"
                     ),
                     DiagnosticSeverity::WARNING
+                ),
+                (
+                    format!("takes 1 argument, given 2: q signals 'rank ({why})"),
+                    DiagnosticSeverity::ERROR
                 ),
             ]
         );
@@ -1201,6 +1210,7 @@ mod tests {
         ("t:update k:1 from t; f:{select from t where k=1}", &[]),
         ("update k:1 from `t; f:{select from t where k=1}", &[]),
         ("t[`k]:1 2; f:{select from t where k=1}", &[]), ("t:t,'([]k:1 2); f:{select from t where k=1}", &[]),
+        ("@[`t;;:;][`$\"k\";1 2]; f:{select from t where k=1}", &[]), // a projection given the rest
         ("@[`t;`k;:;1 2]; f:{select from t where k=1}", &[]), ("@[`.n.t;`k;:;1 2]; f:{select from t where k=1}", &[]),
         ("`a xasc`t; `b xdesc`t; f:{select from t where a=k}", &["k"]),
         ("![`t;();0b;(enlist`$\"k\")!enlist`a]; f:{select from t where a=k}", &[]), // ...by a computed name
