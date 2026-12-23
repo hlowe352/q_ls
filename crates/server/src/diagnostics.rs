@@ -314,9 +314,9 @@ fn own_call(function: &SyntaxNode) -> Option<SyntaxNode> {
 }
 
 /// Each application of a function to more arguments than it takes
-/// ([`excess`]), where q signals `'rank`: an error, but a warning under `'`,
-/// which gets by on empty lists, unless they surely aren't. The message names a `y` or `z` that its
-/// lambda reads only in a query, as that is likely why.
+/// ([`excess`]), where q signals `'rank`: an error, but a warning under `'`
+/// where the lists may be empty, as it then calls nothing. The message names
+/// a `y` or `z` that its lambda reads only in a query, as that is likely why.
 fn rank_errors<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
@@ -367,7 +367,9 @@ fn called_projection_warnings<'a>(
     // start: many calls may be of one lambda.
     let mut unknowns: HashMap<(*const Document, u32), bool> = HashMap::new();
     // Whether each name may be a column, as some file spells or selects one:
-    // asked once, as many lambdas may read it.
+    // asked once, as many lambdas may read it. One that only the lambda's own
+    // query makes (`update y:p from x where s=y`) counts too, as in q-lint's
+    // `query-only-parameter`, though q reads `y` before making it.
     let mut columns: HashMap<&str, bool> = HashMap::new();
     let mut is_column = move |text: &'a str| {
         *columns.entry(text).or_insert_with(|| {
@@ -964,6 +966,7 @@ mod tests {
         (".a.f:f:{exec p from x where s=y}; .a.f[t]each 0 1", &[".a.f[t]"]),
         (".a.f:{exec p from x where s=y}; .a[`f]:g; .a.f[t]each 0 1", &[]),
         ("h:{exec p from t where s=y}; t:select sum y from u; h[1]each 0 1", &[]), // t's column
+        ("{update y:p from x where s=y}[t]each 0 1", &[]), // its own, so not surely an argument
         ("{[y]f[t]each y}", &["f[t]"]), ("@[f;t;0]each`a`b", &[]),
     ];
 
