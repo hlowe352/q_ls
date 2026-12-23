@@ -2,12 +2,12 @@
 //!
 //! ```toml
 //! [[rule]]
-//! id = "no-global-assign-in-lambda"
-//! message = "`$N::` assigns a global from inside a function"
+//! id = "global-set-in-function"
+//! message = "`$N` is set from inside a function"
 //! level = "warning"            # the default
-//! pattern = "$N::$V"
+//! pattern = "$N"
 //! inside = "lambda"            # or "query"; `not_inside` excludes one
-//! where.N = { kind = "global", not_name = '^\.z\.' }
+//! where.N = { kind = "global", role = "assigned", not_name = '^\.z\.' }
 //! ```
 //!
 //! A pattern is one q expression. `$` and an uppercase letter starts a
@@ -18,8 +18,14 @@
 //! (`(a):1` is `a:1`, but `(+) x` is not `+ x`, nor `(v)::1` the view
 //! `v::1`; nor does `+[$A;$B]` match `(+)[1;2]`). `where` puts conditions
 //! on a placeholder: its `kind` (`name`, `local`, `param`, `global`,
-//! `column`, `builtin`, `literal`, `lambda`), as the binder reads it, and a
-//! regex its text must (`name`) or must not (`not_name`) match. `inside`
+//! `column`, `builtin`, `literal`, `lambda`) and its `role`, as the binder
+//! reads them, and a regex its text must (`name`) or must not (`not_name`)
+//! match. A name's role is `assigned` where any assignment sets it, whatever
+//! its operator (`a:1`, `a::1`, `a+:1`, `a[0]:1`), and `declared` where it is
+//! a parameter in its signature (not an implicit `x`). A symbol that names a
+//! global, as in `` `a set 1 ``, is that name, its text without the backtick
+//! to a regex; one a query updates or deletes from by name
+//! (`` delete from `t ``) isn't yet seen as assigned (#510). `inside`
 //! and `not_inside` take `lambda` or `query` (a query's columns, groups,
 //! order or `where`; not a functional `?[…]`). The message names a
 //! placeholder's text by `$X`, and so does `fix`, the code a match becomes
@@ -32,7 +38,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use q_analysis::binder::{Role, Symbol};
+use q_analysis::binder::{Name, Role, Symbol};
 use q_analysis::builtins::is_builtin;
 use q_analysis::syntax::{code_range, in_row_context};
 use q_parser::ast::{is_literal, name_of, unparen};
@@ -75,6 +81,7 @@ fn warning() -> Level {
 #[serde(deny_unknown_fields)]
 struct RawCondition {
     kind: Option<Kind>,
+    role: Option<NameRole>,
     name: Option<String>,
     not_name: Option<String>,
 }
@@ -101,6 +108,14 @@ enum Kind {
     Lambda,
 }
 
+/// How a placeholder's name must occur.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum NameRole {
+    Assigned,
+    Declared,
+}
+
 /// A pattern rule, ready to match.
 #[derive(Debug)]
 pub struct Pattern {
@@ -119,6 +134,7 @@ pub struct Pattern {
 #[derive(Debug)]
 struct Condition {
     kind: Option<Kind>,
+    role: Option<NameRole>,
     name: Option<Regex>,
     not_name: Option<Regex>,
 }
@@ -150,6 +166,7 @@ impl Pattern {
             }
             let condition = Condition {
                 kind: c.kind,
+                role: c.role,
                 name: regex(c.name)?,
                 not_name: regex(c.not_name)?,
             };
@@ -169,7 +186,7 @@ impl Pattern {
         // on the text alone may hold on any.
         let same = |bound: &Bound| {
             (pattern.conditions.iter())
-                .all(|(n, c)| c.kind.is_none() || placeholder(&bound[n]).as_ref() == Some(n))
+                .all(|(n, c)| c.on_text_alone() || placeholder(&bound[n]).as_ref() == Some(n))
         };
         let again = (pattern.fix.iter()).any(|f| pattern.matched(f).any(|(_, b)| same(&b)));
         if again {
@@ -311,33 +328,51 @@ impl Scope {
 }
 
 impl Condition {
+    /// Does it read only the text of what it is on, not what that means?
+    fn on_text_alone(&self) -> bool {
+        self.kind.is_none() && self.role.is_none()
+    }
+
     fn holds(&self, node: &SyntaxNode, source: &Source) -> bool {
-        let text = text(node, source.text);
+        let name = binding(node, source);
+        let text = name.map_or_else(|| text(node, source.text), |n| &source.text[n.range]);
         self.name.as_ref().is_none_or(|r| r.is_match(text))
             && !self.not_name.as_ref().is_some_and(|r| r.is_match(text))
-            && self.kind.is_none_or(|k| k.holds(node, text, source))
+            && self.kind.is_none_or(|k| k.holds(node, name, source))
+            && (self.role).is_none_or(|r| name.is_some_and(|n| r.holds(n.role)))
     }
 }
 
 impl Kind {
-    fn holds(self, node: &SyntaxNode, text: &str, source: &Source) -> bool {
-        let bindings = &source.bindings;
-        let name = name_of(node).and_then(|t| bindings.name_at(t.text_range().start().into()));
+    fn holds(self, node: &SyntaxNode, name: Option<&Name>, source: &Source) -> bool {
         match self {
             Kind::Literal => is_literal(node),
             Kind::Lambda => node.kind() == SyntaxKind::Lambda,
-            Kind::Builtin => {
-                node.kind() == SyntaxKind::IdentExpr && name.is_none() && is_builtin(text)
-            }
+            Kind::Builtin => name.is_none() && name_of(node).is_some_and(|t| is_builtin(t.text())),
             Kind::Name => name.is_some(),
             Kind::Global => name.is_some_and(|n| matches!(n.symbol, Symbol::Global(_))),
             Kind::Local => name.is_some_and(|n| matches!(n.symbol, Symbol::Local { .. })),
             Kind::Column => name.is_some_and(|n| n.role == Role::Column),
             Kind::Param => name.is_some_and(|n| {
-                bindings.implicit(&n.symbol).is_some() || source.params.contains(&n.symbol)
+                source.bindings.implicit(&n.symbol).is_some() || source.params.contains(&n.symbol)
             }),
         }
     }
+}
+
+impl NameRole {
+    fn holds(self, role: Role) -> bool {
+        match self {
+            NameRole::Assigned => matches!(role, Role::Declare | Role::Amend),
+            NameRole::Declared => role == Role::Param,
+        }
+    }
+}
+
+/// The name the binder records `node` as: a name, or a symbol naming a global.
+fn binding<'a>(node: &SyntaxNode, source: &'a Source) -> Option<&'a Name> {
+    matches!(node.kind(), SyntaxKind::IdentExpr | SyntaxKind::LiteralExpr)
+        .then(|| source.bindings.name_at(node.text_range().end().into()))?
 }
 
 /// Does `node` have the tree of `pattern`, each placeholder `bound` to one
@@ -475,6 +510,36 @@ where.Y = { kind = "name", name = "^a" }"#, "1+ab; 1+b; c+ab", &["1+ab"]),
 pattern = "$C $F"
 where.C = { kind = "column" }
 where.F = { kind = "lambda" }"#, "select from t where a {x}; b {x}", &["a {x}"]),
+        // Any assignment sets a name, whatever its operator, as does a symbol naming a global...
+        (r#"message = "m"
+pattern = "$N"
+inside = "lambda"
+where.N = { kind = "global", role = "assigned" }"#,
+            "a:1; f:{[t] .a.b:1; a::2; a+:t; a*:2; a|:0; a,::3; a[0]:4; a[0;1]-:5; (.a.c;t):6 7; (a)::8; t:a; t+:.a.b}",
+            &[".a.b", "a", "a", "a", "a", "a", "a", "a", ".a.c", "a"]),
+        (r#"message = "m"
+pattern = "$N"
+inside = "lambda"
+where.N = { kind = "global", role = "assigned" }"#,
+            "{`a set 1; set[`b;2]; `t insert x; `t upsert x; @[`d;0;:;3]; .[`e;();:;4]; get`f; g `h; `:i set `j; `k`l}",
+            &["`a", "`b", "`t", "`t", "`d", "`e"]),
+        // ...but not a query's column, nor a table's, an entry's or an amend's of a value.
+        (r#"message = "m"
+pattern = "$N"
+where.N = { role = "assigned" }"#, "update a:b from t; ([] c:1); ([d:1]); @[e;0;:;1]; f[a:1]", &["a"]),
+        (r#"message = "m"
+pattern = "$N"
+where.N = { role = "assigned", not_name = '^\.a\.' }"#, "{.a.b:1; `.a.c set 2; .d.e:3; `.d.f set 4}", &[".d.e", "`.d.f"]),
+        (r#"message = "m"
+pattern = "$N"
+where.N = { kind = "local", role = "assigned" }"#, "{a:1; a+:a; b::a}", &["a", "a"]),
+        // A signature declares its parameters; an implicit one has none.
+        (r#"message = "m"
+pattern = "$N"
+where.N = { role = "declared" }"#, "f:{[t;(u;v);w:`long] t+t*t; t:u; {[t] t}}; {x+y}", &["t", "u", "v", "w", "t"]),
+        (r#"message = "m"
+pattern = "$N"
+where.N = { kind = "param", role = "assigned" }"#, "{[t] t+t; t:1; t+:2; u:3}; {x:1}", &["t", "t", "x"]),
         (r#"message = "m"
 pattern = "f[$X]"
 level = "off""#, "f[1]", &[]),
@@ -515,6 +580,7 @@ pattern = "f[;$X]""#, "f[1;]; f[;2]", &["f[;2]"]),
             ("message = \"m\"\npattern = \"$X\"\nwhere.Y = { kind = \"local\" }", "`where.Y`: the pattern has no `$Y`"),
             ("message = \"m\"\npattern = \"$X\"\nwhere.X = { name = \"(\" }", "rule `r`: regex parse error"),
             ("message = \"m\"\npattern = \"$X\"\nwhere.X = { kind = \"thing\" }", "unknown variant `thing`"),
+            ("message = \"m\"\npattern = \"$X\"\nwhere.X = { role = \"thing\" }", "unknown variant `thing`"),
             ("pattern = \"$X\"", "missing field `message`"),
             ("message = \"m\"\npattern = \"x$X\"", "`$X` must stand alone"),
             ("message = \"m\"\npattern = \"$X\"\nfix = \"$Y\"", "the fix's `$Y`: the pattern has none"),
@@ -522,6 +588,7 @@ pattern = "f[;$X]""#, "f[1;]; f[;2]", &["f[;2]"]),
             ("message = \"m\"\npattern = \"f $X\"\nfix = \"g; $X\"", "rule `r`: fix: not one q expression"),
             ("message = \"m\"\npattern = \"f $X\"\nfix = \"g f $X\"", "the pattern matches its own fix"),
             ("message = \"m\"\npattern = \"f $X\"\nfix = \"g f $X\"\nwhere.X = { kind = \"local\" }", "the pattern matches its own fix"),
+            ("message = \"m\"\npattern = \"f $X\"\nfix = \"g f $X\"\nwhere.X = { role = \"assigned\" }", "the pattern matches its own fix"),
             ("message = \"m\"\npattern = \"f $X\"\nfix = \"f g $X\"\nwhere.X = { not_name = \"^z\" }", "the pattern matches its own fix"),
             ("message = \"m\"\npattern = \"`$X\"", "`$X` must stand alone"),
             ("message = \"m\"\npattern = \"$X\"\nwhere.X = { not_name = \"(\" }", "rule `r`: regex parse error"),
