@@ -1,7 +1,7 @@
 //! What the server knows: [`State`] holds the documents, the roots they
 //! lie in and when each root is scanned.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use tower_lsp_server::ls_types::{Diagnostic, Uri};
 
@@ -11,7 +11,8 @@ use crate::scan::{read_q_file, watched_outside};
 use crate::workspace_index::{WorkspaceIndex, file_path};
 
 /// An indexed root: a workspace folder's git root (or the folder, outside
-/// git). A closed file stays indexed only while a root contains it.
+/// git), an opened file's, or a library a root's config names. A closed file
+/// stays indexed only while a root contains it.
 #[derive(Default)]
 pub(crate) struct Root {
     /// The client's workspace folders in this root.
@@ -148,42 +149,68 @@ impl State {
     }
 
     /// Forget the workspace folder `folder`, and its root once nothing
-    /// keeps it, with the closed files and configs no root contains any
-    /// more. A root gone before its scan landed has the root now holding
-    /// it scan again for its files, which that root's scan may have
-    /// skipped or dropped: those scans.
+    /// keeps it: the scans that starts ([`Self::settle`]).
     pub(crate) fn remove_folder(&mut self, folder: &Path) -> Vec<Scan> {
-        let mut pending = Vec::new();
-        self.roots.retain(|path, root| {
-            let gone = root.folders.remove(folder) && root.folders.is_empty() && !root.opened;
-            if gone && !root.indexed {
-                pending.push(path.clone());
-            }
-            !gone
-        });
-        let roots = &self.roots;
-        drop_closed(&mut self.index, &self.open, &mut self.configs, |path| {
-            innermost(roots, path).is_some()
-        });
-        let holders: Vec<PathBuf> = (pending.iter())
-            .filter_map(|gone| innermost(&self.roots, gone).map(Path::to_path_buf))
+        for root in self.roots.values_mut() {
+            root.folders.remove(folder);
+        }
+        self.settle()
+    }
+
+    /// Make the roots those the client's folders and opened files keep and,
+    /// from them on, the libraries the configs in a kept root name. The
+    /// closed files and configs of a root that goes go with it, and a root
+    /// holding it scans again, as that root's scan skipped them. The scans
+    /// to run: those, and the new roots'.
+    pub(crate) fn settle(&mut self) -> Vec<Scan> {
+        let mut kept: BTreeSet<PathBuf> = (self.roots.iter())
+            .filter(|(_, root)| root.opened || !root.folders.is_empty())
+            .map(|(path, _)| path.clone())
             .collect();
-        self.start_scans(|path| holders.iter().any(|h| h == path))
+        loop {
+            let held = |dir: &Path| innermost(&self.roots, dir).is_some_and(|r| kept.contains(r));
+            let named: BTreeSet<PathBuf> = self.configs.libraries(held).cloned().collect();
+            if named.is_subset(&kept) {
+                break;
+            }
+            kept.extend(named);
+        }
+        let gone: Vec<PathBuf> = (self.roots.keys())
+            .filter(|root| !kept.contains(*root))
+            .cloned()
+            .collect();
+        if !gone.is_empty() {
+            let roots = &self.roots;
+            drop_closed(&mut self.index, &self.open, &mut self.configs, |path| {
+                innermost(roots, path).is_some_and(|root| kept.contains(root))
+            });
+        }
+        self.roots.retain(|root, _| kept.contains(root));
+        let mut scans: BTreeSet<PathBuf> = (kept.into_iter())
+            .filter(|root| !self.roots.contains_key(root))
+            .collect();
+        for root in &scans {
+            self.roots.insert(root.clone(), Root::default());
+        }
+        let holders = gone.iter().filter_map(|root| self.root_of(root));
+        scans.extend(holders.map(Path::to_path_buf));
+        self.start_scans(|root| scans.contains(root))
     }
 
     /// Add the `files` and `configs` of `root` (not of a root inside it,
     /// nor of one it skipped) that `scan` found, and drop those it no
     /// longer finds (open documents keep the editor's text, and paths read
     /// since the scan started keep theirs), and mark it indexed; the
-    /// configs' load statuses, or `None` if `root` is no longer a root
-    /// waiting for `scan` (a later scan's, or this one landed already).
+    /// configs' load statuses and the scans they start ([`Self::settle`]),
+    /// or `None` if `root` is no longer a root waiting for `scan` (a later
+    /// scan's, or this one landed already).
     pub(crate) fn add_indexed(
         &mut self,
         root: &Path,
         scan: u64,
         files: Vec<(Uri, Document)>,
         configs: &[PathBuf],
-    ) -> Option<Vec<String>> {
+    ) -> Option<(Vec<String>, Vec<Scan>)> {
         let r = self
             .roots
             .get_mut(root)
@@ -216,7 +243,8 @@ impl State {
                 self.index.insert(uri, doc);
             }
         }
-        Some(configs.iter().map(|dir| self.configs.load(dir)).collect())
+        let statuses = configs.iter().map(|dir| self.configs.load(dir)).collect();
+        Some((statuses, self.settle()))
     }
 
     /// Diagnostics for `uri`, with its config: only those reading no other
@@ -301,21 +329,27 @@ fn innermost<'a>(roots: &'a BTreeMap<PathBuf, Root>, path: &Path) -> Option<&'a 
 mod tests {
     use super::*;
 
+    fn roots(scans: &[Scan]) -> Vec<&Path> {
+        scans.iter().map(|scan| scan.root.as_path()).collect()
+    }
+
     /// A root's scan skips the roots inside it when it starts, and its
-    /// landing leaves their paths be. An inner root removed after its scan
-    /// landed keeps its files; one removed before has the root now holding
-    /// it scan again, whether that root's scan is pending or landed.
+    /// landing leaves their paths be. An inner root removed, whether its
+    /// scan or the outer one's has landed or not, has the innermost root
+    /// now holding it scan again, which keeps the files that scan finds.
     #[test]
     fn scans_skip_inner_roots() {
         let path = |p: &str| PathBuf::from(p);
         let file = |p: &str| -> Uri { format!("file://{p}").parse().unwrap() };
-        let found = || vec![(file("/r/in/a.q"), Document::new("a:1".into(), 0))];
-        // (inner scan lands, outer lands before the removal)
-        for (inner_lands, outer_lands) in [(true, false), (false, false), (false, true)] {
+        let found = |f: &str| (file(f), Document::new("a:1".into(), 0));
+        for (inner_lands, outer_lands) in
+            [(true, true), (true, false), (false, false), (false, true)]
+        {
             let mut st = State::default();
             let inner = st.add_root(path("/r/in"), Some(path("/r/in"))).unwrap().id;
             if inner_lands {
-                st.add_indexed(&path("/r/in"), inner, found(), &[]).unwrap();
+                let files = vec![found("/r/in/a.q"), found("/r/in/ignored.q")];
+                st.add_indexed(&path("/r/in"), inner, files, &[]).unwrap();
             }
             let outer = st.add_root(path("/r"), Some(path("/r"))).unwrap().id;
             assert_eq!(st.roots[&path("/r")].skip, [path("/r/in")]);
@@ -323,36 +357,98 @@ mod tests {
                 st.add_indexed(&path("/r"), outer, vec![], &[]).unwrap();
             }
             let rescans = st.remove_folder(&path("/r/in"));
-            let roots: Vec<&PathBuf> = rescans.iter().map(|scan| &scan.root).collect();
-            let want = if inner_lands {
-                vec![]
-            } else {
-                vec![path("/r")]
-            };
-            assert_eq!(roots, want.iter().collect::<Vec<_>>());
-            let outer = rescans.first().map_or(outer, |scan| scan.id);
-            let landing = if inner_lands { vec![] } else { found() };
-            st.add_indexed(&path("/r"), outer, landing, &[]).unwrap();
+            assert_eq!(roots(&rescans), [Path::new("/r")]);
+            assert_eq!(rescans[0].skip, [] as [PathBuf; 0]);
+            let files = vec![found("/r/in/a.q")];
+            st.add_indexed(&path("/r"), rescans[0].id, files, &[])
+                .unwrap();
             assert!(st.index.get(&file("/r/in/a.q")).is_some());
+            assert!(st.index.get(&file("/r/in/ignored.q")).is_none());
         }
-        // A holder that skipped a root around it, removed since, scans again.
-        let mut st = State::default();
-        let a = st.add_root(path("/r/a"), Some(path("/r/a"))).unwrap();
-        st.add_root(path("/r"), Some(path("/r"))).unwrap();
-        st.add_root(path("/r/a/b"), Some(path("/r/a/b"))).unwrap();
-        st.add_indexed(&path("/r/a"), a.id, vec![], &[]).unwrap();
-        assert_eq!(st.remove_folder(&path("/r/a")), []);
-        let rescans = st.remove_folder(&path("/r/a/b"));
-        let roots: Vec<&PathBuf> = rescans.iter().map(|scan| &scan.root).collect();
-        assert_eq!(roots, [&path("/r")]);
         // Only the innermost root now holding it scans again.
         let mut st = State::default();
         for root in ["/r/a/b", "/r/a", "/r"] {
             st.add_root(path(root), Some(path(root))).unwrap();
         }
         let rescans = st.remove_folder(&path("/r/a/b"));
-        let roots: Vec<&PathBuf> = rescans.iter().map(|scan| &scan.root).collect();
-        assert_eq!(roots, [&path("/r/a")]);
+        assert_eq!(roots(&rescans), [Path::new("/r/a")]);
+    }
+
+    /// A library is a root while a config in a root that is kept names it:
+    /// one a library's config names too, and two naming each other go with
+    /// the project that named the first.
+    #[test]
+    fn libraries_are_roots_while_named() {
+        let t = std::env::temp_dir().join(format!("q-ls-libraries-{}", std::process::id()));
+        let [app, a, b] = ["app", "a", "b"].map(|dir| t.join(dir));
+        let config = |dir: &Path, libraries: &str| {
+            std::fs::create_dir_all(dir).unwrap();
+            let json = format!(r#"{{"libraries": [{libraries}]}}"#);
+            std::fs::write(dir.join(".q-ls.json"), json).unwrap();
+        };
+        config(&b, r#""../a""#);
+        config(&a, r#""../b""#);
+        config(&app, r#""../a""#);
+        // Land `scan`, which finds its root's config and one file.
+        let land = |st: &mut State, scan: &Scan| {
+            let uri = Uri::from_file_path(scan.root.join("x.q")).unwrap();
+            let files = vec![(uri, Document::new("x:1".into(), 0))];
+            let configs = std::slice::from_ref(&scan.root);
+            st.add_indexed(&scan.root, scan.id, files, configs)
+                .unwrap()
+                .1
+        };
+        let mut st = State::default();
+        let scan = st.add_root(app.clone(), Some(app.clone())).unwrap();
+        let scans = land(&mut st, &scan);
+        assert_eq!(roots(&scans), [&a]);
+        let scans = land(&mut st, &scans[0]);
+        assert_eq!(roots(&scans), [&b]);
+        assert_eq!(land(&mut st, &scans[0]), []);
+        assert_eq!(st.index.files().count(), 3);
+
+        // No longer named, but a workspace folder of its own.
+        st.add_root(b.clone(), Some(b.clone()));
+        config(&app, "");
+        st.configs.load(&app);
+        assert_eq!(st.settle(), []);
+        assert_eq!(st.roots.len(), 3, "b still names a");
+        st.remove_folder(&b);
+        assert_eq!(st.roots.keys().collect::<Vec<_>>(), [&app]);
+        assert_eq!(st.index.files().count(), 1);
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    /// Libraries inside the project, which ignores them, go too once it names
+    /// none, though they name each other or themselves.
+    #[test]
+    fn libraries_in_their_project_go_with_their_name() {
+        let app = std::env::temp_dir().join(format!("q-ls-vendored-{}", std::process::id()));
+        let (a, b) = (app.join("vendor/a"), app.join("vendor/b"));
+        for (dir, library) in [(&app, "vendor/a"), (&a, "../b"), (&b, "../a")] {
+            std::fs::create_dir_all(a.parent().unwrap().join("b")).unwrap();
+            std::fs::create_dir_all(dir).unwrap();
+            let json = format!(r#"{{"libraries": ["{library}", "."]}}"#);
+            std::fs::write(dir.join(".q-ls.json"), json).unwrap();
+        }
+        let run = |st: &mut State, mut scans: Vec<Scan>| {
+            while let Some(scan) = scans.pop() {
+                let configs = std::slice::from_ref(&scan.root);
+                let landed = st.add_indexed(&scan.root, scan.id, vec![], configs);
+                scans.extend(landed.map_or_default(|(_, more)| more));
+            }
+        };
+        let mut st = State::default();
+        let scan = st.add_root(app.clone(), Some(app.clone())).unwrap();
+        run(&mut st, vec![scan]);
+        assert_eq!(st.roots.keys().collect::<Vec<_>>(), [&app, &a, &b]);
+        std::fs::write(app.join(".q-ls.json"), "{}").unwrap();
+        st.configs.load(&app);
+        let scans = st.settle();
+        assert_eq!(roots(&scans), [&app]);
+        run(&mut st, scans);
+        assert_eq!(st.roots.keys().collect::<Vec<_>>(), [&app]);
+        std::fs::remove_dir_all(&app).unwrap();
     }
 
     /// A root stays while a folder or an opened file keeps it; closed files
@@ -396,7 +492,7 @@ mod tests {
         };
         let mut st = State::default();
         let scan = st.add_root(root.clone(), Some(root.clone())).unwrap().id;
-        let statuses = st
+        let (statuses, _) = st
             .add_indexed(&root, scan, vec![], std::slice::from_ref(&root))
             .unwrap();
         assert!(

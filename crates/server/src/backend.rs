@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::{RwLock, RwLockWriteGuard};
+use tokio::task::JoinSet;
 use tower_lsp_server::jsonrpc::{Error, Result};
 // The whole LSP surface: dozens of request, response and capability types.
 #[allow(clippy::wildcard_imports)]
@@ -16,12 +17,13 @@ use crate::scan::{SCANNED, find_git_root, root_for, scan, scanned};
 use crate::state::{Scan, State};
 use crate::workspace_index::{WorkspaceIndex, file_path};
 
+#[derive(Clone)]
 pub struct QLanguageServer {
     client: Client,
     state: Arc<RwLock<State>>,
     /// The file watchers registered with the client, replaced one update
     /// at a time.
-    watch: tokio::sync::Mutex<Watch>,
+    watch: Arc<tokio::sync::Mutex<Watch>>,
 }
 
 /// The client's file watchers.
@@ -43,7 +45,7 @@ impl QLanguageServer {
         Self {
             client,
             state: Arc::default(),
-            watch: tokio::sync::Mutex::default(),
+            watch: Arc::default(),
         }
     }
 
@@ -133,42 +135,53 @@ impl QLanguageServer {
         Ok(st.index.get(uri).and_then(|doc| f(doc, &st.index)))
     }
 
-    /// Run each of `scans` ([`Self::index_root`]).
-    async fn index_roots(&self, scans: impl IntoIterator<Item = Scan>) {
-        for scan in scans {
-            self.index_root(scan).await;
-        }
+    /// Run `scans` in the background, all at once ([`Self::index_root`]),
+    /// and those their configs start in turn.
+    fn index_roots(&self, scans: impl IntoIterator<Item = Scan>) {
+        let index = |scan| {
+            let server = self.clone();
+            async move { server.index_root(scan).await }
+        };
+        let mut running: JoinSet<Vec<Scan>> = scans.into_iter().map(index).collect();
+        let server = self.clone();
+        tokio::spawn(async move {
+            while let Some(more) = running.join_next().await {
+                for scan in more.unwrap_or_default() {
+                    let server = server.clone();
+                    running.spawn(async move { server.index_root(scan).await });
+                }
+            }
+        });
     }
 
-    /// Index the `.q` files and `.q-ls.json` configs of a root in the
-    /// background, as `scan`, then re-publish diagnostics for open
-    /// documents. A scan that finishes after its root was removed is
+    /// Index the `.q` files and `.q-ls.json` configs of a root, as `scan`,
+    /// then re-publish diagnostics for open documents; the scans its
+    /// configs start. A scan that finishes after its root was removed is
     /// dropped, even if the root was added back.
-    async fn index_root(&self, Scan { root, id, skip }: Scan) {
+    async fn index_root(&self, Scan { root, id, skip }: Scan) -> Vec<Scan> {
         let msg = format!("q-ls: indexing workspace at {}", root.display());
         self.client.log_message(MessageType::INFO, msg).await;
 
-        let state = Arc::clone(&self.state);
-        let client = self.client.clone();
-        tokio::spawn(async move {
-            let dir = root.clone();
-            let scan = tokio::task::spawn_blocking(move || scan(&dir, skip));
-            // The scan drops unreadable files, so only a parser panic (which
-            // the fuzzer guards against) fails it: the panic hook reports it,
-            // and the root counts as scanned, so other files' checks still run.
-            let (files, configs) = scan.await.unwrap_or_default();
-            let n = files.len();
-            let mut st = state.write().await;
-            let Some(statuses) = st.add_indexed(&root, id, files, &configs) else {
-                return;
-            };
-            Self::publish(&client, st, State::open_diagnostics).await;
-            for status in statuses {
-                client.log_message(MessageType::INFO, status).await;
-            }
-            let msg = format!("q-ls: indexed {n} .q files");
-            client.log_message(MessageType::INFO, msg).await;
-        });
+        let dir = root.clone();
+        let scan = tokio::task::spawn_blocking(move || scan(&dir, skip));
+        // The scan drops unreadable files, so only a parser panic (which
+        // the fuzzer guards against) fails it: the panic hook reports it,
+        // and the root counts as scanned, so other files' checks still run.
+        let (files, configs) = scan.await.unwrap_or_default();
+        let n = files.len();
+        let mut st = self.state.write().await;
+        let Some((statuses, scans)) = st.add_indexed(&root, id, files, &configs) else {
+            return Vec::new();
+        };
+        Self::publish(&self.client, st, State::open_diagnostics).await;
+        for status in statuses {
+            self.client.log_message(MessageType::INFO, status).await;
+        }
+        let msg = format!("q-ls: indexed {n} .q files");
+        self.client.log_message(MessageType::INFO, msg).await;
+        // The configs may have added roots, or dropped some.
+        self.watch().await;
+        scans
     }
 }
 
@@ -276,7 +289,7 @@ impl LanguageServer for QLanguageServer {
                 )
                 .await;
         }
-        self.index_roots(roots).await;
+        self.index_roots(roots);
     }
 
     fn shutdown(&self) -> impl Future<Output = Result<()>> + Send {
@@ -308,7 +321,7 @@ impl LanguageServer for QLanguageServer {
             );
             self.client.log_message(MessageType::INFO, msg).await;
         }
-        self.index_roots(scan).await;
+        self.index_roots(scan);
         self.watch().await;
     }
 
@@ -362,7 +375,7 @@ impl LanguageServer for QLanguageServer {
         } else {
             Self::publish(&self.client, st, State::open_diagnostics).await;
         }
-        self.index_roots(scans).await;
+        self.index_roots(scans);
         self.watch().await;
     }
 
@@ -371,6 +384,7 @@ impl LanguageServer for QLanguageServer {
     /// not open is re-read, or dropped where a scan would not find it: the
     /// disk says which, whatever the event's type. An ignore file scans
     /// again each root it can change, within it or read from outside it.
+    /// A library a config now names is scanned, one none names any more goes.
     /// If anything changed, open documents' diagnostics are re-published.
     async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
         // An atomic save reports a file twice (deleted, created): each
@@ -429,14 +443,18 @@ impl LanguageServer for QLanguageServer {
             .into_iter()
             .filter(|dir| found.contains(dir))
             .collect();
-        let rescans = st.rescan(&ignores, &touched);
+        let mut rescans = st.rescan(&ignores, &touched);
+        rescans.extend(st.settle());
         if changed || !rescans.is_empty() {
             Self::publish(&self.client, st, State::open_diagnostics).await;
+        } else {
+            drop(st);
         }
         for status in statuses {
             self.client.log_message(MessageType::INFO, status).await;
         }
-        self.index_roots(rescans).await;
+        self.index_roots(rescans);
+        self.watch().await;
     }
 
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {

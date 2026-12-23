@@ -406,6 +406,31 @@ fn check_prints_diagnostics_under_a_path() {
     );
 }
 
+/// Names resolve in the libraries the config names, whose own files
+/// `q-ls check` prints nothing about, and one that is missing is reported.
+#[test]
+fn check_resolves_names_in_libraries() {
+    let lib = Workspace::new("check-lib", &[("b.q", ".lib.f:{x}\nghost")]);
+    let libraries = json!({ "libraries": [lib.0, "gone"] }).to_string();
+    let ws = Workspace::new(
+        "check-app",
+        &[("a.q", ".lib.f 1\n.lib.g 1"), (".q-ls.json", &libraries)],
+    );
+    let (code, out, err) = check(&ws.0, ".");
+    let want = "a.q:2:1: warning: unresolved reference `.lib.g`\n";
+    assert_eq!((code, out.as_str()), (Some(1), want));
+    assert!(err.contains("libraries not found: "), "{err}");
+    // Nor about one inside the project, unless it is what is checked.
+    std::fs::create_dir_all(ws.0.join("vendor/l")).unwrap();
+    ws.write(".gitignore", "vendor/\n");
+    ws.write("vendor/l/l.q", ".lib.g:{x}\nghost");
+    ws.write("a.q", ".lib.g 1");
+    ws.write(".q-ls.json", r#"{ "libraries": ["vendor/l"] }"#);
+    assert_eq!(check(&ws.0, ".").0, Some(0));
+    let (code, out, _) = check(&ws.0, "vendor/l");
+    assert!(code == Some(1) && out.contains("`ghost`"), "{out}");
+}
+
 /// A file outside every git repository is checked with its directory as
 /// the root, as the folder holding it would be.
 #[test]
@@ -946,6 +971,64 @@ fn opening_a_file_in_another_repo_adds_its_root() {
     // Not the first publish after the open: held back while the scan runs,
     // it has no unresolved names either.
     assert_eq!(messages(&s.last_diagnostics(&use_a)), [""; 0]);
+}
+
+/// The libraries that a config names at startup are indexed, and those that
+/// theirs name.
+#[test]
+fn libraries_are_indexed_at_startup() {
+    let base = Workspace::new("startup-base", &[("c.q", ".base.f:{x}")]);
+    let config = |lib: &Workspace| json!({ "libraries": [lib.0] }).to_string();
+    let lib = Workspace::new(
+        "startup-lib",
+        &[("b.q", ".lib.f:{x}"), (".q-ls.json", &config(&base))],
+    );
+    let ws = Workspace::new("startup-app", &[(".q-ls.json", &config(&lib))]);
+    let (mut s, _) = Server::start(Some(&ws.0));
+    for _ in 0..3 {
+        s.wait_indexed();
+    }
+    let diags = s.open(&ws.uri("main.q"), ".lib.f .base.f ghost");
+    assert_eq!(messages(&diags), ["unresolved reference `ghost`"]);
+}
+
+/// A library is indexed and watched once a config names it, and goes once
+/// none does.
+#[test]
+fn a_config_adds_and_drops_libraries() {
+    let lib = Workspace::new("library", &[("b.q", ".lib.f:{x}")]);
+    let ws = Workspace::new("library-app", &[("a.q", "x:1")]);
+    let caps =
+        json!({ "workspace": { "didChangeWatchedFiles": { "relativePatternSupport": true } } });
+    let folder = json!([{ "uri": uri(&ws.0), "name": "app" }]);
+    let init = json!({ "processId": null, "workspaceFolders": folder, "capabilities": caps });
+    let (mut s, _) = Server::start_with(init, None);
+    s.wait_indexed();
+    s.wait_for("client/registerCapability", |_| true);
+    let main = ws.uri("main.q");
+    let diags = s.open(&main, ".lib.f 1");
+    assert_eq!(messages(&diags), ["unresolved reference `.lib.f`"]);
+    let configure = |s: &mut Server, config: &Value| {
+        ws.write(".q-ls.json", &config.to_string());
+        s.notify(
+            "workspace/didChangeWatchedFiles",
+            json!({ "changes": [{ "uri": ws.uri(".q-ls.json"), "type": 2 }] }),
+        );
+    };
+    configure(&mut s, &json!({ "libraries": [lib.0] }));
+    assert_eq!(s.wait_indexed(), "q-ls: indexed 1 .q files");
+    assert_eq!(messages(&s.last_diagnostics(&main)), [""; 0]);
+    let def = s.at("definition", &main, 0, 2, json!({}));
+    assert_eq!(def[0]["uri"], lib.uri("b.q"), "{def}");
+    let base = uri(&lib.0);
+    let watches = |r: &Value| r.to_string().contains(&base);
+    s.wait_for("client/registerCapability", watches);
+    s.wait_for("client/unregisterCapability", |_| true);
+    configure(&mut s, &json!({}));
+    wait_unresolved(&mut s, &main, &[".lib.f"]);
+    // Answered, or the server would wait on it rather than exit.
+    s.wait_for("client/registerCapability", |r| !watches(r));
+    s.wait_for("client/unregisterCapability", |_| true);
 }
 
 /// A changed `.gitignore` rescans its root: a file it now ignores leaves

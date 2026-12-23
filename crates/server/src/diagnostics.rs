@@ -903,6 +903,7 @@ mod tests {
         for (names, src, want) in SUPPRESSED {
             let config = Config {
                 suppress_unresolved: names.iter().map(ToString::to_string).collect(),
+                ..Config::default()
             };
             assert_eq!(unresolved_with(src, &config), *want, "{names:?} on {src:?}");
         }
