@@ -8,7 +8,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -275,9 +275,8 @@ impl Server {
 
 impl Drop for Server {
     /// Ask the server to exit rather than killing it (a killed process never
-    /// writes its coverage profile), then reap it. A panicking test has
-    /// stopped answering the server's requests, and the server handles `exit`
-    /// only after the request it is waiting on, so kill it instead.
+    /// writes its coverage profile), then reap it. A panicking test may have
+    /// found the server hung, so kill it instead.
     fn drop(&mut self) {
         if std::thread::panicking() {
             let _ = self.child.kill();
@@ -1030,7 +1029,7 @@ fn a_config_adds_and_drops_libraries() {
     s.wait_for("client/unregisterCapability", |_| true);
     configure(&mut s, &json!({}));
     wait_unresolved(&mut s, &main, &[".lib.f"]);
-    // Answered, or the server would wait on it rather than exit.
+    // The library is no longer watched.
     s.wait_for("client/registerCapability", |r| !watches(r));
     s.wait_for("client/unregisterCapability", |_| true);
 }
@@ -1240,6 +1239,32 @@ fn relative_watchers_cover_each_roots_scan() {
         old["unregisterations"][0]["id"],
         watchers["registrations"][0]["id"]
     );
+}
+
+/// The server scans nothing until the client answers its registration of
+/// file watchers, and exits when told to though it never did.
+#[test]
+fn exits_with_a_registration_unanswered() {
+    let ws = Workspace::new("unanswered", &[]);
+    let (mut s, _) = Server::start(Some(&ws.0));
+    // Read past the harness, which would answer.
+    let sent = std::iter::from_fn(|| s.inbox.recv_timeout(TIMEOUT).ok());
+    let mut before = sent.take_while(|m| m["method"] != "client/registerCapability");
+    let scans = |m: &Value| m.to_string().contains("indexing");
+    assert!(!before.any(|m| scans(&m)));
+    // No scan starts before the watchers that cover changes made during it.
+    let after = s.inbox.recv_timeout(Duration::from_millis(200));
+    assert!(after.is_err(), "{after:?}");
+    s.send(&json!({ "jsonrpc": "2.0", "id": 0, "method": "shutdown" }));
+    s.notify("exit", Value::Null);
+    let deadline = Instant::now() + TIMEOUT;
+    let exited = std::iter::repeat_with(|| {
+        std::thread::sleep(Duration::from_millis(10));
+        s.child.try_wait().unwrap()
+    })
+    .take_while(|_| Instant::now() < deadline)
+    .find_map(|status| status);
+    assert!(exited.is_some_and(|status| status.success()), "{exited:?}");
 }
 
 /// Each relative pattern `registration` watches: its base and glob.
