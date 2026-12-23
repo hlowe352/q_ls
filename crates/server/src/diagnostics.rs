@@ -3,13 +3,13 @@
 
 use crate::binder::{Role, Symbol};
 use crate::builtins::in_builtin_namespace;
-use crate::columns::{self, Column};
+use crate::columns::{self, Column, name_node};
 use crate::config::Config;
 use crate::document::Document;
 use crate::syntax::{first_token, lambda_at};
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::SyntaxKind;
-use q_parser::ast::{Application, Call, Lambda, Place, slots};
+use q_parser::ast::{Application, Call, Lambda, Place, Query, outer, slots};
 use q_parser::execution::compile_order;
 use std::collections::HashSet;
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, Range};
@@ -68,7 +68,8 @@ fn diagnostic(
 /// or `ab.b` exist). A name in a qSQL clause may be the table's column, and
 /// a [trapped](Role::Trapped) symbol gives the trap's default, and an
 /// [enumeration's](Role::Unchecked) list may be a database's, so none of
-/// these is ever unresolved.
+/// these is ever unresolved. A symbol names a global of the namespace current
+/// where it runs, so one in a lambda may mean the root's, as the caller's.
 fn unresolved_reference_warnings<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
@@ -85,9 +86,16 @@ fn unresolved_reference_warnings<'a>(
         let text = &doc.text()[name.range];
         let defined =
             |q: &str| workspace.is_defined(doc, q) || config.suppress_unresolved.contains(q);
+        let start: u32 = name.range.start().into();
+        let in_root = || {
+            doc.text()[..start as usize].ends_with('`')
+                && defined(text)
+                && lambda_at(&doc.parse().syntax(), start).is_some()
+        };
         let resolved = name.is_def()
             || in_builtin_namespace(text)
             || matches!(name.target(defined).0, Symbol::Global(t) if defined(&t))
+            || in_root()
             || {
                 let member = format!("{qualified}.");
                 let mut names = bindings
@@ -145,7 +153,8 @@ fn dictionary_dot_warnings<'a>(
             return None;
         }
         let signals = (workspace.every_definition(doc, &target))
-            .all(|(d, off)| d.bindings().dot(off).signals(assigning));
+            .all(|(d, off)| d.bindings().dot(off).signals(assigning))
+            && !workspace.every_change(doc, &target).any(may_key);
         let shown = &doc.text()[spelled];
         signals.then(|| {
             let message = if assigning {
@@ -161,6 +170,17 @@ fn dictionary_dot_warnings<'a>(
                 message,
             )
         })
+    })
+}
+
+/// May the change at `at` in `doc` key a table or take its keys off
+/// (`` 0!`d ``), which decides whether dot notation reads it? A query does
+/// only by deleting columns; sorting doesn't, but isn't told apart.
+fn may_key((doc, at): (&Document, u32)) -> bool {
+    let place = name_node(doc, at).and_then(|n| outer(&n));
+    let from = place.filter(|p| p.kind() == SyntaxKind::FromClause);
+    from.and_then(|f| f.parent()).is_none_or(|q| {
+        q.kind() == SyntaxKind::DeleteExpr && Query::cast(q).is_some_and(|q| q.columns().is_some())
     })
 }
 
@@ -238,7 +258,7 @@ fn clause_namespace_warnings<'a>(
         let (target, _) = workspace.target(doc, name);
         let mut definitions = workspace.every_definition(doc, &target).peekable();
         definitions.peek()?;
-        let node = columns::name_node(doc, start.into())?;
+        let node = name_node(doc, start.into())?;
         let column = text.split('.').next()?;
         let mut applied = || {
             Application::of(&node).is_some_and(|(_, place)| place == Place::Function)
@@ -281,7 +301,7 @@ fn clause_parameter_warnings<'a>(
             return None;
         }
         let start = name.range.start();
-        let node = columns::name_node(doc, start.into())?;
+        let node = name_node(doc, start.into())?;
         let lambda = node.ancestors().find_map(Lambda::cast)?;
         let defined = [global, text].iter().any(|g| workspace.is_defined(doc, g));
         if lambda.param_slots().is_some() || defined {
@@ -371,7 +391,13 @@ mod tests {
         ("value`nope; `nope 0; nope", &["nope"]), // the caller's namespace may have it
         ("value(`.nope.f;); eval(`.nope.f;); value enlist[`.nope.g;2]", &[".nope.g"]),
         ("@[cols;`t;0]; .[?;(`u;();0b;());0]; -8!`v; v", &["v"]),
-        ("cols`t; `a xasc`u; meta u; key`v; ?[`w;();0b;()]", &["t", "w"]),
+        ("`a xasc`t; `a xdesc`u; `a xkey`v; 1!`w; ![`y;();0b;`a]; t", &["t", "u", "v", "w", "y", "t"]),
+        ("@[xasc[`a];`t;0]; .[xasc;(`a;`u);0]; t", &["t"]), // a trap handles it
+        (".n.a:1; ![`.n;();0b;enlist`a]; .n.b", &[".n.b"]),
+        // A symbol means the global of the namespace its function is called from.
+        ("t:1\n\\d .n\nf:{cols`t; `a xasc`t; update a:1 from `t; `u upsert 1; meta`v; t}", &["v", "t"]),
+        ("t:1\n\\d .n\ncols`t", &["t"]),
+        ("cols`t; meta u; key`v; ?[`w;();0b;()]", &["t", "u", "w"]),
         // A query changes a global there is, and defines none, nor a namespace it deletes from.
         ("update a:1 from `t; delete from `u; t", &["t", "u", "t"]),
         (".n.a:1; delete a from `.n; .n.b", &[".n.b"]),
@@ -453,6 +479,11 @@ mod tests {
         ("@[`.;`d;:;]each(1;([]a:1 2)); d.a", &[]),
         ("`d set/:(([]a:1 2);1); d.a", &["d.a"]),
         ("`d set/:x; d.a", &[]),
+        // Keying a table or taking its keys off decides, as deleting them does.
+        ("d:([k:1 2]a:3 4); 0!`d; d.a", &[]), ("d:([k:1 2]a:3 4); () xkey`d; d.a", &[]),
+        ("d:([k:1 2]a:3 4); @[0!;`d;0]; d.a", &[]),
+        ("d:([k:1 2]a:3 4); delete k from `d; d.a", &[]),
+        ("d:([k:1 2]a:3 4); update b:1 from `d; delete from `d where a=3; d.a", &["d.a"]),
         ("d:([a:1]); d:([]a:1 2); d.a", &[]),               // not only a dictionary
         ("d:get`:f; d.a", &[]),                             // value unknown
         ("d:([a:1]); @[`.;`d;:;([]a:1 2)]; d.a", &[]),      // functional amend replaces it
@@ -543,6 +574,7 @@ mod tests {
             ("d:([a:1;b:2])", "d:([a:1]); d.a", &["d.a"][..]),
             ("d:([]a:1 2)", "d:([a:1]); d.a", &[]),
             ("d:([]a:1 2)", "d.a:1", &["d.a"]),
+            ("0!`d", "d:([k:1 2]a:3 4); d.a", &[]),
         ] {
             let workspace = index(&[("a.q", other), ("b.q", here)]);
             let doc = workspace.get(&uri("b.q")).expect("b.q");
@@ -881,6 +913,7 @@ mod tests {
             (".s.t:([]k:1 2)", &[]),
             (".s.t:([]a:1 2); update k:1 from `.s.t", &[]),
             (".s.t:([]a:1 2); g:{update k:1 from x}", &[]),
+            (".s.t:([]a:1 2); ![`.s.t;();0b;x]", &[]),
             ("", &[]),
         ] {
             let workspace = index(&[("a.q", other), ("b.q", here)]);

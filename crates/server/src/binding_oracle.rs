@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::binder::{Role, Symbol};
+use crate::binder::Symbol;
 use crate::document::Document;
 
 /// A table `t` in the root and in `.ns`.
@@ -324,11 +324,11 @@ fn ours(src: &str, code: std::ops::Range<usize>, cands: &[String]) -> Vec<String
         .iter()
         .filter(|c| {
             let symbol = Symbol::Global(c.as_str().into());
-            let changes = (doc.bindings().names().iter())
-                .filter(|n| n.role == Role::Change && n.symbol == symbol)
-                .map(|n| u32::from(n.range.start()));
-            let defs = doc.bindings().defs(&symbol).iter().copied();
-            (defs.chain(changes)).any(|o| code.contains(&(o as usize)))
+            let (defs, changes) = (
+                doc.bindings().defs(&symbol),
+                doc.bindings().changes(&symbol),
+            );
+            (defs.iter().chain(changes)).any(|&o| code.contains(&(o as usize)))
         })
         .cloned()
         .collect()

@@ -20,8 +20,9 @@
 //!   is one, else the global.
 //! - A backtick symbol before `set`, `upsert` or `insert` (or first in
 //!   `` set[`a;1] ``) assigns that global; `` `..name `` is a root name.
-//! - A backtick symbol after the `from` of an `update` or `delete` names the
-//!   global it changes ([`Role::Change`]), and doesn't define it.
+//! - A backtick symbol after the `from` of an `update` or `delete`, or given
+//!   to a functional one, `xasc`, `xdesc`, `xkey` or `n!`, names the global it
+//!   changes ([`Role::Change`]), and doesn't define it.
 //! - Enumerating (`` `s?x ``, `` .Q.ens[d;t;`s] ``) defines the list it is
 //!   over in the root, whatever `\d` says, and `` `s$x `` and `` `s!0 1 ``
 //!   read it ([`Role::Unchecked`]). `.Q.en`, `.Q.dpft` and their like
@@ -80,9 +81,12 @@ pub enum Role {
     Declare,
     /// `::`, `+:`, `+::`, `a[i]:`: changes an existing local or a global.
     Amend,
-    /// A symbol naming the global that a query changes in place
-    /// (`` delete from `t ``). No definition: q signals if there is none.
-    Change,
+    /// A symbol naming the global that a query, sorting or keying changes in
+    /// place (`` delete from `t ``, `` `a xasc`t ``). No definition: q signals
+    /// if there is none, which a trap handles if it is `trapped`.
+    Change {
+        trapped: bool,
+    },
     /// A read in a qSQL clause: the table's column if it has one, which
     /// only the table knows, else this symbol.
     Column,
@@ -107,7 +111,10 @@ impl Role {
     /// column instead, a trap handles it, or a database defines it?
     #[must_use]
     pub fn may_fail(self) -> bool {
-        matches!(self, Role::Column | Role::Trapped | Role::Unchecked)
+        matches!(
+            self,
+            Role::Column | Role::Trapped | Role::Unchecked | Role::Change { trapped: true }
+        )
     }
 }
 
@@ -183,6 +190,8 @@ pub struct Bindings {
     names: Vec<Name>,
     /// Definition offsets of each symbol, sorted.
     defs: HashMap<Symbol, Vec<u32>>,
+    /// Where each symbol is changed in place ([`Role::Change`]).
+    changes: HashMap<Symbol, Vec<u32>>,
     /// What each definition that gives a whole new value assigns.
     values: HashMap<u32, Value>,
     /// The rank of each lambda, by its start offset.
@@ -230,6 +239,11 @@ impl Bindings {
     /// Definition offsets of `symbol` in this document.
     pub fn defs(&self, symbol: &Symbol) -> &[u32] {
         self.defs.get(symbol).map_or(&[], Vec::as_slice)
+    }
+
+    /// Offsets of each [`Role::Change`] of `symbol` in this document.
+    pub fn changes(&self, symbol: &Symbol) -> &[u32] {
+        self.changes.get(symbol).map_or(&[], Vec::as_slice)
     }
 
     /// Does a name spell what the definition at `offset` defines, and not

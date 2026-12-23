@@ -320,7 +320,10 @@ impl Builder {
             if let Some(&value) = self.values.get(&start).filter(|_| p.role.is_def()) {
                 out.values.insert(range.start().into(), value);
             }
-            if p.role.is_def() {
+            if matches!(p.role, Role::Change { .. }) {
+                let changes = out.changes.entry(symbol.clone()).or_default();
+                changes.push(range.start().into());
+            } else if p.role.is_def() {
                 out.defs
                     .entry(symbol.clone())
                     .or_default()

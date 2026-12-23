@@ -81,6 +81,19 @@ impl WorkspaceIndex {
         here.chain(elsewhere)
     }
 
+    /// Each place that changes `symbol` without defining it
+    /// ([`Role::Change`](crate::binder::Role::Change)), with its document:
+    /// `doc`'s, then the workspace's (`doc`'s again, if it is indexed).
+    pub fn every_change<'a>(
+        &'a self,
+        doc: &'a Document,
+        symbol: &Symbol,
+    ) -> impl Iterator<Item = (&'a Document, u32)> {
+        std::iter::once(doc)
+            .chain(self.files().map(|(_, d)| d))
+            .flat_map(move |d| d.bindings().changes(symbol).iter().map(move |&at| (d, at)))
+    }
+
     pub fn files(&self) -> impl Iterator<Item = (&Uri, &Document)> {
         self.files.iter().map(|(u, d)| (u, d.as_ref()))
     }

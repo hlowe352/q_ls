@@ -23,7 +23,7 @@ fn render(doc: &Document) -> String {
             Role::Param => 'p',
             Role::Declare => 'd',
             Role::Amend => 'a',
-            Role::Change => 'm',
+            Role::Change { .. } => 'm',
             Role::Column => 'c',
             Role::Trapped => 't',
             Role::Unchecked => 'e',
