@@ -49,6 +49,7 @@ pub mod tests {
         "fn:99;\nf:{[»fn] «fn+1}",                          // param beats global
         "fn:99;\nf:{»x:42; «x+fn}",                         // local beats global
         "»fn:99;\nbar:«fn",                                 // top level
+        "»t:([]a:1 2);\ndelete from `«t",                   // a query changes a table, and defines none
         "\\d .n\n`»s?`a\n\\d .\n«s",                        // an enumeration's list is a root name
         "u:».Q.en[`:db;t]; «sym",                           // ...defined unspelled
         "load »`:db/s; «s",

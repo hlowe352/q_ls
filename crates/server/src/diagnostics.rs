@@ -372,6 +372,9 @@ mod tests {
         ("value(`.nope.f;); eval(`.nope.f;); value enlist[`.nope.g;2]", &[".nope.g"]),
         ("@[cols;`t;0]; .[?;(`u;();0b;());0]; -8!`v; v", &["v"]),
         ("cols`t; `a xasc`u; meta u; key`v; ?[`w;();0b;()]", &["t", "w"]),
+        // A query changes a global there is, and defines none, nor a namespace it deletes from.
+        ("update a:1 from `t; delete from `u; t", &["t", "u", "t"]),
+        (".n.a:1; delete a from `.n; .n.b", &[".n.b"]),
         ("`sym$x:1; `.n.s!0 1; sym", &["sym"]),               // ...often a database's
         (".Q.dpft[`:h;1;`s;`t]; sym", &["t"]), ("`:a/s?`b; s", &[]),
         ("load`:db/s; s; load`:db/t/; t", &["t"]),             // a splayed table's path has no `/`

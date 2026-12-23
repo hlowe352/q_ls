@@ -2,14 +2,14 @@
 //! skipped without one) in several contexts — top level, a lambda, `\d .ns`,
 //! a lambda defined in `.ns` (called there and from the root), and
 //! `system "d .ns"`. The globals q creates or changes must be exactly the
-//! names the binder records a global definition for inside the case.
+//! names the binder records as defined or changed globally inside the case.
 //! And every lambda in the fixtures has the rank q gives it, and a qSQL
 //! clause reads a global exactly where q does.
 
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::binder::Symbol;
+use crate::binder::{Role, Symbol};
 use crate::document::Document;
 
 /// A table `t` in the root and in `.ns`.
@@ -131,6 +131,13 @@ const CASES: &[(&str, &str, &[&str])] = &[
     (TABLES, "1!`t", &["t"]),
     (TABLES, "![`t;();0b;enlist`b]", &["t"]),
     (TABLES, "xasc[`b]each`t`t", &["t"]),
+    // ...or a query, unless it only reads it, or changes a copy.
+    (TABLES, "update d:5 from `t", &["t"]),
+    (TABLES, "delete from `t", &["t"]),
+    (TABLES, "delete b from (`t)", &["t"]),
+    (TABLES, "delete from update d:5 from `t", &["t"]),
+    (TABLES, "delete from `.ns.t", &[".ns.t"]),
+    (TABLES, "select from `t;exec b from `t;delete from t;update d:5 from select from `t", &["t"]),
     (TABLES, "cols`t;?[`t;();0b;()]", &["t"]),
     // An enumeration's list is in the root, whatever `\d` says.
     ("", "`e?`a`b", &["e"]),
@@ -254,6 +261,10 @@ const KNOWN: &[(&str, Ctx, &str)] = &[
     ("`b xkey`t", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("1!`t", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("![`t;();0b;enlist`b]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("update d:5 from `t", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("delete from `t", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("delete b from (`t)", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("delete from update d:5 from `t", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("xasc[`b]each`t`t", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("`:d/f set 1;load`:d/f", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("`:d/f set 1;@[load;`:d/f;0]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
@@ -306,16 +317,18 @@ fn candidates(names: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// Candidates our symbol table defines globally inside `code`.
+/// Candidates our symbol table defines or changes globally inside `code`.
 fn ours(src: &str, code: std::ops::Range<usize>, cands: &[String]) -> Vec<String> {
     let doc = Document::new(src.to_string(), 0);
     cands
         .iter()
         .filter(|c| {
-            doc.bindings()
-                .defs(&Symbol::Global(c.as_str().into()))
-                .iter()
-                .any(|&o| code.contains(&(o as usize)))
+            let symbol = Symbol::Global(c.as_str().into());
+            let changes = (doc.bindings().names().iter())
+                .filter(|n| n.role == Role::Change && n.symbol == symbol)
+                .map(|n| u32::from(n.range.start()));
+            let defs = doc.bindings().defs(&symbol).iter().copied();
+            (defs.chain(changes)).any(|o| code.contains(&(o as usize)))
         })
         .cloned()
         .collect()

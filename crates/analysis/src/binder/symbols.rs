@@ -20,12 +20,13 @@ pub(super) struct NamedSymbol {
 }
 
 /// A backtick symbol naming a global, with its role: the table of a qSQL
-/// `from` (a use), one a function [takes by name](Operand::names)
-/// (`` `t upsert x ``, `` cols`t ``), one q [applies](applied), as `applied`
-/// says, or a global a [functional amend](amended) changes. For `set`, which
-/// replaces the value (`upsert` and `insert` add rows), and an amend that
-/// replaces it whole, also the value. `` `. `` and `` `.. `` name no global.
-/// `application` is the one `lit` is a part of.
+/// `from` (a use, or a [change](Role::Change) for `update` and `delete`), one
+/// a function [takes by name](Operand::names) (`` `t upsert x ``,
+/// `` cols`t ``), one q [applies](applied), as `applied` says, or a global a
+/// [functional amend](amended) changes. For `set`, which replaces the value
+/// (`upsert` and `insert` add rows), and an amend that replaces it whole, also
+/// the value. `` `. `` and `` `.. `` name no global. `application` is the one
+/// `lit` is a part of.
 pub(super) fn named_symbol(
     lit: &SyntaxNode,
     application: Option<&(Application, Place)>,
@@ -64,10 +65,12 @@ pub(super) fn named_symbol(
         } else {
             Role::Unchecked
         }
-    } else if ast::outer(lit)?.kind() == SyntaxKind::FromClause {
-        Role::Use
     } else {
-        return None;
+        let from = ast::outer(lit).filter(|o| o.kind() == SyntaxKind::FromClause)?;
+        match from.parent()?.kind() {
+            SyntaxKind::UpdateExpr | SyntaxKind::DeleteExpr => Role::Change,
+            _ => Role::Use,
+        }
     };
     Some(NamedSymbol {
         token,
