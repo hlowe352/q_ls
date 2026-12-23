@@ -368,6 +368,7 @@ mod tests {
         ("f:{[x] x+y}", &["y"]),
         ("f:{[a] x}", &["x"]), ("f:{z}", &[]),              // implicit only without a signature
         ("`sym?`a; sym,e; .Q.ens[d;t;`e]; d:t:1", &[]),       // an enumeration's list
+        ("value`nope; `nope 0; nope", &["nope"]), // the caller's namespace may have it
         ("value(`.nope.f;); eval(`.nope.f;); value enlist[`.nope.g;2]", &[".nope.g"]),
         ("@[cols;`t;0]; .[?;(`u;();0b;());0]; -8!`v; v", &["v"]),
         ("cols`t; `a xasc`u; meta u; key`v; ?[`w;();0b;()]", &["t", "w"]),

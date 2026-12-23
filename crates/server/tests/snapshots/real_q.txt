@@ -1334,6 +1334,7 @@ checkpostback Function 220:1-224:42 220:1-220:14
 checktimeout Function 226:1-228:11 226:1-226:13
 == common__compress.q
 55:1 d .cmp.inputcsv
+55:19 e .cmp.inputcsv
 55:34 u .proc.getconfigfile
 57:14 u .cmp.inputcsv
 57:23 d .cmp.inputcsv
@@ -1874,9 +1875,13 @@ connectcustom Variable 46:1-49:43 46:1-46:14
 .servers.connectcustom Variable 57:45-57:93 57:45-57:67
 == common__datadog.q
 7:1 d .dg.enabled
+7:18 e .dg.enabled
 10:1 d .dg.webreq
+10:17 e .dg.webreq
 13:1 d .dg.dogstatsd_port
+13:25 e .dg.dogstatsd_port
 16:1 d .dg.dogstatsd_apikey
+16:27 e .dg.dogstatsd_apikey
 19:1 d .dg.dogstatsd_url *
 25:1 d .dg.handlers
 27:1 d .dg.isok *
@@ -2443,6 +2448,7 @@ gettimers Function 94:1-97:4 94:1-94:10
 64:184 u colname@3210
 64:192 u att@3210
 72:1 d .save.savedownmanipulation
+72:31 e .save.savedownmanipulation
 75:1 d .save.manipulate *
 75:14 p t@3989
 75:16 p x@3989
@@ -2497,16 +2503,25 @@ run Function 93:1-96:100 93:1-93:4
   r Variable 95:3-95:12 95:3-95:4
 == common__email.q
 11:1 d .email.enabled
+11:20 e .email.enabled
 11:28 u .z.o
 12:1 d .email.url
+12:20 e .email.url
 13:1 d .email.user
+13:20 e .email.user
 14:1 d .email.password
+14:20 e .email.password
+15:20 e .email.from
 16:1 d .email.usessl
+16:20 e .email.usessl
 17:1 d .email.debug
+17:20 e .email.debug
 18:1 d .email.img
+18:20 e .email.img
 20:1 d .email.lib
 20:34 u .z.o
 21:1 d .email.connected
+21:20 e .email.connected
 23:4 u .email.enabled
 23:16 u .z.o
 24:3 u .lg.w
@@ -2654,8 +2669,11 @@ servicesend Function 74:1-76:3 74:1-74:12
 servicecallback Function 79:1-83:3 79:1-79:16
 == common__eodtime.q
 6:1 d .eodtime.rolltimeoffset
+6:25 e .eodtime.rolltimeoffset
 7:1 d .eodtime.datatimezone
+7:23 e .eodtime.datatimezone
 8:1 d .eodtime.rolltimezone
+8:23 e .eodtime.rolltimezone
 11:1 d .eodtime.getdailyadjustment *
 11:26 c .eodtime.adjustment
 11:42 u .tz.t
@@ -2721,12 +2739,19 @@ nextroll Variable 34:1-34:23 34:1-34:9
 execas Function 3:1-4:54 3:1-3:7
 == common__finspace.q
 4:1 d .finspace.enabled
+4:18 e .finspace.enabled
 5:1 d .finspace.database
+5:19 e .finspace.database
 6:1 d .finspace.dataview
+6:19 e .finspace.dataview
 7:1 d .finspace.cache
+7:16 e .finspace.cache
 8:1 d .finspace.hdbreloadmode
+8:24 e .finspace.hdbreloadmode
 10:1 d .finspace.hdbclusters
+10:22 e .finspace.hdbclusters
 11:1 d .finspace.rdbready
+11:19 e .finspace.rdbready
 14:1 d .finspace.getcluster *
 14:14 p cluster@842
 15:4 u .lg.o
@@ -3307,13 +3332,21 @@ tablesym Function 172:1-177:3 172:1-172:9
   rqt Variable 175:3-175:48 175:3-175:6
 == common__heartbeat.q
 13:1 d .hb.enabled
+13:18 e .hb.enabled
 14:1 d .hb.subenabled
+14:21 e .hb.subenabled
 15:1 d .hb.debug
+15:16 e .hb.debug
 16:1 d .hb.publishinterval
+16:26 e .hb.publishinterval
 17:1 d .hb.checkinterval
+17:24 e .hb.checkinterval
 18:1 d .hb.warningtolerance
+18:27 e .hb.warningtolerance
 19:1 d .hb.errortolerance
+19:25 e .hb.errortolerance
 20:1 d .hb.CONNECTIONS
+20:22 e .hb.CONNECTIONS
 21:1 d .hb.subscribedhandles *
 25:1 d .hb.heartbeat t
 28:1 d .hb.pid
@@ -3332,6 +3365,7 @@ tablesym Function 172:1-177:3 172:1-172:9
 38:38 u .hb.errortolerance
 38:53 u .hb.publishinterval
 41:1 d .hb.hbcounter
+41:20 e .hb.hbcounter
 44:1 d .hb.publishheartbeat *
 45:14 t .ps.initialised
 46:3 u .ps.publish
@@ -3472,6 +3506,7 @@ tablesym Function 172:1-177:3 172:1-172:9
 122:57 u f@5890
 122:62 u t@5890
 122:64 u x@5890
+122:76 e upd
 122:83 p t@5964
 122:85 p x@5964
 124:3 u .dotz.set
@@ -3847,8 +3882,10 @@ getport Function 90:1-90:27 90:1-90:8
 readpagereplaceHP Function 96:1-96:104 96:1-96:18
 == common__kafka.q
 4:1 d .kafka.enabled
+4:18 e .kafka.enabled
 4:26 u .z.o
 5:1 d .kafka.kupd
+5:15 e .kafka.kupd
 5:22 p k@116
 5:24 p x@116
 5:36 u x@116
@@ -4910,9 +4947,13 @@ init Function 119:1-124:3 119:1-119:5
   val Variable 183:5-183:25 183:5-183:8
 == common__subscribercutoff.q
 4:1 d .subcut.enabled
+4:18 e .subcut.enabled
 5:1 d .subcut.maxsize
+5:18 e .subcut.maxsize
 6:1 d .subcut.breachlimit
+6:22 e .subcut.breachlimit
 7:1 d .subcut.checkfreq
+7:20 e .subcut.checkfreq
 11:1 d .subcut.state
 13:1 d .subcut.checksubs *
 15:2 d .subcut.state
@@ -4952,8 +4993,10 @@ checksubs Function 13:1-20:3 13:1-13:10
   current Variable 15:58-15:89 15:58-15:65
 == common__subscriptions.q
 5:1 d .sub.AUTORECONNECT
+5:24 e .sub.AUTORECONNECT
 6:1 d .sub.checksubscriptionperiod
 6:39 t .proc.lowpowermode
+6:74 e .sub.checksubscriptionperiod
 9:1 d .sub.SUBSCRIPTIONS t
 11:1 d .sub.getsubscriptionhandles *
 11:26 p proctype@518
@@ -5097,6 +5140,7 @@ checksubs Function 13:1-20:3 13:1-13:10
 89:7 u .lg.o
 94:3 d tptype@3703
 94:12 u proc@3703
+94:30 e .sub.tptype
 95:11 u tptype@3703
 95:19 u .lg.e
 95:36 d e@3703 *
@@ -5304,10 +5348,14 @@ autoreconnect Function 160:1-164:3 160:1-160:14
 pc Function 166:1-166:75 166:1-166:3
 == common__timer.q
 4:1 d .timer.enabled
+4:18 e .timer.enabled
 5:1 d .timer.debug
+5:16 e .timer.debug
 6:1 d .timer.logcall
 6:23 t .proc.lowpowermode
+6:58 e .timer.logcall
 7:1 d .timer.nextscheduledefault
+7:30 e .timer.nextscheduledefault
 12:1 d .timer.id *
 13:1 d .timer.getID *
 13:9 a .timer.id
@@ -5474,6 +5522,7 @@ runandreschedule Function 63:1-77:3 63:1-63:17
   .timer.nextruntime Variable 76:2-76:56 76:2-76:20
 == common__timezone.q
 5:1 d .tz.default
+5:18 e .tz.default
 8:1 d .tz.t
 8:15 u .tz.tzfile
 8:23 u .lg.e
@@ -5646,6 +5695,7 @@ repairover Function 41:1-62:3 41:1-41:11
   ns Variable 60:2-60:39 60:2-60:4
 == common__u.q
 6:1 d .u.broadcast
+6:20 e .u.broadcast
 8:1 d .u.init *
 8:7 a .u.w
 8:10 u .u.t
@@ -6395,7 +6445,9 @@ CONNECTIONS Variable 10:1-10:29 10:1-10:12
 8:1 d .sctp.loggingmode *
 9:1 d .sctp.tickerplantname *
 10:1 d .sctp.tpconnsleep
+10:22 e .sctp.tpconnsleep
 11:1 d .sctp.tpcheckcycles
+11:24 e .sctp.tpcheckcycles
 12:1 d .sctp.subscribeto *
 13:1 d .sctp.subscribesyms *
 14:1 d .sctp.replay *
@@ -9547,6 +9599,7 @@ schemacheck Function 4:1-11:4 4:1-4:12
   c Variable 8:9-8:34 8:9-8:10
 == dqc__symfilecheck.q
 2:1 d .dqc.hdbdir
+2:17 e .dqc.hdbdir
 5:1 d .dqc.symfilecheck *
 5:16 p directory@85
 5:26 p filename@85
@@ -11003,6 +11056,7 @@ getserverscross Function 74:1-94:3 74:1-74:16
 addserversfromconnectiontable Function 96:1-97:200 96:1-96:30
 == gateway__kxdash.q
 2:1 d .kxdash.enabled
+2:18 e .kxdash.enabled
 5:1 d .kxdash.dashparams
 8:1 d .kxdash.dashexec *
 8:12 p q@218
@@ -11141,8 +11195,11 @@ add Function 5:25-5:66 5:25-5:28
 == handlers__controlaccess.q
 18:17 t .proc.loaded
 20:1 d .access.MAXSIZE
+20:18 e .access.MAXSIZE
 21:1 d .access.enabled
+21:18 e .access.enabled
 22:1 d .access.openonly
+22:19 e .access.openonly
 24:1 d .access.USERS *
 25:1 d .access.adduser *
 25:11 p u@1304
@@ -11559,24 +11616,38 @@ vws Function 122:1-122:23 122:1-122:4
   conn Variable 13:5-13:154 13:5-13:9
 == handlers__logusage.q
 13:1 d .usage.usage
+13:16 e .usage.usage
 16:17 t .proc.loaded
 19:1 d .usage.enabled
+19:18 e .usage.enabled
 20:1 d .usage.logtodisk
+20:20 e .usage.logtodisk
 21:1 d .usage.logtomemory
+21:22 e .usage.logtomemory
 22:1 d .usage.ignore
+22:17 e .usage.ignore
 23:1 d .usage.ignorelist
+23:21 e .usage.ignorelist
 24:1 d .usage.flushinterval
+24:24 e .usage.flushinterval
 25:1 d .usage.flushtime
+25:20 e .usage.flushtime
 26:1 d .usage.suppressalias
+26:24 e .usage.suppressalias
 27:1 d .usage.logtimestamp
+27:23 e .usage.logtimestamp
 27:38 p x@1518
 27:44 u .proc.cd
 28:1 d .usage.logroll
+28:18 e .usage.logroll
 29:1 d .usage.LEVEL
+29:16 e .usage.LEVEL
 31:1 d .usage.id
+31:13 e .usage.id
 32:1 d .usage.nextid *
 32:10 a .usage.id
 35:1 d .usage.logh
+35:15 e .usage.logh
 38:1 d .usage.write *
 39:7 u .finspace.enabled
 40:10 u .usage.format
@@ -11901,7 +11972,9 @@ p2 Function 102:1-102:133 102:1-102:3
 p3 Function 104:1-104:78 104:1-104:3
 == handlers__permissions.q
 5:1 d .pm.enabled
+5:18 e .pm.enabled
 6:1 d .pm.maxsize
+6:18 e .pm.maxsize
 7:1 d .pm.readonly
 7:19 t .readonly.enabled
 8:1 d .pm.val
@@ -11922,7 +11995,9 @@ p3 Function 104:1-104:78 104:1-104:3
 20:1 a .pm.err
 21:1 a .pm.err
 24:1 d .pm.runmode
+24:18 e .pm.runmode
 27:1 d .pm.permissivemode
+27:26 e .pm.permissivemode
 30:1 d .pm.user *
 31:1 d .pm.groupinfo *
 32:1 d .pm.roleinfo *
@@ -12793,8 +12868,11 @@ init Function 250:1-261:4 250:1-250:5
   .h.val Variable 257:34-257:44 257:34-257:40
 == handlers__trackclients.q
 13:1 d .clients.enabled
+13:18 e .clients.enabled
 14:1 d .clients.opencloseonly
+14:24 e .clients.opencloseonly
 17:1 d .clients.clients
+17:18 e .clients.clients
 19:1 d .clients.unregistered *
 19:26 u .z.W
 19:36 c .clients.w
@@ -12947,25 +13025,43 @@ wo Function 39:1-42:12 39:1-39:3
 10:1 d .servers.SERVERS
 10:18 t .servers.SERVERS
 12:1 d .servers.enabled
+12:18 e .servers.enabled
 13:1 d .servers.CONNECTIONS
+13:22 e .servers.CONNECTIONS
 14:1 d .servers.DISCOVERYREGISTER
+14:28 e .servers.DISCOVERYREGISTER
 15:1 d .servers.CONNECTIONSFROMDISCOVERY
+15:35 e .servers.CONNECTIONSFROMDISCOVERY
 16:1 d .servers.SUBSCRIBETODISCOVERY
+16:31 e .servers.SUBSCRIBETODISCOVERY
 17:1 d .servers.DISCOVERYRETRY
+17:25 e .servers.DISCOVERYRETRY
 18:1 d .servers.TRACKNONTORQPROCESS
+18:30 e .servers.TRACKNONTORQPROCESS
 19:1 d .servers.NONTORQPROCESSFILE
+19:29 e .servers.NONTORQPROCESSFILE
 19:53 u .proc.getconfigfile
 20:1 d .servers.HOPENTIMEOUT
+20:23 e .servers.HOPENTIMEOUT
 21:1 d .servers.RETRY
+21:16 e .servers.RETRY
 22:1 d .servers.RETAIN
+22:17 e .servers.RETAIN
 23:1 d .servers.AUTOCLEAN
+23:20 e .servers.AUTOCLEAN
 24:1 d .servers.DEBUG
+24:16 e .servers.DEBUG
 25:1 d .servers.LOADPASSWORD
+25:23 e .servers.LOADPASSWORD
 26:1 d .servers.USERPASS *
 27:1 d .servers.STARTUP
+27:18 e .servers.STARTUP
 28:1 d .servers.DISCOVERY
+28:20 e .servers.DISCOVERY
 29:1 d .servers.SOCKETTYPE
+29:21 e .servers.SOCKETTYPE
 30:1 d .servers.PASSWORDS
+30:20 e .servers.PASSWORDS
 36:1 d .servers.loadpassword *
 37:5 u .lg.o
 39:5 d loadpassfile@3678 *
@@ -13821,6 +13917,7 @@ startupdependent Variable 381:1-381:77 381:1-381:17
 pc Function 383:1-383:94 383:1-383:3
 == handlers__writeaccess.q
 10:1 d .readonly.enabled
+10:18 e .readonly.enabled
 14:1 u .lg.o
 14:60 u .readonly.enabled
 15:4 u .readonly.enabled
@@ -13864,7 +13961,9 @@ pc Function 383:1-383:94 383:1-383:3
 enabled Variable 10:1-10:29 10:1-10:8
 == handlers__zpsignore.q
 7:1 d .zpsignore.enabled
+7:18 e .zpsignore.enabled
 8:1 d .zpsignore.ignorelist
+8:21 e .zpsignore.ignorelist
 10:4 u .zpsignore.enabled
 11:2 u .dotz.set
 11:32 u y@468
@@ -14148,6 +14247,7 @@ reload Function 2:1-4:14 2:1-2:7
 220:39 u checkconfig
 224:10 u paramkey@9964
 224:26 d current@9964
+224:37 e checkconfig
 224:50 u checkid@9964
 225:72 u checkid@9964
 228:15 u newval@9964
@@ -14325,10 +14425,14 @@ resulttrue Function 303:1-306:3 303:1-303:11
 sendresultmetric Function 4:1-4:117 4:1-4:17
 == processes__compression.q
 3:1 d .cmp.inputcsv
+3:19 e .cmp.inputcsv
 3:28 u .proc.getconfigfile
 4:1 d .cmp.hdbpath
+4:18 e .cmp.hdbpath
 5:1 d .cmp.maxage
+5:17 e .cmp.maxage
 6:1 d .cmp.exitonfinish
+6:23 e .cmp.exitonfinish
 8:23 u .cmp.hdbpath
 8:37 u .lg.e
 8:57 d .cmp.err
@@ -14351,15 +14455,20 @@ err Variable 8:57-8:102 8:57-8:60
 4:20 t .dqe.configcsv
 4:41 u .proc.getconfigfile
 5:1 d .dqe.dqcdbdir
+5:19 e .dqe.dqcdbdir
 6:1 d .dqe.detailcsv
 6:20 t .dqe.detailcsv
 6:41 u .proc.getconfigfile
 7:1 d .dqe.utctime
+7:18 e .dqe.utctime
 8:1 d .dqe.partitiontype
+8:24 e .dqe.partitiontype
 9:1 d .dqe.writedownperiod
+9:26 e .dqe.writedownperiod
 10:1 d .servers.CONNECTIONS
 10:31 u .servers.CONNECTIONS
 11:1 d .dqe.getpartition
+11:23 e .dqe.getpartition
 12:14 t .dqe.currentpartition
 13:12 u .dqe.partitiontype
 13:28 u .z.D
@@ -15021,16 +15130,22 @@ reruncheck Function 250:1-258:4 250:1-250:11
   .eodtime.nextroll Variable 290:22-290:102 290:22-290:39
 == processes__dqe.q
 4:1 d .dqe.dqedbdir
+4:19 e .dqe.dqedbdir
 5:1 d .dqe.utctime
+5:18 e .dqe.utctime
 6:1 d .dqe.partitiontype
+6:24 e .dqe.partitiontype
 7:1 d .dqe.hdbtypes
+7:19 e .dqe.hdbtypes
 8:1 d .dqe.getpartition
+8:23 e .dqe.getpartition
 9:14 t .dqe.currentpartition
 10:12 u .dqe.partitiontype
 10:28 u .z.D
 10:33 u .z.d
 10:38 u .dqe.utctime
 11:1 d .dqe.writedownperiodengine
+11:32 e .dqe.writedownperiodengine
 13:1 d .dqe.configcsv
 13:20 t .dqe.configcsv
 13:41 u .proc.getconfigfile
@@ -15160,6 +15275,7 @@ reruncheck Function 250:1-258:4 250:1-250:11
 63:52 u query@3423
 64:14 u rs@3423
 64:17 u .lg.e
+64:24 e .dqe.runquery
 64:116 u rs@3423
 65:10 u rs@3423
 65:21 c .dqe.procname
@@ -17339,7 +17455,9 @@ hkrun Function 149:1-150:21 149:1-149:6
 4:1 d .idb.wdbtypes
 4:18 u .idb.wdbtypes
 5:1 d .idb.wdbconnsleepintv
+5:27 e .idb.wdbconnsleepintv
 6:1 d .idb.wdbcheckcycles
+6:25 e .idb.wdvcheckcycles
 9:1 d .idb.writedownmode *
 9:15 d .idb.idbdir *
 9:22 d .idb.savedir *
@@ -17872,6 +17990,7 @@ initcheck Function 73:1-75:45 73:1-73:10
 101:1 d runreport *
 101:13 p tab@5387
 102:15 u tab@5387
+104:31 e reports
 104:48 u x@5504
 104:64 u x@5504
 104:67 u tab@5387
@@ -18086,6 +18205,7 @@ initcheck Function 73:1-75:45 73:1-73:10
 184:48 d e@10487 *
 184:81 u e@10487
 185:3 d columns@10080
+185:18 e wrappercols
 187:14 u dictkeys@10080
 187:26 u columns@10080
 188:2 u .lg.e
@@ -18172,6 +18292,7 @@ initcheck Function 73:1-75:45 73:1-73:10
 220:19 u msg@11854
 220:23 u err@11854
 223:1 d writecustom
+223:22 e writecustom
 223:37 p qid@12409
 223:41 p msg@12409
 223:45 p err@12409
@@ -18510,6 +18631,7 @@ publishresult Function 305:1-308:63 305:1-305:14
   data Variable 307:3-307:95 307:3-307:7
 == processes__segmentedtickerplant.q
 9:1 d createlogs
+9:21 e createlogs
 12:1 d tptype *
 14:1 u .proc.loadf
 15:1 u .proc.loadf
@@ -18632,39 +18754,68 @@ init Function 78:1-87:3 78:1-78:5
 3:1 d .merge.mergebybytelimit
 3:34 t .merge.mergebybytelimit
 8:1 d .replay.firstmessage
+8:23 e .replay.firstmessage
 9:1 d .replay.segmentedmode
+9:24 e .replay.segmentedmode
 10:1 d .replay.autoreplay
+10:21 e .replay.autoreplay
 11:1 d .replay.lastmessage
+11:22 e .replay.lastmessage
 12:1 d .replay.messagechunks
+12:24 e .replay.messagechunks
 13:1 d .replay.schemafile
+13:21 e .replay.schemafile
 14:1 d .replay.tablelist
+14:20 e .replay.tablelist
 15:1 d .replay.hdbdir
+15:17 e .replay.hdbdir
 16:1 d .replay.tplogfile
+16:20 e .replay.tplogfile
 17:1 d .replay.tplogdir
+17:19 e .replay.tplogdir
 18:1 d .replay.partitiontype
+18:24 e .replay.partitiontype
 19:1 d .replay.emptytables
+19:22 e .replay.emptytables
 20:1 d .replay.sortafterreplay
+20:26 e .replay.sortafterreplay
 21:1 d .replay.basicmode
+21:20 e .replay.basicmode
 22:1 d .replay.exitwhencomplete
+22:27 e .replay.exitwhencomplete
 23:1 d .replay.checklogfiles
+23:24 e .replay.checklogfiles
 24:1 d .replay.gc
+24:13 e .replay.gc
 25:1 d .replay.upd
+25:14 e .replay.upd
 25:21 p t@2693
 25:23 p x@2693
 25:33 u t@2693
 25:35 u x@2693
 26:1 d .replay.clean
+26:16 e .replay.clean
 27:1 d .replay.sortcsv
+27:18 e .replay.sortcsv
 27:37 u .proc.getconfigfile
 28:1 d .replay.compression
+28:22 e .replay.compression
 29:1 d .replay.partandmerge
+29:23 e .replay.partandmerge
 30:1 d .replay.tempdir
+30:23 e .replay.tempdir
 31:1 d .replay.mergenumrows
+31:23 e .replay.mergenumrows
 32:1 d .replay.mergenumtab
+32:22 e .replay.mergenumtab
 33:1 d .replay.mergenumbytes
+33:24 e .replay.mergenumbytes
 34:1 d .replay.mergemethod
+34:22 e .replay.mergemethod
 40:1 d .save.savedownmanipulation
+40:37 e .replay.savedownmanipulation
 41:1 d .save.postreplay
+41:27 e .replay.postreplay
 41:41 p d@4780
 41:43 p p@4780
 44:1 d .proc.extrausage *
@@ -19700,34 +19851,63 @@ src Variable 82:1-82:51 82:1-82:4
 7:1 d .merge.mergebybytelimit
 7:34 t .merge.mergebybytelimit
 12:1 d .wdb.mode
+12:15 e .wdb.mode
 26:1 d .wdb.writedownmode
+26:24 e .wdb.writedownmode
 37:1 d .wdb.mergemode
+37:20 e .wdb.mergemode
 42:1 d .wdb.mergenumbytes
+42:24 e .wdb.mergenumbytes
 44:1 d .wdb.mergenumrows
+44:23 e .wdb.mergenumrows
 45:1 d .wdb.mergenumtab
+45:22 e .wdb.mergenumtab
 46:1 d .wdb.immediate
+46:20 e .wdb.immediate
 48:1 d .wdb.hdbtypes
+48:19 e .wdb.hdbtypes
 49:1 d .wdb.rdbtypes
+49:19 e .wdb.rdbtypes
 50:1 d .wdb.idbtypes
+50:19 e .wdb.idbtypes
 51:1 d .wdb.gatewaytypes
+51:23 e .wdb.gatewaytypes
 52:1 d .wdb.tickerplanttypes
+52:27 e .wdb.tickerplanttypes
 53:1 d .wdb.tpconnsleepintv
+53:26 e .wdb.tpconnsleepintv
 54:1 d .wdb.tpcheckcycles
+54:24 e .wdb.tpcheckcycles
 56:1 d .wdb.sorttypes
+56:20 e .wdb.sorttypes
 57:1 d .wdb.sortworkertypes
+57:26 e .wdb.sortworkertypes
 58:1 d .wdb.wdbtypes
+58:19 e .wdb.wdbtypes
 60:1 d .wdb.subtabs
+60:18 e .wdb.subtabs
 61:1 d .wdb.subsyms
+61:18 e .wdb.subsyms
 62:1 d .wdb.upd
+62:14 e .wdb.upd
 64:1 d .wdb.ignorelist
+64:21 e .wdb.ignorelist
 65:1 d .wdb.replay
+65:17 e .wdb.replay
 66:1 d .wdb.schema
+66:17 e .wdb.schema
 67:1 d .wdb.settimer
+67:19 e .wdb.settimer
 69:1 d .wdb.reloadorder
+69:22 e .wdb.reloadorder
 70:1 d .wdb.sortcsv
+70:18 e .wdb.sortcsv
 71:1 d .wdb.permitreload
+71:23 e .wdb.permitreload
 73:1 d .wdb.gc
+73:13 e .wdb.gc
 75:1 d .wdb.eodwaittime
+75:22 e .wdb.eodwaittime
 78:1 d .save.savedownmanipulation
 78:37 t .save.savedownmanipulation
 79:1 d .save.postreplay
@@ -20509,6 +20689,7 @@ src Variable 82:1-82:51 82:1-82:4
 479:22 p d@29913
 479:24 p ptype@29913
 479:31 d r@29913
+479:44 e .wdb.reload
 479:51 u x@29928
 479:55 u d@29913
 479:58 u .lg.e
@@ -20526,6 +20707,7 @@ src Variable 82:1-82:51 82:1-82:4
 482:30 p ptype@30352
 482:37 d r@30352
 482:41 u h@30352
+482:50 e .wdb.reload
 482:57 u x@30372
 482:61 u d@30352
 482:66 p ptype@30392
@@ -21136,6 +21318,7 @@ endofperiod Function 2:1-2:170 2:1-2:12
 13:17 u fromNS@358
 13:44 u tab@358
 15:1 d .rdb.upd
+15:14 e .rdb.upd
 20:1 d upd
 20:5 u .rdb.upd
 22:1 d .u.end *
@@ -21272,14 +21455,23 @@ stats Function 43:1-50:4 43:1-43:6
   now Variable 29:13-29:21 29:13-29:16
 == segmentedtickerplant__sctp.q
 3:1 d .sctp.chainedtp
+3:20 e .sctp.chainedtp
 4:1 d .sctp.loggingmode
+4:22 e .sctp.loggingmode
 5:1 d .sctp.tickerplantname
+5:26 e .sctp.tickerplantname
 6:1 d .sctp.tpconnsleep
+6:22 e .sctp.tpconnsleep
 7:1 d .sctp.tpcheckcycles
+7:24 e .sctp.tpcheckcycles
 8:1 d .sctp.subscribeto
+8:22 e .sctp.subscribeto
 9:1 d .sctp.subscribesyms
+9:24 e .sctp.subscribesyms
 10:1 d .sctp.replay
+10:17 e .sctp.replay
 11:1 d .sctp.schema
+11:17 e .sctp.schema
 14:1 d .sctp.subscribe *
 15:3 d s@1015
 15:5 u .sub.getsubscriptionhandles
@@ -25131,12 +25323,19 @@ stopproc Variable 21:1-21:45 21:1-21:9
 12:17 a .proc.initlist
 12:40 u x@315
 14:1 d .proc.generalusage
+14:23 e .proc.generalusage
 35:1 d .proc.envusage
+35:19 e .proc.envusage
 42:1 d .proc.envoptusage
+42:22 e .proc.envoptusage
 46:1 d .proc.stdoptionusage
+46:25 e .proc.stdoptionusage
 65:1 d .proc.extrausage
+65:21 e .proc.extrausage
 67:1 d .proc.configusage
+67:22 e .proc.configusage
 85:1 d .proc.helpusage
+85:20 e .proc.helpusage
 93:1 d .proc.getusage *
 93:20 t .proc.usage
 93:32 u .proc.generalusage
@@ -25147,6 +25346,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 93:127 u .proc.configusage
 93:146 u .proc.helpusage
 97:1 d .proc.envvars
+97:18 e .proc.envvars
 98:1 d .proc.envvars
 98:59 u .proc.envvars
 101:19 u x@6304
@@ -25177,6 +25377,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 111:58 u v@6803
 111:87 u .proc.envvars
 115:1 d .proc.req
+115:14 e .proc.req
 116:1 d .proc.req
 116:33 u .proc.req
 122:1 d .proc.checkvers *
@@ -25365,7 +25566,9 @@ stopproc Variable 21:1-21:45 21:1-21:9
 213:114 u id@11058
 213:117 u message@11058
 217:1 d .lg.outmap
+217:17 e .lg.outmap
 219:1 d .lg.pubmap
+219:17 e .lg.pubmap
 222:1 d .lg.l *
 222:5 p loglevel@11605
 222:14 p proctype@11605
@@ -25825,6 +26028,7 @@ stopproc Variable 21:1-21:45 21:1-21:9
 489:45 u alias@23025
 490:2 u .lg.banner
 493:1 d .proc.logtimestamp
+493:23 e .proc.logtimestamp
 493:38 p x@23396
 493:65 u .z.z
 495:1 d .proc.rolllogauto *
@@ -26343,13 +26547,18 @@ startup Function 2:1-26:3 2:1-2:8
   tabmaxrowpairs Variable 22:11-22:56 22:11-22:25
 == wdb__writedown.q
 4:1 d .wdb.compression
+4:22 e .wdb.compression
 5:1 d .wdb.savedir
+5:23 e .wdb.savedir
 6:1 d .wdb.hdbdir
+6:22 e .wdb.hdbdir
 8:1 d .wdb.hdbsettings
 8:36 u .wdb.compression
 8:53 u .wdb.hdbdir
 9:1 d .wdb.numrows
+9:18 e .wdb.numrows
 10:1 d .wdb.numtab
+10:17 e .wdb.numtab
 13:1 d .wdb.maxrows *
 13:11 p tabname@697
 13:20 u .wdb.numrows
@@ -26361,7 +26570,9 @@ startup Function 2:1-26:3 2:1-2:8
 14:40 u .wdb.replaynumtab
 14:53 u tabname@813
 16:1 d .wdb.partitiontype
+16:24 e .wdb.partitiontype
 19:1 d .wdb.getpartition
+19:23 e .wdb.getpartition
 20:20 t .wdb.currentpartition
 21:24 u .wdb.partitiontype
 21:39 u .proc.cd
