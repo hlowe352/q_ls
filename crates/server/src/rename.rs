@@ -186,6 +186,7 @@ mod tests {
         ("\\d .cache\n«cache:1\n\\d .\nshow .cache.cache", "tbl",
          "\\d .cache\ntbl:1\n\\d .\nshow .cache.tbl"),
         ("«.n.a:@[value;`.n.a;10]", "b", ".n.b:@[value;`.n.b;10]"),
+        ("«t:([]a:2 1)\n`a xasc`t\ncols`t\n![`t;();0b;`a]", "u", "u:([]a:2 1)\n`a xasc`u\ncols`u\n![`u;();0b;`a]"),
         ("`«s?`a`b\ne:`s$`a\ncount s", "dom", "`dom?`a`b\ne:`dom$`a\ncount dom"),
         ("f:{«a:1; a}", "b", "f:{b:1; b}"),
         ("f:{[«k] select from t where a<k}", "j", "f:{[j] select from t where a<j}"),

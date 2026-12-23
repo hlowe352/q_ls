@@ -368,8 +368,10 @@ mod tests {
         ("f:{[x] x+y}", &["y"]),
         ("f:{[a] x}", &["x"]), ("f:{z}", &[]),              // implicit only without a signature
         ("`sym?`a; sym,e; .Q.ens[d;t;`e]; d:t:1", &[]),       // an enumeration's list
+        ("@[cols;`t;0]; .[?;(`u;();0b;());0]; -8!`v; v", &["v"]),
+        ("cols`t; `a xasc`u; meta u; key`v; ?[`w;();0b;()]", &["t", "w"]),
         ("`sym$x:1; `.n.s!0 1; sym", &["sym"]),               // ...often a database's
-        (".Q.dpft[`:h;1;`s;`t]; sym", &[]), ("`:a/s?`b; s", &[]),
+        (".Q.dpft[`:h;1;`s;`t]; sym", &["t"]), ("`:a/s?`b; s", &[]),
         ("load`:db/s; s; load`:db/t/; t", &["t"]),             // a splayed table's path has no `/`
         ("`a`b?`a; b", &["b"]), ("`:a/s upsert 1; s", &["s"]),
         ("t:([]a:1); select .nope.b from t", &[".nope.b"]),  // `.` starts no column
@@ -779,6 +781,9 @@ mod tests {
         ("update k:1 from `t; f:{select from t where k=1}", &[]),
         ("t[`k]:1 2; f:{select from t where k=1}", &[]), ("t:t,'([]k:1 2); f:{select from t where k=1}", &[]),
         ("@[`t;`k;:;1 2]; f:{select from t where k=1}", &[]), ("@[`.n.t;`k;:;1 2]; f:{select from t where k=1}", &[]),
+        ("`a xasc`t; `b xdesc`t; f:{select from t where a=k}", &["k"]),
+        ("![`t;();0b;(enlist`$\"k\")!enlist`a]; f:{select from t where a=k}", &[]), // ...by a computed name
+        ("![;();0b;(enlist`$\"k\")!enlist`a]`t; f:{select from t where a=k}", &[]),
         (".[`.n;(`t;`k);:;3 4]; f:{select from t where k=1}", &[]), (".n[`t;`k]:1 2; f:{select from t where k=1}", &[]),
         (".n[`t]:([]a:1 2;k:1 2); f:{select from t where k=1}", &[]),
         ("t:([]a:();b:()); t:t,([]k:1 2); f:{select from t where k=1}", &[]),   // an empty table takes others

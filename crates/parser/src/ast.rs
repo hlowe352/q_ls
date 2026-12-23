@@ -860,6 +860,14 @@ impl Application {
         (arg(node).map(Place::Arg)).or_else(|| Some(Place::ItemOf(arg(&vector_of(node)?)?)))
     }
 
+    /// Is it a functional query ([`Call::is_functional_query`]), however it is
+    /// applied (`` ![;c;b;a]`t ``)?
+    #[must_use]
+    pub fn is_functional_query(&self) -> bool {
+        verb_of(&self.function)
+            .is_some_and(|v| matches!(v.text(), "?" | "!") && self.args.len() >= 4)
+    }
+
     fn applies_enlist(&self) -> bool {
         name_of(&self.function).is_some_and(|f| f.text() == "enlist")
     }

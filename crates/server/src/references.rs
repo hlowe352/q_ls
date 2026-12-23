@@ -99,6 +99,14 @@ mod tests {
         "«».n.f:{x}; (`.n.f;`); g[`.n.f]; `.n.f`.n.g 2; value(2;`.n.f); `.n.f+2",
         "«».n.f:{x}; value[`d] `.n.f; value[`d](`.n.f;`x)",
         "«»f:{x}; `f[2]; value `f; @[value;`f;0]",
+        // A function that takes a table by name, however it is applied
+        "«»t:x; `a xasc`»t; xdesc[`a;`»t]; `a xkey`»t; 1!`»t; 0!(`»t); (`a xasc)`»t; (`a xasc)each`u`»t; (`a xasc/:)`u`»t; xasc[`a]each`u`»t; .[xasc;(`a;`»t)]",
+        "«»t:x; cols`»t; meta[`»t]; keys`»t; key`»t; fkeys`»t; cols@`»t; @[cols;`»t;0]; cols each`u`»t; save`»t; rsave`»t; `:d dsave`»t; save`u`»t; `:d dsave`»t`u; .Q.v`»t; .Q.V`»t",
+        "«»t:x; ?[`»t;();0b;()]; ?[`»t;c;b;a;1]; ?[`»t;c;b;a;1;o]; ![`»t;c;0b;`a]; ?[;();0b;()]each`u`»t",
+        "\\d .n\n«»t:x; f:{cols`»t}; ?[`»t;();0b;()]; cols`..t\n\\d .\nt:1; meta`».n.t; .Q.dpft[`:d;p;`s;`t]",
+        "«»t:x; .Q.dpft[`:d;p;`s;`»t]; .Q.dpt[`:d;p;`»t]; .Q.dpfts[`:d;p;`t;`»t;`s]; .Q.dpts[`:d;p;`»t;`s]",
+        // ...not one that takes the symbol as data
+        "«»t:x; count`t; type`t; `t xasc u; `t xkey u; cols`t`t; xasc[`t;u]; `a`b!`t; n!`t; `t xcol u; first`t; -8!`t; -3!`t; 0N!`t",
         // An enumeration reads its list, one in the root whatever `\d` says
         "`«»s?`a; `»s$`a; (`»s)$`a; $[`»s;`a]; $[`»s;]`a; $[`»s]`a; (`»s$)each`a`b; f:`»s$; .[$;(`»s;`a)]; `»..s$`a",
         "«»s:`a`b; `»s$/:`a`b; `»s$\\:`a`b; `»s$'`a`b; `»s`u$`a`b; `u`»s$'`a`b; $[`u`»s;`a`b]; select `»s$c from t",

@@ -170,14 +170,15 @@ impl Origin<'_> {
     /// The columns that the definition at `at` in `doc` gives its table: its
     /// value's, or where it changes part of the table (`` t[`b]:v ``,
     /// `` `t insert x ``), the table's own and any that it spells. A
-    /// functional amend may give it any.
+    /// functional amend or update may give it any.
     fn of_definition(&mut self, doc: &Document, at: u32) -> Option<Made> {
         let name = doc.bindings().name_at(at as usize);
         let name = name.filter(|n| n.range.start() == at.into() && n.role != Role::Param)?;
         let node = name_node(doc, at)?;
         if !doc.bindings().assigns(name.range.start().into()) {
-            let amend = Application::of(&node).and_then(|(a, _)| Amend::of(&a));
-            return amend.is_none().then_some(Made::FromItself);
+            let changed = Application::of(&node)
+                .is_some_and(|(a, _)| Amend::of(&a).is_some() || a.is_functional_query());
+            return (!changed).then_some(Made::FromItself);
         }
         let assign = node.ancestors().find_map(Assign::cast)?;
         let mut bound = assign.bound().into_iter();

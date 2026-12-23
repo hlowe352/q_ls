@@ -21,7 +21,7 @@ pub(super) struct NamedSymbol {
 
 /// A backtick symbol naming a global, with its role: the table of a qSQL
 /// `from` (a use), one a function [takes by name](Operand::names)
-/// (`` `t upsert x ``, `` `s$x ``), one q [applies](applied), as `applied`
+/// (`` `t upsert x ``, `` cols`t ``), one q [applies](applied), as `applied`
 /// says, or a global a [functional amend](amended) changes. For `set`, which
 /// replaces the value (`upsert` and `insert` add rows), and an amend that
 /// replaces it whole, also the value. `` `. `` and `` `.. `` name no global.
@@ -45,9 +45,14 @@ pub(super) fn named_symbol(
         && let Some((role, root)) = operand.names(&name)
     {
         let set = operand.function.text() == "set";
+        let trapped = application.is_some_and(|(a, _)| a.trapped);
         return Some(NamedSymbol {
             token,
-            role,
+            role: if trapped && role == Role::Use {
+                Role::Trapped
+            } else {
+                role
+            },
             value: set.then(|| Value::of(operand.args.get(1).and_then(Option::as_ref))),
             ns: root.then(SmolStr::default),
         });
@@ -94,6 +99,17 @@ impl Operand {
             Place::ItemOf(at) => (at, true),
         };
         let args = a.args.iter().map(|arg| arg.as_ref()?.node().cloned());
+        // `` (`a xasc)`t `` gives the verb its right operand.
+        if let Some(projection) = Projection::cast(a.function.clone()) {
+            let (function, iterator) = underived(projection.verb()?)?;
+            let args = std::iter::once(projection.left()).chain(args).collect();
+            return Some(Self {
+                function,
+                at: at + 1,
+                item: item && !gives_each(iterator, at + 1),
+                args,
+            });
+        }
         let mut args: Vec<_> = args.collect();
         // Brackets project a function given too few arguments (`` set[`t] ``),
         // where `` set`t `` is an error.
@@ -135,7 +151,11 @@ impl Operand {
     /// The role of the symbol `name` here, if the function takes the global
     /// by its name, and whether that is always one in the root:
     ///
-    /// - `set`, `upsert` and `insert` assign it;
+    /// - `set`, `upsert` and `insert` assign it, and sorting, keying or a
+    ///   functional update changes it (`` `a xasc`t ``, `` 1!`t ``,
+    ///   `` ![`t;c;b;a] ``);
+    /// - `` cols`t ``, `` ?[`t;c;b;a] `` and saving it read it, and
+    ///   `` key`t `` too, if there is one: a namespace or a type has a `key`;
     /// - enumerating over it, a list in the root, adds to it or makes it
     ///   (`` `s?x ``), or reads it: `` `s$x ``, for each item of a vector,
     ///   unless `name` is a [type's](TYPES), and `` `s!0 1 ``, though
@@ -143,10 +163,27 @@ impl Operand {
     fn names(&self, name: &str) -> Option<(Role, bool)> {
         let function = self.function.text();
         let arg = |i: usize| self.args.get(i)?.as_ref().map(unparen);
+        let counts = || {
+            arg(0)
+                .and_then(Literal::cast)
+                .and_then(|n| n.integer())
+                .is_some_and(|n| n >= 0)
+        };
         Some(match (function, self.at, self.args.len()) {
             ("$", 0, 2) if !TYPES.contains(&name) => (Role::Unchecked, true),
+            // Alone among them, these take a vector of names too.
+            ("save", 0, 1) | ("dsave", 1, 2) => (Role::Use, false),
             _ if self.item => return None,
-            ("set" | "upsert" | "insert", 0, 2) => (Role::Amend, false),
+            ("set" | "upsert" | "insert", 0, 2)
+            | ("xasc" | "xdesc" | "xkey", 1, 2)
+            | ("!", 0, 4) => (Role::Amend, false),
+            ("!", 1, 2) if counts() => (Role::Amend, false),
+            ("cols" | "meta" | "keys" | "fkeys" | "rsave" | ".Q.v" | ".Q.V", 0, 1)
+            | ("?", 0, 4..=6) => (Role::Use, false),
+            ("key", 0, 1) => (Role::Unchecked, false),
+            (".Q.dpt", 2, 3) | (".Q.dpts", 2, 4) | (".Q.dpft", 3, 4) | (".Q.dpfts", 3, 5) => {
+                (Role::Use, true)
+            }
             ("?", 0, 2) | (".Q.ens", 2, 3) | (".Q.dpts", 3, 4) | (".Q.dpfts", 4, 5) => {
                 (Role::Amend, true)
             }

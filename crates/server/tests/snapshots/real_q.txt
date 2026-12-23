@@ -444,6 +444,7 @@ m Function 95:1-95:12 95:1-95:2
 whereami Function 99:1-99:94 99:1-99:9
   funcs Variable 99:44-99:93 99:44-99:49
 == common__apidetails.q
+5:20 e .api
 5:25 d .api.add *
 5:31 p name@66
 5:36 p public@66
@@ -1827,9 +1828,11 @@ hashfilecheck Function 213:1-220:124 213:1-213:14
 35:10 u .dataaccess.validtablepropertiespath
 35:37 u .dataaccess.resettablepropertiespath
 35:62 u tablepropertiespath@1617
+36:13 e .checkinputs.tablepropertiesconfig
 36:49 a .checkinputs.tablepropertiesconfig
 36:88 u .checkinputs.readtableproperties
 36:121 u tablepropertiespath@1617
+37:13 e .checkinputs.checkinputsconfig
 37:45 a .checkinputs.checkinputsconfig
 37:80 u .checkinputs.readcheckinputs
 37:109 u .dataaccess.checkinputspath
@@ -2709,6 +2712,7 @@ nextroll Variable 34:1-34:23 34:1-34:9
 3:1 d .pm.execas *
 3:10 p f@15
 3:12 p u@15
+4:21 e .pm.requ
 4:30 u .pm.requ
 4:39 u u@15
 4:41 u f@15
@@ -3448,6 +3452,7 @@ tablesym Function 172:1-177:3 172:1-172:9
 113:18 t .proc.lowpowermode
 113:53 t .hb.enabled
 115:13 t .timer.enabled
+115:53 e .ps
 116:4 u .lg.o
 117:4 u .timer.repeat
 117:18 u .proc.cp
@@ -5098,6 +5103,7 @@ checksubs Function 13:1-20:3 13:1-13:10
 95:80 u e@3703
 99:5 u tptype@3703
 100:6 d tablesfunc@3703 *
+100:23 e .u.w
 101:7 d subfunc@3703 *
 101:56 u .u.sub
 101:65 u x@4800
@@ -5962,6 +5968,7 @@ exitonfinish Variable 13:1-13:16 13:1-13:13
 60:1 d .servers.enabled *
 61:1 d .servers.CONNECTIONS
 62:1 d .servers.DISCOVERYCONNECT
+62:32 e .Q
 62:43 u x@3187
 62:67 u .Q.lim
 63:1 d .servers.DISCOVERYREGISTER
@@ -6406,6 +6413,7 @@ CONNECTIONS Variable 10:1-10:29 10:1-10:12
 36:1 d .subcut.enabled *
 39:1 a .servers.CONNECTIONS
 40:1 d .servers.CONNECTIONSFROMDISCOVERY
+40:40 e .Q
 40:51 u x@1682
 40:69 u .Q.lim
 --
@@ -7272,6 +7280,7 @@ offsetbyone Function 41:1-45:6 41:1-41:12
 28:34 u x@1575
 34:1 d .checkinputs.getmetainfo *
 35:3 d partfield@1698
+35:22 e .Q.pf
 35:30 u .Q.pf
 36:3 d metainfo@1698
 37:58 u partfield@1698
@@ -8563,6 +8572,7 @@ examples Variable 21:1-21:90 21:1-21:9
 323:36 u name@13203
 323:50 u name@13203
 323:58 u .Q.res
+323:69 e .q
 327:1 d getName *
 327:11 p name@13414
 327:27 u isValidName
@@ -9226,6 +9236,7 @@ constructcheck Function 4:1-10:4 4:1-4:15
 == dqc__datechk.q
 4:1 d .dqc.datechk *
 5:3 u .lg.o
+6:21 e .Q
 7:5 u .lg.o
 9:19 u .Q.pf
 10:5 u .lg.o
@@ -9273,6 +9284,7 @@ daytoday Function 4:1-7:4 4:1-4:9
 4:1 d .dqc.dfilechk *
 4:12 p tname@82
 5:3 u .lg.o
+6:21 e .Q
 7:5 u .lg.o
 9:14 u .Q.PV
 10:5 u .lg.o
@@ -11080,6 +11092,7 @@ init Function 52:1-59:3 52:1-52:5
   .api.getFunctions Variable 54:2-54:55 54:2-54:19
   .gw.formatresponse Variable 56:2-56:35 56:2-56:20
 == handlers__apidetails.q
+5:20 e .api
 5:25 d .api.add *
 5:31 p name@66
 5:36 p public@66
@@ -12512,6 +12525,7 @@ p3 Function 104:1-104:78 104:1-104:3
 200:1 d .pm.destringf *
 200:15 d s@8607
 200:19 u x@8607
+200:28 e .q
 200:31 u .q
 200:34 u s@8607
 200:36 u s@8607
@@ -13225,9 +13239,11 @@ wo Function 39:1-42:12 39:1-39:3
 139:14 p W@9375
 141:5 d info@9375
 141:52 u W@9375
+141:77 e .servers
 141:86 u .servers.getdetails
 141:109 u .z.f
 141:114 u .z.h
+141:157 e .proc
 141:163 u .proc.getattributes
 142:12 u info@9375
 142:62 u W@9375
@@ -13611,6 +13627,7 @@ wo Function 39:1-42:12 39:1-39:3
 348:19 p requiredprocs@19810
 348:33 p typeorname@19810
 350:13 u requiredprocs@19810
+350:33 u .servers.SERVERS
 350:78 u typeorname@19810
 354:1 d .servers.reqproctypesnotconn
 354:21 u .servers.reqprocsnotconn
@@ -15884,10 +15901,12 @@ splaytables Function 158:1-183:3 158:1-158:12
 87:1 d .gw.readonly
 87:19 t .readonly.enabled
 88:1 d .gw.valp
+88:25 e .pm.valp
 88:34 u .pm.valp
 88:43 u .gw.readonly
 88:69 u x@6481
 89:1 d .gw.val
+89:23 e .pm.val
 89:31 u .pm.val
 89:39 u .gw.readonly
 91:1 d .gw.eod *
@@ -16456,9 +16475,11 @@ splaytables Function 158:1-183:3 158:1-158:12
 387:2 d query@19819
 387:11 p u@20382
 387:13 p q@20382
+387:36 e .pm.execas
 387:55 u .pm.execas
 387:67 u q@20382
 387:70 u u@20382
+387:90 e .pm.valp
 387:100 u .pm.valp
 387:109 u q@20382
 387:118 u q@20382
@@ -16565,9 +16586,11 @@ splaytables Function 158:1-183:3 158:1-158:12
 444:2 d query@21760
 444:11 p u@22772
 444:13 p q@22772
+444:36 e .pm.execas
 444:55 u .pm.execas
 444:67 u q@22772
 444:70 u u@22772
+444:90 e .pm.valp
 444:100 u .pm.valp
 444:109 u q@22772
 444:118 u q@22772
@@ -21075,6 +21098,7 @@ p Variable 18:8-18:20 18:8-18:9
 8:25 c price
 --
 == rdb__apidetails.q
+5:20 e .api
 5:25 d .api.add *
 5:31 p name@66
 5:36 p public@66
@@ -24520,10 +24544,16 @@ testlogdb Variable 31:1-31:20 31:1-31:10
 21:21 c .timer.w
 21:28 u .servers.SERVERS
 21:51 c .timer.proctype
+21:82 e .u
+21:102 e .stp
+21:130 e .stplg
 21:137 u .servers.retry
 23:21 c .timer.w
 23:28 u .servers.SERVERS
 23:51 c .timer.proctype
+23:82 e .u
+23:102 e .stp
+23:130 e .stplg
 26:3 u .timer.remove
 31:1 u .timer.repeat
 31:8 u .proc.cp
@@ -25542,7 +25572,9 @@ stopproc Variable 21:1-21:45 21:1-21:9
 353:10 u .proc.envvars
 359:1 d .proc.reqset *
 360:8 u .proc.req
+360:20 e .proc
 361:8 u .proc.req
+361:20 e .proc
 362:15 u .proc
 362:21 u .proc.req
 363:4 u .lg.o

@@ -12,6 +12,9 @@ use std::path::Path;
 use crate::binder::Symbol;
 use crate::document::Document;
 
+/// A table `t` in the root and in `.ns`.
+const TABLES: &str = "t:([]b:3 1 2;c:3 2 1);.ns.t:([]b:3 1 2;c:3 2 1)";
+
 /// `(prelude, code, names to watch)`. The prelude runs first at the root;
 /// a name not starting with `.` is also watched as `.ns.name`. One that
 /// names a file runs in a directory of its own.
@@ -109,6 +112,14 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("", ".[set;`.x.y`b]", &[".x.y", "b"]),
     ("", ".Q.trpd[set;`.x.y`b;{[e;b]0}]", &[".x.y", "b"]),
     ("", "`..r set 1", &["r"]),
+    // A function that changes the table it takes by name.
+    (TABLES, "`b xasc`t", &["t"]),
+    (TABLES, "xdesc[`b;`t]", &["t"]),
+    (TABLES, "`b xkey`t", &["t"]),
+    (TABLES, "1!`t", &["t"]),
+    (TABLES, "![`t;();0b;enlist`b]", &["t"]),
+    (TABLES, "xasc[`b]each`t`t", &["t"]),
+    (TABLES, "cols`t;?[`t;();0b;()]", &["t"]),
     // An enumeration's list is in the root, whatever `\d` says.
     ("", "`e?`a`b", &["e"]),
     ("", "?[`e;`a]", &["e"]),
@@ -226,6 +237,12 @@ const KNOWN: &[(&str, Ctx, &str)] = &[
     ("@[`a;0;neg]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     (".[`a;();neg]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     (".[`g;();:;{x}]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("`b xasc`t", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("xdesc[`b;`t]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("`b xkey`t", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("1!`t", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("![`t;();0b;enlist`b]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("xasc[`b]each`t`t", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("`:d/f set 1;load`:d/f", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("`:d/f set 1;@[load;`:d/f;0]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("`:d/f`:d/g set'1 2;load(`:d/f;`:d/g)", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
