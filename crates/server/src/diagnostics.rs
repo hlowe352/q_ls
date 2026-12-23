@@ -3,15 +3,15 @@
 
 use crate::application::{Application, Certainty, call_of, derived, paired};
 use crate::binder::{Name, Role, Symbol, untaken_message};
-use crate::builtins::in_builtin_namespace;
+use crate::builtins::{self, in_builtin_namespace};
 use crate::columns::{self, Column, name_node};
 use crate::config::Config;
 use crate::document::Document;
 use crate::syntax::{code_range, first_token, lambda_at};
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::ast::{Binary, Call, Query, is_name, outer};
-use q_parser::execution::compile_order;
-use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode};
+use q_parser::execution::{compile_order, in_k_line};
+use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, is_reserved};
 use std::collections::{HashMap, HashSet};
 use std::ptr;
 use tower_lsp_server::ls_types::{Diagnostic, DiagnosticSeverity, Range};
@@ -192,7 +192,7 @@ type LambdaAt<'a> = (&'a Document, u32);
 /// The lambdas `function` may be: one written out, or those of a name every
 /// definition of which (in the workspace, for a global) assigns a lambda. A
 /// function from anything but a lambda is unknown, and see
-/// [`in_changed_namespace`]. Only definitions the binder sees count: one
+/// [`is_replaced`]. Only definitions the binder sees count: one
 /// that only running the code names (`value "f:…"`, `x set g`) goes unseen,
 /// and a name in a qSQL clause may be the table's column.
 fn lambdas_named<'a>(
@@ -213,17 +213,26 @@ fn lambdas_named<'a>(
         .collect()
 }
 
-/// Is `function` a member of a namespace that code defines or changes itself
-/// (`` .a[`f]:g ``, `.a,:d`, `` update f:g from `.a ``)? That may replace the
-/// member with any function. It looks in every file, so ask it last.
-fn in_changed_namespace(
-    doc: &Document,
-    workspace: &WorkspaceIndex,
-    function: &SyntaxElement,
-) -> bool {
-    let name = doc.bindings().name_at(function.text_range().start().into());
-    let Some(Symbol::Global(global)) = name.map(|n| &n.symbol) else {
-        return false;
+/// May code replace `function` with any other: is it a member of a namespace
+/// that code defines or changes itself (`` .a[`f]:g ``, `.a,:d`,
+/// `` update f:g from `.a ``), or a word of q's that code defines in `.q`,
+/// where q reads it, or that is on a `k)` line, where most are plain names?
+/// It looks in every file, so ask it last.
+fn is_replaced(doc: &Document, workspace: &WorkspaceIndex, function: &SyntaxElement) -> bool {
+    let reserved = function.as_token().filter(|t| is_reserved(t.text()));
+    let global = if let Some(word) = reserved {
+        let global = format!(".q.{}", word.text());
+        let in_k = word.parent().is_some_and(|n| in_k_line(&n));
+        if in_k || workspace.is_defined(doc, &global) {
+            return true;
+        }
+        global
+    } else {
+        let name = doc.bindings().name_at(function.text_range().start().into());
+        let Some(Symbol::Global(global)) = name.map(|n| &n.symbol) else {
+            return false;
+        };
+        global.to_string()
     };
     let mut namespaces = global.match_indices('.').map(|(dot, _)| &global[..dot]);
     namespaces.any(|ns| {
@@ -235,15 +244,40 @@ fn in_changed_namespace(
     })
 }
 
-/// A call that gives a lambda more arguments than it takes.
+/// The most arguments that `function` takes, and the lambda it is, unless it
+/// is [one of q's](builtins::rank), which code may define itself in `.Q`. Of
+/// those it may be, the highest rank counts, and of equals, one that reads no
+/// `y` or `z` only in a query, as that explains nothing of it.
+fn rank_of<'a>(
+    doc: &'a Document,
+    workspace: &'a WorkspaceIndex,
+    function: &SyntaxElement,
+) -> Option<(usize, Option<LambdaAt<'a>>)> {
+    let word = function.as_token().map_or("", |word| word.text());
+    if let Some((_, most)) = builtins::rank(word)
+        && !(word.starts_with(".Q.") && workspace.is_defined(doc, word))
+    {
+        return Some((most, None));
+    }
+    (lambdas_named(doc, workspace, function)?.into_iter())
+        .filter_map(|(d, l)| {
+            let bindings = d.bindings();
+            Some((bindings.rank(l)?, bindings.untaken_in(l).is_none(), (d, l)))
+        })
+        .max_by_key(|&(rank, taken, _)| (rank, taken))
+        .map(|(rank, _, lambda)| (rank, Some(lambda)))
+}
+
+/// A call that gives a function more arguments than it takes.
 struct Excess<'a> {
     call: Application,
-    lambda: LambdaAt<'a>,
+    /// The function, unless it is one of q's.
+    lambda: Option<LambdaAt<'a>>,
     /// The most it takes, called as it is.
     rank: usize,
 }
 
-/// The first call that `node`, written as `call`, makes that gives a lambda
+/// The first call that `node`, written as `call`, makes that gives a function
 /// more arguments than it takes, however it writes that (`f[1;2]`,
 /// `f . (1;2)`, `1 f' 2`, `f/:[1;2]`), not in a trap, which handles the error,
 /// nor by an accumulator, which may take a count of steps. Argument slots
@@ -267,22 +301,17 @@ fn excess<'a>(
             return None;
         }
         let function = pairing.as_ref().unwrap_or(&call.function);
-        // The highest rank counts, and of equals, one that reads no `y` or
-        // `z` only in a query, as that explains nothing of it.
-        let ranks = lambdas_named(doc, workspace, function)?.into_iter();
-        let (rank, _, lambda) = ranks
-            .filter_map(|(d, l)| {
-                let bindings = d.bindings();
-                Some((bindings.rank(l)?, bindings.untaken_in(l).is_none(), (d, l)))
-            })
-            .max_by_key(|&(rank, taken, _)| (rank, taken))?;
+        let (rank, lambda) = rank_of(doc, workspace, function)?;
         // `f/:` calls `f` on two, and projects given fewer than `f` takes.
         let (rank, projects) = match pairing {
             Some(_) => (2, given < rank),
             None => (rank, false),
         };
-        (given > rank && !projects && !in_changed_namespace(doc, workspace, function))
-            .then_some(Excess { call, lambda, rank })
+        (given > rank && !projects && !is_replaced(doc, workspace, function)).then_some(Excess {
+            call,
+            lambda,
+            rank,
+        })
     })
 }
 
@@ -323,7 +352,10 @@ fn call_diagnostics<'a>(
 
 /// Report `node`, written as `call`, if it gives a function more arguments
 /// than it takes ([`excess`]), where q signals `'rank`: an error, but a
-/// warning under `'` where the lists may be empty, as it then calls nothing.
+/// warning under `'` where the lists may be empty, as it then calls nothing,
+/// and for one of q's own with a slot empty (`in[1;2;]`), as q lets most of
+/// them wait for it and signals once it is filled. Those it rejects at once
+/// (`til[1;]`, `neg[1;]`) get the same warning.
 /// The message names a `y` or `z` that its lambda reads only in a query, as
 /// that is likely why.
 fn rank_error(
@@ -344,14 +376,23 @@ fn rank_error(
         .map_or_else(|| code_range(node), |list| list.text_range());
     let Excess { call, lambda, rank } = found;
     let given = call.args.len();
-    let (severity, unless) = match call.certainty {
+    let projects = lambda.is_none() && call.args.iter().any(Option::is_none);
+    let (severity, when) = match call.certainty {
+        _ if projects => (
+            DiagnosticSeverity::WARNING,
+            " when this projection is called",
+        ),
         Certainty::UnlessEmpty => (DiagnosticSeverity::WARNING, " unless the lists are empty"),
         _ => (DiagnosticSeverity::ERROR, ""),
     };
     let s = if rank == 1 { "" } else { "s" };
-    let (of, lambda) = lambda;
-    let why = (of.bindings().untaken_in(lambda)).map_or_else(String::new, |n| {
-        let name = &of.text()[n.range];
+    // Compiling `count[1;2]` signals 'nyi, but `count . 1 2` 'rank.
+    let error = match lambda {
+        None if rank == 1 => "'rank or 'nyi",
+        _ => "'rank",
+    };
+    let untaken = lambda.and_then(|(of, l)| Some(&of.text()[of.bindings().untaken_in(l)?.range]));
+    let why = untaken.map_or_else(String::new, |name| {
         format!(" (`{name}` is read only in a query, so it is no parameter)")
     });
     Some(diagnostic(
@@ -359,7 +400,7 @@ fn rank_error(
         range.start().into(),
         range.len().into(),
         severity,
-        format!("takes {rank} argument{s}, given {given}: q signals 'rank{unless}{why}"),
+        format!("takes {rank} argument{s}, given {given}: q signals {error}{when}{why}"),
     ))
 }
 
@@ -414,7 +455,7 @@ fn called_projection<'a>(
             message.get_or_insert_with(|| untaken_message(text, rank));
         }
         let message = message?;
-        if in_changed_namespace(doc, workspace, &call.function) {
+        if is_replaced(doc, workspace, &call.function) {
             return None;
         }
         let range = code_range(&function);
@@ -842,10 +883,15 @@ mod tests {
         ("(f;g):({x};{y+z}); f[1;2]; g[1;2]", &["[1;2]"]),   // a pattern name gets its item
         ("((f;h);g):(({x};1);{y}); f[1;2]", &["[1;2]"]),
         ("(f:`j;g):(1;{x}); g[1;2]", &["[1;2]"]),
+        // q reads its words in `.q`, and as plain names on most `k)` lines.
+        ("til[1;2]", &["[1;2]"]), (".q.til:{x+y}; til[1;2]; neg[1;2]", &["[1;2]"]),
+        (".q[`til]:{x+y}; til[1;2]", &[]), ("@[`.q;`neg;:;{x+y}]; neg[1;2]", &[]),
+        (".Q.dpft[1;2;3;4;5]", &["[1;2;3;4;5]"]), (".Q.dpft:{x}; .Q.dpft[1;2]", &["[1;2]"]), ("`.Q.dpft set f; .Q.dpft[1;2;3;4;5]", &[]),
+        ("`.q.asc set {x+y}; asc[1;2]", &[]), ("k)til:{x+y}\nk)til[1;2]", &[]),
         ("(f;g):({x};{y};{z}); f[1;2]", &[]),                // another length: q signals 'length
     ];
 
-    /// `(an application of g:{x+1}, the text flagged)`.
+    /// `(an application, of g:{x+1} mostly, the text flagged)`.
     #[rustfmt::skip]
     const RANK_FORMS: &[(&str, &[&str])] = &[
         ("g'[1;2 3]", &["[1;2 3]"]), ("1 2 g' 3 4", &["1 2 g' 3 4"]), ("(g')[1;2]", &["[1;2]"]),
@@ -868,6 +914,22 @@ mod tests {
         (".[g;1 2;{x}]", &[]), (".[g;(1;2);`bad]", &[]),    // a trap
         ("(g .)1 2", &["(g .)1 2"]),
         ("g\\:[()]1", &[]), ("(()g\\:)1", &[]),            // `g\\:` runs on one argument
+        // One of q's own.
+        ("til[1;2]", &["[1;2]"]), ("in[1;2;3]", &["[1;2;3]"]), ("+[1;2;3]", &["[1;2;3]"]),
+        ("(neg)[1;2]", &["[1;2]"]), ("{count[1;2]}", &["[1;2]"]), ("count . 1 2", &["count . 1 2"]),
+        ("count'[1 2;3 4]", &["[1 2;3 4]"]), ("(1 in)[1;2]", &["[1;2]"]),
+        ("each[g;1;2]", &["[g;1;2]"]), ("over[g;1;2]", &["[g;1;2]"]), ("prior[g;1;2]", &["[g;1;2]"]), ("+/:[1;2;3]", &["[1;2;3]"]), ("![1;2;3;4;5]", &["[1;2;3;4;5]"]),
+        ("ssr[\"a\";\"a\";\"b\"]", &[]), ("enlist[1;2;3]", &[]), ("?[1b;1;2]", &[]), ("raze[1;();()]", &[]),
+        ("wj[1;2;3;4;5]", &["[1;2;3;4;5]"]), ("ww[1;2;3;4;5;6]", &["[1;2;3;4;5;6]"]), ("<=[1;2;3]", &["[1;2;3]"]),
+        ("deltas[1;2;3]", &["[1;2;3]"]), ("(sums)[1;2 3]", &[]), (".[til;1 2;0]", &[]), ("in[1;2]", &[]), ("aj[`a;([]a:1 2)]", &[]),
+    ];
+
+    /// `(a projection of one of q's own on more slots than it takes, what
+    /// fills it)`: each gets a warning, as q signals only once it is filled.
+    #[rustfmt::skip]
+    const OVERLONG_PROJECTIONS: &[(&str, &str)] = &[
+        ("in[1;2;]", "[3]"), ("in[;1;]", "[2;3]"), ("+[1;;2]", "[3]"), ("abs[1;]", "[2]"), ("neg[1;2;]", "[3]"),
+        ("{in[x;1;]}", "[2][3]"), ("![1;2;3;4;]", "[5]"),
     ];
 
     /// Applications of `g:{x+1}` that q runs, as `'` calls nothing on empty
@@ -932,8 +994,32 @@ mod tests {
         }
     }
 
-    /// q signals `'rank` for the `RANK_FORMS` flagged, and the sure
-    /// ones of `EACH_SURE`, and not for the `EMPTY_LISTS`.
+    #[test]
+    fn overlong_projections() {
+        let severities = |code: &str| -> Vec<_> {
+            let doc = Document::new(code.to_string(), 0);
+            compute_diagnostics(&doc, &WorkspaceIndex::default(), &Config::default())
+                .into_iter()
+                .map(|d| (d.message.contains("when this projection"), d.severity))
+                .collect()
+        };
+        let warning = [(true, Some(DiagnosticSeverity::WARNING))];
+        for (form, filled_by) in OVERLONG_PROJECTIONS {
+            assert_eq!(severities(form), warning, "{form}");
+            let called = format!("({form}){filled_by}");
+            assert_eq!(severities(&called), warning, "{called}"); // once
+        }
+        // q signals at once for these, one written in q and one of k's verbs.
+        assert_eq!(severities("til[1;]"), warning);
+        assert_eq!(severities("neg[1;]"), warning);
+        // As for a lambda.
+        let error = [(false, Some(DiagnosticSeverity::ERROR))];
+        assert_eq!(severities("{x}[1;]"), error);
+    }
+
+    /// q signals `'rank`, or `'nyi` for some of its own, for the `RANK_FORMS`
+    /// flagged, the sure ones of `EACH_SURE` and `OVERLONG_PROJECTIONS` once
+    /// filled, and not for the `EMPTY_LISTS` or those projections before.
     #[test]
     fn rank_forms_match_q() {
         let Some(q) = q_test_support::q_bin() else {
@@ -944,14 +1030,19 @@ mod tests {
                 .iter()
                 .map(|(form, want)| (*form, !want.is_empty()));
             let sure = EACH_SURE.iter().filter(|(_, sure)| *sure);
-            ranks
-                .chain(sure.copied())
-                .chain(EMPTY_LISTS.iter().map(|form| (*form, false)))
+            let runs = OVERLONG_PROJECTIONS.iter().map(|(form, _)| form);
+            let runs = runs.chain(EMPTY_LISTS).map(|form| (*form, false));
+            let rows = ranks.chain(sure.copied()).chain(runs);
+            let filled = OVERLONG_PROJECTIONS
+                .iter()
+                .map(|(form, filled_by)| (format!("({form}){filled_by}"), true));
+            rows.map(|(form, signals)| (form.to_string(), signals))
+                .chain(filled)
         };
         let forms: Vec<String> = rows()
             .map(|(form, _)| {
-                let form = q_test_support::qstr(form);
-                format!("-1 string @[{{value x;0b}};{form};{{x like \"*rank*\"}}];")
+                let form = q_test_support::qstr(&form);
+                format!("-1 string @[{{value x;0b}};{form};{{any x like/:(\"*rank*\";\"nyi\")}}];")
             })
             .collect();
         let script = format!("g:{{x+1}}; a:b:1 2;\n{}", forms.join("\n"));

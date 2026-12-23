@@ -9,10 +9,9 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use q_parser::ast::{self, Apply, Call, Lambda, Literal, unparen};
-use q_parser::{
-    SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange, is_builtin_infix,
-};
+use q_parser::{SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange};
 
+use crate::builtins;
 use crate::syntax::first_token;
 
 /// The most arguments a q function takes, so the most projections of one
@@ -474,9 +473,10 @@ fn projection(node: &SyntaxNode, steps: usize) -> Option<(Application, usize)> {
 }
 
 /// The fewest arguments that `function` runs with, as far as its text says:
-/// a verb two, a lambda as many as its signature has, a projection those it
-/// awaits, and one an iterator derives from any of these as many as that, but
-/// one for an accumulator or `':`, and two at most for `/:` and `\:`.
+/// [one of q's](builtins::rank) as many as that takes, a lambda as many as its
+/// signature has, a projection those it awaits, and one an iterator derives
+/// from any of these as many as that, but one for an accumulator or `':`, and
+/// two at most for `/:` and `\:`.
 #[must_use]
 pub fn least_rank(function: &SyntaxElement) -> usize {
     rank_within(function, MAX_ARGS)
@@ -505,11 +505,7 @@ pub fn paired(function: &SyntaxElement) -> Option<SyntaxElement> {
 fn rank_within(function: &SyntaxElement, steps: usize) -> usize {
     let node = match function {
         SyntaxElement::Token(word) => {
-            return match word.text() {
-                ".Q.trp" | ".Q.trpd" => 3,
-                text if !ast::is_name(word) || is_builtin_infix(text) => 2,
-                _ => 1,
-            };
+            return builtins::rank(word.text()).map_or(1, |(least, _)| least);
         }
         SyntaxElement::Node(node) => node,
     };

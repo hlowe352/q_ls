@@ -29,7 +29,7 @@ mod sink;
 mod syntax_kind;
 
 pub use grammar::joins_to_vector;
-pub use grammar::keywords::{RESERVED, has_value, is_builtin_infix};
+pub use grammar::keywords::{RESERVED, has_value, is_builtin_infix, is_reserved};
 pub use lex::COMMAND_BLANKS;
 pub use parser::{MAX_NESTING, ParseError};
 pub use rowan::{TextRange, TextSize, WalkEvent};
