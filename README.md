@@ -70,7 +70,7 @@ nearest `.q-lint.toml` can turn off, raise, or add as q patterns:
 [rules]
 unused-local = "off"           # on by default: unused-local, repeated-param, unreachable, enlisted-argument,
                                # comparison-in-and, count-of-comparison, self-comparison, assignment-as-condition,
-                               # reserved-column
+                               # reserved-column, allow-comment
 namespace-switch = "warning"   # off by default: `\d .ns`
 load-command = "warning"       # off by default: `\l a.q` for `system "l a.q"`
 missing-semicolon = "warning"  # off by default: `a:1` for `a:1;` at the top level (a view has none)
@@ -94,6 +94,9 @@ assign_space = true            # `a: 1`, not `a:1`
 (layout, `\l`, an assignment's `;`, an unused local's `a:`,
 `.[f;enlist x]` to `@[f;x]`, a pattern's `fix`), checking each parses as
 before; `--fix-unsafe` also deletes unreachable code; `--diff` previews.
+A comment excuses a finding that starts or ends on its line or, on a line of
+its own, the next:
+`/ q-lint: allow unused-local (why)`; one that excuses nothing is reported.
 The pattern language is documented in `crates/lint/src/patterns.rs`, the
 layout rule in `layout.rs`.
 

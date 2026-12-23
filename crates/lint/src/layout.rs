@@ -39,6 +39,8 @@ use q_parser::{
     SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize, WalkEvent,
 };
 
+use crate::allow::Allowed;
+use crate::lines::Lines;
 use crate::{Fix, FixKind, Hit, Level, Source};
 
 /// The `[layout]` table.
@@ -63,7 +65,7 @@ fn warning() -> Level {
 impl Layout {
     /// Each line `source` lays out otherwise than this says.
     pub(crate) fn check(&self, source: &Source) -> Vec<Hit> {
-        let lines = Lines::new(source.text);
+        let lines = &source.lines;
         let mut found = Vec::new();
         // Each line's indent once laid out, so a bracket's lines follow
         // where its opening line goes, not where it is.
@@ -79,7 +81,7 @@ impl Layout {
                 continue;
             }
             let above = std::mem::take(&mut comments);
-            let Some((bracket, open)) = governing(&code, &lines) else {
+            let Some((bracket, open)) = governing(&code, lines) else {
                 continue;
             };
             let base = wanted[lines.of(&open)];
@@ -105,7 +107,10 @@ impl Layout {
                 let line = lines.of(token);
                 let actual = lines.indent(line);
                 if actual != want && (exact || actual < want) {
-                    wanted[line] = want;
+                    let excused = |a: &Allowed| a.covers(line) && a.rule == "layout";
+                    if !source.allowed.iter().any(excused) {
+                        wanted[line] = want;
+                    }
                     let least = if exact { "" } else { "at least " };
                     let range =
                         TextRange::new(size(lines.starts[line]), token.text_range().start());
@@ -120,8 +125,7 @@ impl Layout {
                     continue;
                 };
                 let line = lines.of(&close);
-                let first = lines.starts[line] + lines.indent(line);
-                if line != lines.of(&open) && usize::from(close.text_range().start()) != first {
+                if line != lines.of(&open) && !lines.starts_with(line, &close) {
                     let message = "a multi-line bracket's closer goes on its own line".to_string();
                     // Onto a line of its own, without the blanks before it.
                     let at = close.text_range().start();
@@ -131,7 +135,9 @@ impl Layout {
                     let base = lines.indent(lines.of(&open));
                     let fix = (self.closer_indent)
                         .and_then(|i| indent(TextRange::new(size(blanks), at), base + i));
-                    let fix = fix.map(|f| Fix {
+                    // Not from a comment that excuses code before it.
+                    let excuses = source.allowed.iter().any(|a| a.covers(line));
+                    let fix = fix.filter(|_| !excuses).map(|f| Fix {
                         text: format!("{}{}", eol(source.text), f.text),
                         ..f
                     });
@@ -140,7 +146,7 @@ impl Layout {
             }
         }
         if let Some(want) = self.blank_lines {
-            found.extend(blank_lines(source, &lines, want));
+            found.extend(blank_lines(source, want));
         }
         if self.assign_space {
             found.extend(tight_assignments(source));
@@ -162,7 +168,8 @@ fn indent(range: TextRange, want: usize) -> Option<Fix> {
 
 /// Each gap between top-level statements, one of them a multi-line
 /// definition, that doesn't hold `want` blank lines.
-fn blank_lines(source: &Source, lines: &Lines, want: usize) -> Vec<Hit> {
+fn blank_lines(source: &Source, want: usize) -> Vec<Hit> {
+    let lines = &source.lines;
     let statements: Vec<SyntaxNode> = source.root.children().collect();
     let multi_line_definition = |s: &SyntaxNode| {
         let first = first_token(s);
@@ -230,7 +237,7 @@ fn eol(text: &str) -> &'static str {
     if text.contains("\r\n") { "\r\n" } else { "\n" }
 }
 
-fn size(at: usize) -> TextSize {
+pub(crate) fn size(at: usize) -> TextSize {
     TextSize::try_from(at).expect("a q file under 4 GiB")
 }
 
@@ -297,38 +304,6 @@ fn closer(node: &SyntaxNode) -> Option<SyntaxToken> {
     };
     node.last_token()
         .filter(|t| closes(t) && t.parent().as_ref() == Some(node))
-}
-
-/// Where each line of a text starts.
-struct Lines<'a> {
-    text: &'a str,
-    starts: Vec<usize>,
-}
-
-impl<'a> Lines<'a> {
-    fn new(text: &'a str) -> Self {
-        let breaks = text.match_indices('\n').map(|(i, _)| i + 1);
-        Lines {
-            text,
-            starts: std::iter::once(0).chain(breaks).collect(),
-        }
-    }
-
-    /// The line `token` starts on.
-    fn of(&self, token: &SyntaxToken) -> usize {
-        self.of_offset(token.text_range().start())
-    }
-
-    /// The line byte `at` is on.
-    fn of_offset(&self, at: TextSize) -> usize {
-        self.starts.partition_point(|&s| s <= usize::from(at)) - 1
-    }
-
-    /// How many blanks and tabs line `line` starts with.
-    fn indent(&self, line: usize) -> usize {
-        let rest = &self.text[self.starts[line]..];
-        rest.len() - rest.trim_start_matches([' ', '\t']).len()
-    }
 }
 
 #[cfg(test)]
