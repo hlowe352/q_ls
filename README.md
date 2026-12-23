@@ -73,6 +73,7 @@ unused-local = "off"           # on by default: unused-local, repeated-param, un
                                # reserved-column
 namespace-switch = "warning"   # off by default: `\d .ns`
 load-command = "warning"       # off by default: `\l a.q` for `system "l a.q"`
+missing-semicolon = "warning"  # off by default: `a:1` for `a:1;` at the top level (a view has none)
 
 [[rule]]
 id = "global-assign-in-lambda"

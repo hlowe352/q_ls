@@ -10,8 +10,8 @@ use q_parser::ast::{
     Application, Assign, Binary, Call, Command, Lambda, Literal, command_argument, is_literal,
     name_of, slots, symbols, unparen,
 };
-use q_parser::execution::in_k_line;
-use q_parser::{SyntaxKind, SyntaxNode, TextRange, has_value};
+use q_parser::execution::{in_k_line, in_view_line};
+use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, TextRange, has_value};
 
 use crate::patterns::parenthesised;
 use crate::{Fix, FixKind, Hit, Level, Source};
@@ -66,6 +66,11 @@ pub const RULES: &[Rule] = &[
         id: "load-command",
         level: Level::Off,
         check: Check::Node(load_command),
+    },
+    Rule {
+        id: "missing-semicolon",
+        level: Level::Off,
+        check: Check::Node(missing_semicolon),
     },
     Rule {
         id: "comparison-in-and",
@@ -125,6 +130,28 @@ fn load_command(_: &Source, node: &SyntaxNode) -> Option<Hit> {
     });
     let message = "`\\l` loads a file: write `system \"l ...\"`".to_string();
     Some(Hit::new(range, message).fixed_by(fix))
+}
+
+/// Each top-level statement that no `;` ends: as a script loads, q prints
+/// the value of one that is no assignment. Off unless the config turns it on.
+/// A view stays without one: q would read `v::x;` as a block whose value is
+/// null. Not a `k)` line, nor a command (`\l a.q`), which has no `;`.
+fn missing_semicolon(_: &Source, node: &SyntaxNode) -> Option<Hit> {
+    let top_level = node.kind() == SyntaxKind::ExprStmt
+        && (node.parent()).is_some_and(|p| p.kind() == SyntaxKind::Root);
+    if !top_level || in_view_line(node) {
+        return None;
+    }
+    let mut after = std::iter::successors(
+        node.next_sibling_or_token(),
+        SyntaxElement::next_sibling_or_token,
+    );
+    let next = after.find(|e| !e.kind().is_trivia());
+    if next.is_some_and(|e| e.kind() == SyntaxKind::Semi) {
+        return None;
+    }
+    let message = "a top-level statement without a `;`".to_string();
+    Some(Hit::new(node.last_token()?.text_range(), message))
 }
 
 /// The verbs that compare, each giving booleans.
@@ -481,7 +508,7 @@ mod tests {
     /// The text each finding of rule `id` on `src` covers.
     fn found<'a>(src: &'a str, id: &str) -> Vec<&'a str> {
         let config =
-            Config::parse("[rules]\nload-command = \"hint\"\nnamespace-switch = \"hint\"").unwrap();
+            Config::parse("[rules]\nload-command = \"hint\"\nmissing-semicolon = \"hint\"\nnamespace-switch = \"hint\"").unwrap();
         let findings = lint(src, &config);
         let of_rule = findings.into_iter().filter(|f| f.rule == id);
         of_rule.map(|f| &src[f.range]).collect()
@@ -609,6 +636,18 @@ mod tests {
         ("system \"l a.q\"", &[]), ("\\ls", &[]), ("\\l", &[]), ("\\l  ", &[]), ("\\l a.q\n b", &[]), ("\\l \n a.q", &[]), ("\\t 100", &[]), ("\\d .", &[]), ("k)\\l a.q", &[]),
     ];
 
+    /// `(source, the last token of each top-level statement with no `;`)`.
+    #[rustfmt::skip]
+    const UNENDED: &[(&str, &[&str])] = &[
+        ("a:1;\nb:2\nshow b", &["2", "b"]), ("a:1;b:2", &["2"]), ("a:1; / why\nb:2 / why", &["2"]),
+        ("f:{\n  1\n  }\ng:{\n  1\n  };", &["}"]), ("a:1\n ;", &[]),
+        ("if[1b;a:1]", &["]"]), ("system \"l a.q\"", &["\"l a.q\""]),
+        ("f:{a:1;a};", &[]),                                      // a lambda's last value is its result
+        ("v::a+1", &[]), ("\\d .ns\nv::a+1", &[]),                // `v::a+1;` would always be null
+        ("(v)::a+1", &["1"]), ("a:v::1", &["1"]),                 // ...but these are no views
+        ("\\l a.q\n\\t 100", &[]), ("k)a:1", &[]), ("/ why\n\n", &[]),
+    ];
+
     #[rustfmt::skip]
     const RESERVED_COLUMNS: &[(&str, &[&str])] = &[
         ("flip `a`div!(1 2;3 4)", &["`a`div"]),
@@ -637,6 +676,7 @@ mod tests {
             ("namespace-switch", SWITCHES),
             ("enlisted-argument", ENLISTED),
             ("load-command", LOADS),
+            ("missing-semicolon", UNENDED),
             ("comparison-in-and", JOINED),
             ("count-of-comparison", COUNTS),
             ("self-comparison", SELVES),
@@ -675,6 +715,6 @@ mod tests {
 
     #[test]
     fn off_by_default() {
-        assert_eq!(lint("\\l a.q\n\\d .ns", &Config::default()), []);
+        assert_eq!(lint("\\l a.q\n\\d .ns\na:1", &Config::default()), []);
     }
 }
