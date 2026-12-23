@@ -54,7 +54,7 @@ impl QLanguageServer {
     /// and outside it, each file from its own directory. Else those files
     /// below its workspace folders. New watchers are registered before the
     /// old ones go, so no change slips between.
-    async fn watch(&self) {
+    async fn register(&self) {
         let mut watch = self.watch.lock().await;
         let globs: Vec<GlobPattern> = if watch.relative {
             let st = self.state.read().await;
@@ -106,6 +106,14 @@ impl QLanguageServer {
                 .await;
         }
         watch.watchers = watchers;
+    }
+
+    /// [Register](Self::register) the watchers in the background: a handler
+    /// that waited for the client's answer would hold up `exit`, for ever if
+    /// the client has died.
+    fn watch(&self) {
+        let server = self.clone();
+        tokio::spawn(async move { server.register().await });
     }
 
     /// Publish the diagnostics `batch` picks from `st`, holding `st` (as a
@@ -181,7 +189,7 @@ impl QLanguageServer {
         let msg = format!("q-ls: indexed {n} .q files");
         self.client.log_message(MessageType::INFO, msg).await;
         // The configs may have added roots, or dropped some.
-        self.watch().await;
+        self.watch();
         scans
     }
 }
@@ -266,8 +274,6 @@ impl LanguageServer for QLanguageServer {
         let msg = format!("q-ls {} initialized", crate::VERSION);
         self.client.log_message(MessageType::INFO, msg).await;
 
-        self.watch().await;
-
         // With no root from the client, did_open detects it from the first
         // opened file instead.
         let roots: Vec<Scan> = self
@@ -290,7 +296,13 @@ impl LanguageServer for QLanguageServer {
                 )
                 .await;
         }
-        self.index_roots(roots);
+        // Watching first, so that no change slips between a scan's read of a
+        // file and the client's first look at it.
+        let server = self.clone();
+        tokio::spawn(async move {
+            server.register().await;
+            server.index_roots(roots);
+        });
     }
 
     fn shutdown(&self) -> impl Future<Output = Result<()>> + Send {
@@ -323,7 +335,7 @@ impl LanguageServer for QLanguageServer {
             self.client.log_message(MessageType::INFO, msg).await;
         }
         self.index_roots(scan);
-        self.watch().await;
+        self.watch();
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
@@ -377,7 +389,7 @@ impl LanguageServer for QLanguageServer {
             Self::publish(&self.client, st, State::open_diagnostics).await;
         }
         self.index_roots(scans);
-        self.watch().await;
+        self.watch();
     }
 
     /// Disk changes: a `.q-ls.json` in a root reloads that config, or is
@@ -455,7 +467,7 @@ impl LanguageServer for QLanguageServer {
             self.client.log_message(MessageType::INFO, status).await;
         }
         self.index_roots(rescans);
-        self.watch().await;
+        self.watch();
     }
 
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
