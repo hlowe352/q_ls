@@ -8,7 +8,7 @@ use crate::config::Config;
 use crate::document::Document;
 use crate::syntax::{code_range, first_token, lambda_at};
 use crate::workspace_index::WorkspaceIndex;
-use q_parser::ast::{self, Application, Arg, Binary, Call, Place, Query, name_of, outer, unparen};
+use q_parser::ast::{self, Application, Binary, Call, Place, Query, name_of, outer, unparen};
 use q_parser::execution::compile_order;
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken};
 use std::collections::{HashMap, HashSet};
@@ -241,6 +241,8 @@ struct Excess<'a> {
     lambda: u32,
     rank: usize,
     given: usize,
+    /// Whether `'` applies it, which on empty lists never calls it.
+    each: bool,
 }
 
 /// The lambda that `node` applies to more arguments than it takes, however
@@ -249,9 +251,7 @@ struct Excess<'a> {
 /// (`f[]` is one, `f[1;]` two), but a projection or a derived function waits
 /// for them all: `f[1;][1;]` is a projection whatever `f` takes. Each
 /// iterator but an accumulator, which may take a count of steps, hands its
-/// function as many as it is given. `'` runs nothing on empty lists, so one
-/// given an empty list written out is left alone; one that a name or a
-/// nested list holds goes unseen.
+/// function as many as it is given.
 fn excess<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
@@ -263,13 +263,10 @@ fn excess<'a>(
         return None;
     }
     let mut function = application.function;
-    let empty = |a: &Arg| a.node().and_then(ast::count) == Some(0);
-    let derived = function.kind() == SyntaxKind::AdverbExpr;
-    if own_call(&function).as_ref() != Some(node) || derived {
-        let waits = application.args.iter().any(Option::is_none);
-        if waits || (derived && application.args.iter().flatten().any(empty)) {
-            return None;
-        }
+    let outermost = ast::derived(&function).map(|(_, iterator)| iterator);
+    let waits = own_call(&function).as_ref() != Some(node) || outermost.is_some();
+    if waits && application.args.iter().any(Option::is_none) {
+        return None;
     }
     while let Some((f, iterator)) = ast::derived(&function) {
         if !matches!(
@@ -294,6 +291,7 @@ fn excess<'a>(
         lambda,
         rank,
         given,
+        each: outermost == Some(SyntaxKind::Each),
     })
 }
 
@@ -303,8 +301,9 @@ fn own_call(function: &SyntaxNode) -> Option<SyntaxNode> {
 }
 
 /// Each application of a function to more arguments than it takes
-/// ([`excess`]), where q signals `'rank`. The message names a `y` or `z`
-/// that its lambda reads only in a query, as that is likely why.
+/// ([`excess`]), where q signals `'rank`: an error, but a warning under `'`,
+/// which gets by on empty lists. The message names a `y` or `z` that its
+/// lambda reads only in a query, as that is likely why.
 fn rank_errors<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
@@ -321,6 +320,11 @@ fn rank_errors<'a>(
             .and_then(|c| c.arg_list())
             .map_or_else(|| code_range(&node), |list| list.text_range());
         let Excess { rank, given, .. } = found;
+        let (severity, unless) = if found.each {
+            (DiagnosticSeverity::WARNING, " unless the lists are empty")
+        } else {
+            (DiagnosticSeverity::ERROR, "")
+        };
         let s = if rank == 1 { "" } else { "s" };
         let why = (found.doc.bindings().untaken_in(found.lambda)).map_or_else(String::new, |n| {
             let name = &found.doc.text()[n.range];
@@ -330,8 +334,8 @@ fn rank_errors<'a>(
             doc,
             range.start().into(),
             range.len().into(),
-            DiagnosticSeverity::ERROR,
-            format!("takes {rank} argument{s}, given {given}: q signals 'rank{why}"),
+            severity,
+            format!("takes {rank} argument{s}, given {given}: q signals 'rank{unless}{why}"),
         ))
     })
 }
@@ -819,8 +823,19 @@ mod tests {
         ("g'[1;]", &[]), ("{[a;b]a}[1;]each 1 2", &[]),    // projections
         ("g'[1 2]", &[]), ("g each 1 2", &[]), ("g . enlist 1", &[]),
         ("g/[3;1]", &[]), ("3 g\\ 1", &[]), ("g'/[1;1]", &[]), // a count of steps
-        ("g'[();()]", &[]), ("() g' ()", &[]),              // runs nothing
+        ("g/:[1;()]", &["[1;()]"]), ("g'/:[();()]", &["[();()]"]), // the outer iterator signals, even so
         (".[g;1 2;{x}]", &[]), (".[g;(1;2);`bad]", &[]),    // a trap
+    ];
+
+    /// Applications of `g:{x+1}` that q runs, as `'` calls nothing on empty
+    /// lists: each gets a warning, as it is wrong for any others.
+    const EMPTY_LISTS: &[&str] = &[
+        "g'[();()]",
+        "() g' ()",
+        "g'[0#0;0#0]",
+        "g'[();1]",
+        "(g/:)'[();()]",
+        "g''[enlist();enlist()]",
     ];
 
     #[test]
@@ -830,15 +845,36 @@ mod tests {
             let got = rank_flagged(&doc, &WorkspaceIndex::default());
             assert_eq!(got, *want, "{form}");
         }
+        for form in EMPTY_LISTS {
+            let doc = Document::new(format!("g:{{x+1}}; {form}"), 0);
+            let got: Vec<_> =
+                compute_diagnostics(&doc, &WorkspaceIndex::default(), &Config::default())
+                    .into_iter()
+                    .map(|d| (d.message, d.severity.unwrap()))
+                    .collect();
+            let message = "takes 1 argument, given 2: q signals 'rank unless the lists are empty";
+            assert_eq!(
+                got,
+                [(message.to_string(), DiagnosticSeverity::WARNING)],
+                "{form}"
+            );
+        }
     }
 
-    /// q signals `'rank` for the `RANK_FORMS` flagged, and no other.
+    /// q signals `'rank` for the `RANK_FORMS` flagged, and no other, and
+    /// runs the `EMPTY_LISTS`.
     #[test]
     fn rank_forms_match_q() {
         let Some(q) = q_test_support::q_bin() else {
             return;
         };
-        let forms: Vec<String> = (RANK_FORMS.iter())
+        let rows = || {
+            let ranks = RANK_FORMS
+                .iter()
+                .map(|(form, want)| (*form, !want.is_empty()));
+            ranks.chain(EMPTY_LISTS.iter().map(|form| (*form, false)))
+        };
+        let forms: Vec<String> = rows()
             .map(|(form, _)| {
                 let form = q_test_support::qstr(form);
                 format!("-1 string @[{{value x;0b}};{form};{{x like \"*rank*\"}}];")
@@ -846,9 +882,9 @@ mod tests {
             .collect();
         let script = format!("g:{{x+1}};\n{}", forms.join("\n"));
         let out = q_test_support::run_q(&q, &script).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(out.lines().count(), RANK_FORMS.len());
-        for ((form, flagged), got) in RANK_FORMS.iter().zip(out.lines()) {
-            assert_eq!(got == "1", !flagged.is_empty(), "{form}");
+        assert_eq!(out.lines().count(), rows().count());
+        for ((form, signals), got) in rows().zip(out.lines()) {
+            assert_eq!(got == "1", signals, "{form}");
         }
     }
 
