@@ -80,7 +80,7 @@ pub(super) fn named_symbol(
 struct Operand {
     function: SyntaxToken,
     /// Which argument the symbol is, or, if `item`, is in: an item of a
-    /// vector the function takes whole.
+    /// list the function takes whole.
     at: usize,
     item: bool,
     /// `None` for one not written there.
@@ -90,7 +90,8 @@ struct Operand {
 impl Operand {
     /// `application` is the one `node` is a part of.
     fn of(node: &SyntaxNode, application: Option<&(Application, Place)>) -> Option<Self> {
-        let Some((a, place)) = application else {
+        // `enlist` only makes a list, which may be an operand.
+        let Some((a, place)) = application.filter(|(a, _)| !a.applies_enlist()) else {
             return Self::of_infix(node);
         };
         let (at, item) = match *place {
@@ -124,10 +125,10 @@ impl Operand {
         })
     }
 
-    /// The infix verb whose operand `node` is, or a vector it is an item of.
+    /// The infix verb whose operand `node` is, or a list it is an item of.
     fn of_infix(node: &SyntaxNode) -> Option<Self> {
-        let vector = ast::vector_of(node);
-        let operand = vector.as_ref().unwrap_or(node);
+        let list = ast::list_of(node);
+        let operand = list.as_ref().unwrap_or(node);
         let outer = ast::outer(operand)?;
         let (args, (function, iterator)) = if let Some(p) = Projection::cast(outer.clone()) {
             (vec![p.left(), None], underived(p.verb()?)?)
@@ -143,7 +144,7 @@ impl Operand {
         Some(Self {
             function,
             at,
-            item: vector.is_some() && !gives_each(iterator, at),
+            item: list.is_some() && !gives_each(iterator, at),
             args,
         })
     }
@@ -157,7 +158,7 @@ impl Operand {
     /// - `` cols`t ``, `` ?[`t;c;b;a] `` and saving it read it, and
     ///   `` key`t `` too, if there is one: a namespace or a type has a `key`;
     /// - enumerating over it, a list in the root, adds to it or makes it
-    ///   (`` `s?x ``), or reads it: `` `s$x ``, for each item of a vector,
+    ///   (`` `s?x ``), or reads it: `` `s$x ``, for each item of a list,
     ///   unless `name` is a [type's](TYPES), and `` `s!0 1 ``, though
     ///   `` `s!d `` of a dictionary doesn't.
     fn names(&self, name: &str) -> Option<(Role, bool)> {
@@ -169,9 +170,9 @@ impl Operand {
                 .and_then(|n| n.integer())
                 .is_some_and(|n| n >= 0)
         };
-        Some(match (function, self.at, self.args.len()) {
+        let named = match (function, self.at, self.args.len()) {
             ("$", 0, 2) if !TYPES.contains(&name) => (Role::Unchecked, true),
-            // Alone among them, these take a vector of names too.
+            // Alone among them, these take a list of names too.
             ("save", 0, 1) | ("dsave", 1, 2) => (Role::Use, false),
             _ if self.item => return None,
             ("set" | "upsert" | "insert", 0, 2)
@@ -189,7 +190,9 @@ impl Operand {
             }
             ("!", 0, 2) if !arg(1).is_some_and(|x| makes_dictionary(&x)) => (Role::Unchecked, true),
             _ => return None,
-        })
+        };
+        // `(;y)` is no list. Counting reads the whole of it, so it comes last.
+        (!self.item || arg(self.at).as_ref().and_then(ast::count).is_some()).then_some(named)
     }
 }
 
@@ -252,13 +255,8 @@ pub(super) fn unspelled(
         return word(node, OVER_SYM).then(|| ("sym".into(), root));
     };
     let loads = |a: &Application| word(&a.function, &["load", "rload"]);
-    let loaded = match application {
-        Some((a, place)) => loads(a) && matches!(place, Place::Arg(0) | Place::ItemOf(0)),
-        None => ast::outer(node)
-            .filter(|list| list.kind() == SyntaxKind::ListExpr)
-            .and_then(|list| Application::of_arg(&list))
-            .is_some_and(|(a, i)| loads(&a) && i == 0),
-    };
+    let loaded = application
+        .is_some_and(|(a, place)| loads(a) && matches!(place, Place::Arg(0) | Place::ItemOf(0)));
     let ns = if loaded {
         None
     } else if symbol.starts_with(':')
@@ -274,37 +272,35 @@ pub(super) fn unspelled(
 }
 
 /// The role of the symbol `lit` if it is applied, which reads the global it
-/// names. It is the function of an [`Application`], or what `value`, `get`,
-/// `eval` or `reval` evaluates: the symbol (`` value `f ``) or the first item
-/// of a list (`` value(`f;x) ``). A trap may do either
+/// names. It is the function of an [`Application`] (`` value(`f;x) ``), or
+/// what `value`, `get`, `eval` or `reval` evaluates: the symbol
+/// (`` value `f ``), and for the last two each item of a list
+/// (`` eval(`f;`x) ``), but one alone, which is data. A trap may do either
 /// (`` @[value;`.a.b;0] ``, `` .Q.trp[`.a.b;1;e] ``), though
 /// `` @[`.a.b;i;f] `` [amends](Amend). `application` is the one `lit` is a
 /// part of.
-pub(super) fn applied(
-    lit: &SyntaxNode,
-    application: Option<&(Application, Place)>,
-) -> Option<Role> {
-    let role = |a: &Application| if a.trapped { Role::Trapped } else { Role::Use };
-    let evaluated = |a: &Application| {
-        let evaluates = a.args.len() == 1 && word(&a.function, &["value", "get", "eval", "reval"]);
-        evaluates.then(|| role(a))
+pub(super) fn applied(application: Option<&(Application, Place)>) -> Option<Role> {
+    let (a, place) = application?;
+    let applied = match (place, a.args.as_slice()) {
+        (Place::Function, _) => true,
+        (Place::Arg(_), [_]) => word(&a.function, &["value", "get", "eval", "reval"]),
+        (Place::ItemOf(_), [Some(list)]) => {
+            // `` (:;`a;1) `` assigns `a`, as in a parse tree, though
+            // `` (#:;`a) `` counts it.
+            let assigns = |f: &SyntaxNode| {
+                f.kind() == SyntaxKind::VerbExpr
+                    && first_token(f).is_some_and(|t| t.text().ends_with(':'))
+            };
+            // A longer one gives any function but `enlist` too many arguments.
+            let short = |l: &&SyntaxNode| l.children().nth(ast::MAX_ARGS + 1).is_none();
+            word(&a.function, &["eval", "reval"])
+                && (list.node().filter(short).and_then(ast::items_of)).is_some_and(|items| {
+                    items.len() > 1 && !(items.len() == 3 && assigns(&items[0]))
+                })
+        }
+        _ => false,
     };
-    // Only the first slot, as a list may hold many symbols.
-    let first = |list: &SyntaxNode| {
-        let mut parts = list.children_with_tokens();
-        parts
-            .find(|e| e.kind() == SyntaxKind::Semi || e.as_node().is_some())
-            .and_then(|e| e.into_node()?.first_child())
-            .is_some_and(|item| unparen(&item) == *lit)
-    };
-    match application {
-        Some((a, Place::Function)) => Some(role(a)),
-        Some((a, Place::Arg(_))) => evaluated(a),
-        Some((_, Place::ItemOf(_))) => None,
-        None => ast::outer(lit)
-            .filter(|l| l.kind() == SyntaxKind::ListExpr && first(l))
-            .and_then(|l| evaluated(&Application::of_arg(&l)?.0)),
-    }
+    applied.then_some(if a.trapped { Role::Trapped } else { Role::Use })
 }
 
 /// A global that a functional [`Amend`] changes, named by the symbol `name`
@@ -327,11 +323,14 @@ fn amended(
 ) -> Option<NamedSymbol> {
     let amend = Amend::of(application)?;
     // Whether it replaces the whole global, and whether the value is the
-    // global's, not an item's of a vector the index names.
-    let (whole, known, ns) = match (place, amended_namespace(&amend)) {
-        (Place::Arg(0), None) => (amend.selects_all(), true, None),
-        (Place::Arg(1), Some(ns)) if !name.contains('.') => (true, true, Some(ns)),
-        (Place::ItemOf(1), Some(ns)) if !name.contains('.') => (true, false, Some(ns)),
+    // global's, not an item's of a list the index names.
+    let ns = amended_namespace(&amend);
+    let (whole, known, ns) = match place {
+        Place::Arg(0) if ns.is_none() || amend.index().and_then(ast::symbols).is_none() => {
+            (amend.selects_all(), true, None)
+        }
+        Place::Arg(1) if !name.contains('.') => (true, true, Some(ns?)),
+        Place::ItemOf(1) if !name.contains('.') => (true, false, Some(ns?)),
         _ => return None,
     };
     Some(NamedSymbol {
@@ -342,12 +341,12 @@ fn amended(
     })
 }
 
-/// The namespace whose entries `amend`'s index names: its target `` `. ``
-/// (the root) or a name starting with `.`, which `@` indexes by symbols
-/// (`` @[`.ns;`a`b;…] ``). q rejects `` `.. `` there, and `.` with a symbol
-/// index (`` .[`.ns;`a;…] ``).
+/// The namespace whose entries `amend`'s index names, if symbols: its target
+/// `` `. `` (the root) or a name starting with `.`, which `@` indexes by
+/// symbols (`` @[`.ns;`a`b;…] ``). q rejects `` `.. `` there, and `.` with a
+/// symbol index (`` .[`.ns;`a;…] ``).
 fn amended_namespace(amend: &Amend) -> Option<SmolStr> {
-    if amend.is_deep() || amend.index().and_then(ast::symbols).is_none() {
+    if amend.is_deep() {
         return None;
     }
     let target = Literal::cast(amend.target().clone())?.symbol()?;

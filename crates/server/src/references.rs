@@ -79,6 +79,10 @@ mod tests {
         "«».n.f:{x}; value `».n.f; get(`».n.f); value(`».n.f;2); value[`».n.f]; value@(`».n.f;2)",
         "«».n.f:{x}; eval(`».n.f;2); reval[(`».n.f;2)]; value[(`».n.f)]",
         "«».n.f:{x}; @[value;`».n.f]; @ /c\n [value;`».n.f]; @[eval;(`».n.f;2)]; (value)@`».n.f; .[value;enlist`».n.f]",
+        "«».n.f:{x}; value enlist[`».n.f;2]; @[get;enlist[`».n.f;2];0]; value(value;`».n.f); value`».n.f`x; (value)@enlist[`».n.f;2]",
+        "«».n.f:{x}; eval`».n.f`».n.f; eval(`g;`».n.f); reval enlist[`».n.f;2]; eval(g;(1;`.n.f)); eval(#:;`».n.f); eval(:;`.n.f;1); eval enlist[+:;`.n.f;1]; reval((::);`.n.f;1)",
+        // ...but not in a projection of a list, nor alone in one
+        "«».n.f:{x}; value(`.n.f;); eval(`.n.f;); value(`.n.f;1;); value enlist`.n.f; eval enlist`.n.f; value(;`.n.f)",
         // ...through a trap too
         "«».n.f:{x}; @[value;`».n.f;0]; @[get;(`».n.f);{x}]; .[eval;enlist`».n.f;`e]; `».n.f 2",
         "«».n.f:{x}; @[value;(`».n.f;2);0]; .[reval;enlist(`».n.f;2);0]",
@@ -101,7 +105,7 @@ mod tests {
         "«»f:{x}; `f[2]; value `f; @[value;`f;0]",
         // A function that takes a table by name, however it is applied
         "«»t:x; `a xasc`»t; xdesc[`a;`»t]; `a xkey`»t; 1!`»t; 0!(`»t); (`a xasc)`»t; (`a xasc)each`u`»t; (`a xasc/:)`u`»t; xasc[`a]each`u`»t; .[xasc;(`a;`»t)]",
-        "«»t:x; cols`»t; meta[`»t]; keys`»t; key`»t; fkeys`»t; cols@`»t; @[cols;`»t;0]; cols each`u`»t; save`»t; rsave`»t; `:d dsave`»t; save`u`»t; `:d dsave`»t`u; .Q.v`»t; .Q.V`»t",
+        "«»t:x; cols`»t; meta[`»t]; keys`»t; key`»t; fkeys`»t; cols@`»t; @[cols;`»t;0]; cols each`u`»t; save`»t; rsave`»t; `:d dsave`»t; save`u`»t; save(`u;`»t); save enlist`»t; `:d dsave`»t`u; .Q.v`»t; .Q.V`»t",
         "«»t:x; ?[`»t;();0b;()]; ?[`»t;c;b;a;1]; ?[`»t;c;b;a;1;o]; ![`»t;c;0b;`a]; ?[;();0b;()]each`u`»t",
         "\\d .n\n«»t:x; f:{cols`»t}; ?[`»t;();0b;()]; cols`..t\n\\d .\nt:1; meta`».n.t; .Q.dpft[`:d;p;`s;`t]",
         "«»t:x; .Q.dpft[`:d;p;`s;`»t]; .Q.dpt[`:d;p;`»t]; .Q.dpfts[`:d;p;`t;`»t;`s]; .Q.dpts[`:d;p;`»t;`s]",
@@ -112,6 +116,7 @@ mod tests {
         "«»s:`a`b; `»s$/:`a`b; `»s$\\:`a`b; `»s$'`a`b; `»s`u$`a`b; `u`»s$'`a`b; $[`u`»s;`a`b]; select `»s$c from t",
         "«»s:`a`b; `»s!0 1; (`»s)!0 1; ![`»s;0 1]; (`»s!)0 1; `»s!/:(0 1;1 0); .[!;(`»s;0 1)]; `u`»s!'0 1",
         "«»s:`a`b; (`»s$')`a`b; f:`»s$'; (`u`»s$')`a`b; (`»s$/:)each x; (`»s!')0 1; f:$[`»s]; @[x;i;$[`»s]]; f:![`»s]; f:?[`»s]; (`»s?')x",
+        "«»s:`a`b; (`»s;`u)$`a; enlist[`»s]$`a; enlist[`u;`»s]$'`a`b; $[(`»s;`u);`a]; (`s;)$`a; ((`s;1);`u)$`a",
         "\\d .n\ns:1\nf:{`»s$x}\n`»s$`a\n\\d .\n«»s:`a; `»s$`a",
         "«».n.s:`a; `».n.s$`a",
         // ...but a type's name is a cast, and a symbol keys a dictionary
