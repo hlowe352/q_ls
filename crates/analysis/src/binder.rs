@@ -86,7 +86,8 @@ pub enum Role {
     Trapped,
     /// A symbol naming a global that may well be undefined: the list an
     /// enumeration reads (`` `s$x ``), often one a database holds, which only
-    /// running the code loads, or what `` key`a `` looks up, `()` if nothing.
+    /// running the code loads, what `` key`a `` looks up, `()` if nothing, or
+    /// an unqualified one q applies (`` value`f ``), in its caller's namespace.
     Unchecked,
 }
 

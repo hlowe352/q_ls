@@ -99,10 +99,12 @@ mod tests {
         "«».n.f:{x}; `».n.f each 1 2; `».n.f@'1 2; `».n.f'[1 2]; each[`».n.f;1 2]",
         // ...which applies its function to a symbol that is data
         "«».n.f:{x}; @[count;`.n.f;0]; .[value;(`.n.f;2);0]; @[value;(2;`.n.f);0]; @[{x};0;`.n.f]",
-        // ...not one it passes as data, nor an unqualified one
+        // ...not one it passes as data
         "«».n.f:{x}; (`.n.f;`); g[`.n.f]; `.n.f`.n.g 2; value(2;`.n.f); `.n.f+2",
         "«».n.f:{x}; value[`d] `.n.f; value[`d](`.n.f;`x)",
-        "«»f:{x}; `f[2]; value `f; @[value;`f;0]",
+        // ...an unqualified one in the namespace current there, as for `upsert`
+        "«»f:{x}; `»f[2]; value `»f; @[value;`»f;0]; `»f@2; `»f . (2;3); `»f each 1 2; `f`g; (`f;2); g`f",
+        "f:1\n\\d .n\n«»f:@[value;`»f;1]\ng:{`»f 0}\n\\d .\nvalue`».n.f; value`f",
         // A function that takes a table by name, however it is applied
         "«»t:x; `a xasc`»t; xdesc[`a;`»t]; `a xkey`»t; 1!`»t; 0!(`»t); (`a xasc)`»t; (`a xasc)each`u`»t; (`a xasc/:)`u`»t; xasc[`a]each`u`»t; .[xasc;(`a;`»t)]",
         "«»t:x; cols`»t; meta[`»t]; keys`»t; key`»t; fkeys`»t; cols@`»t; @[cols;`»t;0]; cols each`u`»t; save`»t; rsave`»t; `:d dsave`»t; save`u`»t; save(`u;`»t); save enlist`»t; `:d dsave`»t`u; .Q.v`»t; .Q.V`»t",
@@ -121,7 +123,7 @@ mod tests {
         "«».n.s:`a; `».n.s$`a",
         // ...but a type's name is a cast, and a symbol keys a dictionary
         "«»int:`a; `int$2.5; `int`int2$1 2",
-        "«»s:`a; `s`u!0 1; `s!([a:1]); `s!`a`b!1 2; `s!(`a`b!1 2); `s!d:([a:1]); `s!([k:1 2]v:3 4); `s$[1b;2;3]; `a$`s; x!`s",
+        "«»s:`a; `s`u!0 1; `s!([a:1]); `s!`a`b!1 2; `s!(`a`b!1 2); `s!d:([a:1]); `s!([k:1 2]v:3 4); `»s$[1b;2;3]; `a$`s; x!`s",
         // Qualified and bare forms are the same symbol
         "\\d .cache\n»cache:1\nf:{exec size from »cache}\n\\d .\nshow «».cache.cache",
         "\\d .cache\n«»cache:1\nf:{if[1b; exec size from »cache; 0]}",

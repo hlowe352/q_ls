@@ -57,9 +57,13 @@ pub(super) fn named_symbol(
             ns: root.then(SmolStr::default),
         });
     }
-    // Only a qualified symbol names one global wherever it runs.
-    let role = if let Some(role) = applied.filter(|_| name.starts_with('.')) {
-        role
+    let role = if let Some(role) = applied {
+        // The caller's namespace decides which global an unqualified one is.
+        if name.starts_with('.') {
+            role
+        } else {
+            Role::Unchecked
+        }
     } else if ast::outer(lit)?.kind() == SyntaxKind::FromClause {
         Role::Use
     } else {
