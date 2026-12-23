@@ -7,7 +7,7 @@ use tower_lsp_server::ls_types::{Diagnostic, Uri, WorkspaceEdit};
 
 use crate::config::Configs;
 use crate::document::Document;
-use crate::scan::{read_q_file, scanned, watched_outside};
+use crate::scan::{find_git_root, read_q_file, scanned, watched_outside};
 use crate::workspace_index::{WorkspaceIndex, file_path};
 
 /// An indexed root: a workspace folder's git root (or the folder, outside
@@ -49,6 +49,16 @@ pub(crate) struct Scan {
     pub(crate) root: PathBuf,
     pub(crate) id: u64,
     pub(crate) skip: Vec<PathBuf>,
+}
+
+/// What [`State::reread`] did.
+pub(crate) struct Reread {
+    /// A config or a file of the index may have changed.
+    pub(crate) changed: bool,
+    /// The load status of each config read.
+    pub(crate) statuses: Vec<String>,
+    /// The scans to run.
+    pub(crate) scans: Vec<Scan>,
 }
 
 #[derive(Default)]
@@ -317,10 +327,101 @@ impl State {
         Some((uri.clone(), diags, Some(doc.version())))
     }
 
+    /// Open `doc` at `uri`; the scan of its git root, if it lies outside
+    /// every root.
+    pub(crate) fn open(&mut self, uri: Uri, doc: Document) -> Option<Scan> {
+        let path = file_path(&uri).filter(|path| self.root_of(path).is_none());
+        self.open.insert(uri.clone());
+        self.index.insert(uri, doc);
+        self.add_root(find_git_root(&path?)?, None)
+    }
+
+    /// Close the file `uri`. Where a scan would find it, it is indexed as it
+    /// is on disk, without the edits never saved; elsewhere it goes.
+    pub(crate) fn close(&mut self, uri: &Uri) {
+        self.open.remove(uri);
+        match file_path(uri) {
+            Some(path) => {
+                let found = scanned(self.by_root([path.clone()])).contains(&path);
+                self.reload(uri.clone(), &path, found)
+            }
+            None => self.index.remove(uri),
+        };
+    }
+
+    /// Read again what changed on disk at `uris`: a `.q-ls.json` in a root
+    /// reloads that config, or is forgotten where a scan would not find its
+    /// directory; a `.q` file not open is re-read, or dropped where a scan
+    /// would not find it: the disk says which. An ignore file scans again
+    /// each root it can change, within it or read from outside it. A library
+    /// a config now names is scanned, one none names any more goes.
+    pub(crate) fn reread(&mut self, uris: impl IntoIterator<Item = Uri>) -> Reread {
+        // An atomic save reports a file twice (deleted, created): each
+        // config loads once, each file is read once, and each root a changed
+        // ignore file can change is scanned again once.
+        let mut configs = BTreeSet::new();
+        let mut files = HashMap::new();
+        let mut ignores = BTreeSet::new();
+        let mut touched = Vec::new();
+        for uri in uris {
+            let Some(path) = file_path(&uri) else {
+                continue;
+            };
+            touched.push(path.clone());
+            if path.ends_with(".q-ls.json") {
+                configs.extend(path.parent().map(Path::to_path_buf));
+            } else if path.ends_with(".gitignore") || path.ends_with(".ignore") {
+                ignores.extend(path.parent().map(Path::to_path_buf));
+            } else if path.ends_with(".git/info/exclude") {
+                // A repository's excludes apply from its root.
+                ignores.extend(path.ancestors().nth(3).map(Path::to_path_buf));
+            } else {
+                files.insert(uri, path);
+            }
+        }
+        // One walk per root decides the whole batch.
+        let paths = (configs.iter())
+            .chain(&ignores)
+            .chain(files.values())
+            .cloned();
+        let found = scanned(self.by_root(paths));
+        let mut changed = false;
+        let mut statuses = Vec::new();
+        for dir in &configs {
+            if self.root_of(dir).is_none() {
+                continue;
+            }
+            changed = true;
+            self.record_read(dir);
+            if found.contains(dir) {
+                statuses.push(self.configs.load(dir));
+            } else {
+                self.configs.forget(dir);
+            }
+        }
+        for (uri, path) in files {
+            if !self.open.contains(&uri) {
+                changed |= self.reload(uri, &path, found.contains(&path));
+            }
+        }
+        // An ignore file in a directory no scan enters changes nothing.
+        let ignores: Vec<PathBuf> = ignores
+            .into_iter()
+            .filter(|dir| found.contains(dir))
+            .collect();
+        let mut scans = self.rescan(&ignores, &touched);
+        scans.extend(self.settle());
+        Reread {
+            changed,
+            statuses,
+            scans,
+        }
+    }
+
     /// Index the closed file `uri` as it is on disk at `path`, if a scan
     /// `found` it and would index it, or drop it; whether the index
     /// changed.
-    pub(crate) fn reload(&mut self, uri: Uri, path: &Path, found: bool) -> bool {
+    fn reload(&mut self, uri: Uri, path: &Path, found: bool) -> bool {
         self.record_read(path);
         match read_q_file(path).filter(|_| found) {
             Some((_, doc)) => {
