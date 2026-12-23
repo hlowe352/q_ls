@@ -138,18 +138,19 @@ impl QLanguageServer {
     /// Run `scans` in the background, all at once ([`Self::index_root`]),
     /// and those their configs start in turn.
     fn index_roots(&self, scans: impl IntoIterator<Item = Scan>) {
-        let index = |scan| {
-            let server = self.clone();
-            async move { server.index_root(scan).await }
-        };
-        let mut running: JoinSet<Vec<Scan>> = scans.into_iter().map(index).collect();
+        let mut scans: Vec<Scan> = scans.into_iter().collect();
         let server = self.clone();
         tokio::spawn(async move {
-            while let Some(more) = running.join_next().await {
-                for scan in more.unwrap_or_default() {
+            let mut running = JoinSet::new();
+            loop {
+                for scan in scans {
                     let server = server.clone();
                     running.spawn(async move { server.index_root(scan).await });
                 }
+                let Some(more) = running.join_next().await else {
+                    break;
+                };
+                scans = more.unwrap_or_default();
             }
         });
     }

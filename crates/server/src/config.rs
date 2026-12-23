@@ -14,9 +14,8 @@ pub struct Config {
     /// reference" warnings.
     /// Useful for names assigned dynamically (e.g. via `@[.proc;...]`).
     pub suppress_unresolved: BTreeSet<String>,
-    /// Directories of code the project loads: written relative to the
-    /// config's directory, and once loaded, the root to index for each that
-    /// exists ([`library_root`]).
+    /// Directories of code the project loads, as written: relative to the
+    /// config's directory ([`Self::library_roots`]).
     pub libraries: Vec<PathBuf>,
 }
 
@@ -30,17 +29,12 @@ impl Config {
             return (None, format!("q-ls: no config file at {}", path.display()));
         };
         match serde_json::from_str::<Self>(&text) {
-            Ok(mut cfg) => {
-                let libraries = cfg.libraries.iter().map(|lib| resolve(dir, lib));
-                let (found, missing): (Vec<_>, _) = libraries.partition(|lib| lib.is_dir());
-                cfg.libraries = found.iter().map(|lib| library_root(dir, lib)).collect();
+            Ok(cfg) => {
+                let (libraries, missing) = cfg.library_roots(dir);
                 let names = listed(&cfg.suppress_unresolved, String::to_string);
                 let path = path.display();
                 let mut status = format!("q-ls: loaded {path} (suppress_unresolved: {names}");
-                for (key, dirs) in [
-                    ("libraries", &cfg.libraries),
-                    ("libraries not found", &missing),
-                ] {
+                for (key, dirs) in [("libraries", &libraries), ("libraries not found", &missing)] {
                     if !dirs.is_empty() {
                         let dirs = listed(dirs, |dir| dir.display().to_string());
                         status.extend(["; ", key, ": ", &dirs]);
@@ -57,6 +51,15 @@ impl Config {
                 ),
             ),
         }
+    }
+
+    /// The [root](library_root) of each library that exists, for `dir`'s
+    /// config, and the libraries that don't.
+    fn library_roots(&self, dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let libraries = self.libraries.iter().map(|lib| resolve(dir, lib));
+        let (found, missing): (Vec<_>, _) = libraries.partition(|lib| lib.is_dir());
+        let roots = found.iter().map(|lib| library_root(dir, lib)).collect();
+        (roots, missing)
     }
 }
 
@@ -127,11 +130,12 @@ impl Configs {
         self.0.retain(|dir, _| keep(dir));
     }
 
-    /// The libraries named by the configs of the directories `of` accepts.
-    pub fn libraries(&self, of: impl Fn(&Path) -> bool) -> impl Iterator<Item = &PathBuf> {
+    /// The roots of the libraries that the configs of the directories `of`
+    /// accepts name, as the disk now has them.
+    pub fn library_roots(&self, of: impl Fn(&Path) -> bool) -> impl Iterator<Item = PathBuf> {
         (self.0.iter())
             .filter(move |(dir, _)| of(dir))
-            .flat_map(|(_, config)| &config.libraries)
+            .flat_map(|(dir, config)| config.library_roots(dir).0)
     }
 
     /// The config of `file`: the nearest above it, else the defaults. Of
@@ -183,7 +187,9 @@ mod tests {
         );
         std::fs::write(&file, json).unwrap();
         let (cfg, status) = Config::load(&dir);
-        assert_eq!(cfg.unwrap().libraries, [dir.clone(), dir.clone()]);
+        let (roots, missing) = cfg.unwrap().library_roots(&dir);
+        assert_eq!(roots, [dir.clone(), dir.clone()]);
+        assert_eq!(missing, [dir.join("gone")]);
         let shown = dir.display();
         let want = format!("; libraries: {shown}, {shown}; libraries not found: {shown}/gone)");
         assert!(status.ends_with(&want), "{status}");
@@ -195,8 +201,8 @@ mod tests {
         let app = dir.join("app");
         let json = r#"{"libraries": ["lib", "../other/code"]}"#;
         std::fs::write(app.join(".q-ls.json"), json).unwrap();
-        let libraries = Config::load(&app).0.unwrap().libraries;
-        assert_eq!(libraries, [app.join("lib"), dir.join("other")]);
+        let (roots, _) = Config::load(&app).0.unwrap().library_roots(&app);
+        assert_eq!(roots, [app.join("lib"), dir.join("other")]);
 
         std::fs::write(&file, "not json").unwrap();
         let (cfg, status) = Config::load(&dir);

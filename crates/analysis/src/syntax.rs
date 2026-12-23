@@ -11,9 +11,6 @@ pub fn tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> + use<> {
 
 pub use q_parser::first_token;
 
-/// The verbs that compare, each giving booleans.
-pub const COMPARISONS: &[&str] = &["=", "<>", "<", ">", "<=", ">=", "~", "in", "within", "like"];
-
 /// Is `node` one of `words` alone: a name or a verb, not `value[d]`?
 #[must_use]
 pub fn word(node: &SyntaxNode, words: &[&str]) -> bool {

@@ -7,7 +7,7 @@ use tower_lsp_server::ls_types::{Diagnostic, Uri};
 
 use crate::config::Configs;
 use crate::document::Document;
-use crate::scan::{read_q_file, watched_outside};
+use crate::scan::{read_q_file, scanned, watched_outside};
 use crate::workspace_index::{WorkspaceIndex, file_path};
 
 /// An indexed root: a workspace folder's git root (or the folder, outside
@@ -65,7 +65,7 @@ impl State {
     /// The innermost root containing `path`: of the roots that are its
     /// prefixes, the greatest.
     pub(crate) fn root_of(&self, path: &Path) -> Option<&Path> {
-        innermost(&self.roots, path)
+        innermost(self.roots.keys(), path)
     }
 
     /// `paths` grouped by the innermost root containing each; a path in
@@ -158,22 +158,34 @@ impl State {
     }
 
     /// Make the roots those the client's folders and opened files keep and,
-    /// from them on, the libraries the configs in a kept root name. The
-    /// closed files and configs of a root that goes go with it, and a root
-    /// holding it scans again, as that root's scan skipped them. The scans
-    /// to run: those, and the new roots'.
+    /// from them on, the libraries the configs in a kept root name, but for
+    /// one that the scan of a root kept before it finds. The closed
+    /// files and configs of a root that goes go with it, and a root holding
+    /// it scans again, as that root's scan skipped them. The scans to run:
+    /// those, and the new roots'.
     pub(crate) fn settle(&mut self) -> Vec<Scan> {
         let mut kept: BTreeSet<PathBuf> = (self.roots.iter())
             .filter(|(_, root)| root.opened || !root.folders.is_empty())
             .map(|(path, _)| path.clone())
             .collect();
         loop {
-            let held = |dir: &Path| innermost(&self.roots, dir).is_some_and(|r| kept.contains(r));
-            let named: BTreeSet<PathBuf> = self.configs.libraries(held).cloned().collect();
-            if named.is_subset(&kept) {
+            let held =
+                |dir: &Path| innermost(self.roots.keys(), dir).is_some_and(|r| kept.contains(r));
+            let named: BTreeSet<PathBuf> = (self.configs.library_roots(held))
+                .filter(|library| !kept.contains(library))
+                .collect();
+            let before = kept.len();
+            // In order, so a library comes before those inside it.
+            for library in named {
+                let holder = innermost(kept.iter(), &library).map(Path::to_path_buf);
+                let group = holder.map(|root| (root, vec![library.clone()]));
+                if !scanned(group.into_iter().collect()).contains(&library) {
+                    kept.insert(library);
+                }
+            }
+            if kept.len() == before {
                 break;
             }
-            kept.extend(named);
         }
         let gone: Vec<PathBuf> = (self.roots.keys())
             .filter(|root| !kept.contains(*root))
@@ -182,7 +194,7 @@ impl State {
         if !gone.is_empty() {
             let roots = &self.roots;
             drop_closed(&mut self.index, &self.open, &mut self.configs, |path| {
-                innermost(roots, path).is_some_and(|root| kept.contains(root))
+                innermost(roots.keys(), path).is_some_and(|root| kept.contains(root))
             });
         }
         self.roots.retain(|root, _| kept.contains(root));
@@ -220,7 +232,7 @@ impl State {
         let skip = r.skip.clone();
         let roots = &self.roots;
         let own = |path: &Path| {
-            innermost(roots, path) == Some(root)
+            innermost(roots.keys(), path) == Some(root)
                 && !read.contains(path)
                 && !skip.iter().any(|s| path.starts_with(s))
         };
@@ -317,9 +329,11 @@ fn inside(roots: &BTreeMap<PathBuf, Root>, root: &Path) -> Vec<PathBuf> {
 
 /// The innermost of `roots` containing `path`: of those that are its
 /// prefixes, the greatest.
-fn innermost<'a>(roots: &'a BTreeMap<PathBuf, Root>, path: &Path) -> Option<&'a Path> {
+fn innermost<'a>(
+    roots: impl DoubleEndedIterator<Item = &'a PathBuf>,
+    path: &Path,
+) -> Option<&'a Path> {
     roots
-        .keys()
         .rev()
         .find(|r| path.starts_with(r))
         .map(PathBuf::as_path)
@@ -328,6 +342,7 @@ fn innermost<'a>(roots: &'a BTreeMap<PathBuf, Root>, path: &Path) -> Option<&'a 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scan::scan;
 
     fn roots(scans: &[Scan]) -> Vec<&Path> {
         scans.iter().map(|scan| scan.root.as_path()).collect()
@@ -419,34 +434,57 @@ mod tests {
         std::fs::remove_dir_all(&t).unwrap();
     }
 
-    /// Libraries inside the project, which ignores them, go too once it names
-    /// none, though they name each other or themselves.
+    /// Libraries inside the project are roots of their own only where it
+    /// ignores them, and go once it names none, though they name each other
+    /// and themselves.
     #[test]
-    fn libraries_in_their_project_go_with_their_name() {
-        let app = std::env::temp_dir().join(format!("q-ls-vendored-{}", std::process::id()));
-        let (a, b) = (app.join("vendor/a"), app.join("vendor/b"));
-        for (dir, library) in [(&app, "vendor/a"), (&a, "../b"), (&b, "../a")] {
-            std::fs::create_dir_all(a.parent().unwrap().join("b")).unwrap();
+    fn libraries_inside_their_project() {
+        let app = std::env::temp_dir().join(format!("q-ls-inside-{}", std::process::id()));
+        let [a, b, c, d] = ["vendor/a", "vendor/b", "c", "d"].map(|dir| app.join(dir));
+        let config = |dir: &Path, libraries: &[&str]| {
             std::fs::create_dir_all(dir).unwrap();
-            let json = format!(r#"{{"libraries": ["{library}", "."]}}"#);
+            let json = serde_json::json!({ "libraries": libraries }).to_string();
             std::fs::write(dir.join(".q-ls.json"), json).unwrap();
-        }
+        };
+        config(&app, &["vendor/a", "."]);
+        config(&a, &["../b", "."]);
+        config(&b, &["../a", "."]);
+        config(&c, &["../d", "."]);
+        config(&d, &["../c", "."]);
+        std::fs::write(a.join("a.q"), "a:1").unwrap();
+        let ignore = |text: &str| std::fs::write(app.join(".ignore"), text).unwrap();
+        ignore("vendor/\n");
+        // How many scans run, until none starts another.
         let run = |st: &mut State, mut scans: Vec<Scan>| {
-            while let Some(scan) = scans.pop() {
-                let configs = std::slice::from_ref(&scan.root);
-                let landed = st.add_indexed(&scan.root, scan.id, vec![], configs);
+            let mut count = 0;
+            while let Some(Scan { root, id, skip }) = scans.pop() {
+                count += 1;
+                assert!(count < 10, "scans without end");
+                let (files, configs) = scan(&root, skip);
+                let landed = st.add_indexed(&root, id, files, &configs);
                 scans.extend(landed.map_or_default(|(_, more)| more));
             }
+            count
         };
         let mut st = State::default();
-        let scan = st.add_root(app.clone(), Some(app.clone())).unwrap();
-        run(&mut st, vec![scan]);
+        let first = st.add_root(app.clone(), Some(app.clone())).unwrap();
+        assert_eq!(run(&mut st, vec![first]), 3);
         assert_eq!(st.roots.keys().collect::<Vec<_>>(), [&app, &a, &b]);
-        std::fs::write(app.join(".q-ls.json"), "{}").unwrap();
+        assert_eq!(st.index.files().count(), 1);
+        // The project's scan finds them once it no longer ignores them.
+        for (text, want) in [("", vec![&app]), ("vendor/\n", vec![&app, &a, &b])] {
+            ignore(text);
+            let mut scans = st.rescan(std::slice::from_ref(&app), &[]);
+            scans.extend(st.settle());
+            run(&mut st, scans);
+            assert_eq!(st.roots.keys().collect::<Vec<_>>(), want);
+            assert_eq!(st.index.files().count(), 1);
+        }
+        config(&app, &[]);
         st.configs.load(&app);
         let scans = st.settle();
         assert_eq!(roots(&scans), [&app]);
-        run(&mut st, scans);
+        assert_eq!(run(&mut st, scans), 1);
         assert_eq!(st.roots.keys().collect::<Vec<_>>(), [&app]);
         std::fs::remove_dir_all(&app).unwrap();
     }

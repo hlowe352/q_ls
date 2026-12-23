@@ -116,8 +116,9 @@ submodule can keep its own:
 
 It can also name the directories of code the project loads from elsewhere,
 relative to its own, for both the server and `q-ls check`. Each is indexed as
-a workspace folder is, with its own `.q-ls.json`, so names resolve there
-(save the config again once a missing one exists):
+a workspace folder is, with its own `.q-ls.json`, so names resolve there; one
+inside the project needs naming only if the project ignores it (save the
+config again once a missing one exists outside it, or ignored):
 
 ```json
 { "libraries": ["../TorQ"] }

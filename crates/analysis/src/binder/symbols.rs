@@ -25,8 +25,9 @@ pub(super) struct NamedSymbol {
 /// [functional amend](amended) changes. For `set`, which replaces the value
 /// (`upsert` and `insert` add rows), and an amend that replaces it whole,
 /// also the value. The list a `?` or a `.Q` function [enumerates](is_domain)
-/// over is one in the root, wherever the code runs. `` `. `` and `` `.. `` name no global. `application` is the
-/// one `lit` is a part of, and `applied` its role if q [applies](applied) it.
+/// over is one in the root, wherever the code runs. `` `. `` and `` `.. ``
+/// name no global. `application` is the one `lit` is a part of, and
+/// `applied` its role if q [applies](applied) it.
 pub(super) fn named_symbol(
     lit: &SyntaxNode,
     application: Option<&(Application, Place)>,

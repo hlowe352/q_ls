@@ -42,7 +42,8 @@ pub fn check(path: &Path) -> io::Result<Vec<String>> {
         }
     }
     let (index, configs) = (&state.index, &state.configs);
-    // A library under `path` is a root of its own, checked by itself.
+    // A library under `path` that its project ignores is a root of its own,
+    // checked by itself.
     let root = state.root_of(&path);
     let mut files: Vec<_> = index
         .files()

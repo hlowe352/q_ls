@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use q_analysis::binder::{Role, Symbol, namespace_change};
 use q_analysis::builtins::is_builtin;
-use q_analysis::syntax::{COMPARISONS, code_range, first_token, in_row_context, word};
+use q_analysis::syntax::{code_range, first_token, in_row_context, word};
 use q_parser::ast::{
     Application, Assign, Binary, Call, Command, Lambda, Literal, command_argument, is_literal,
     name_of, slots, symbols, unparen,
@@ -127,6 +127,9 @@ fn load_command(_: &Source, node: &SyntaxNode) -> Option<Hit> {
     Some(Hit::new(range, message).fixed_by(fix))
 }
 
+/// The verbs that compare, each giving booleans.
+const COMPARISONS: &[&str] = &["=", "<>", "<", ">", "<=", ">=", "~", "in", "within", "like"];
+
 /// `node` as a dyadic use of one of `verbs`.
 fn binary_of(node: &SyntaxNode, verbs: &[&str]) -> Option<Binary> {
     Binary::cast(node.clone()).filter(|b| b.verb_token().is_some_and(|v| verbs.contains(&v.text())))
@@ -243,8 +246,7 @@ fn assignment_as_condition(_: &Source, node: &SyntaxNode) -> Option<Hit> {
 /// `xcol`, that holds one of q's words: the table is made, but a query reads
 /// the word and not the column (`select div from t` is `'rank`). q itself
 /// rejects one in a table written out (`([]div:1 2)`). A query does read
-/// a column named `do`, `if` or `while`, which have no value. A table made
-/// to be JSON is named for its reader, and no query reads it.
+/// a column named `do`, `if` or `while`, which have no value.
 fn reserved_column(_: &Source, node: &SyntaxNode) -> Option<Hit> {
     let names = if let Some(dictionary) = argument_of(node, "flip") {
         binary_of(&dictionary, &["!"])?.left()?
@@ -263,8 +265,7 @@ fn reserved_column(_: &Source, node: &SyntaxNode) -> Option<Hit> {
         .filter(|name| has_value(name) || matches!(name.as_str(), "by" | "from"))
         .map(|name| format!("`{name}`"))
         .collect();
-    let json = |n: SyntaxNode| argument_of(&n, ".j.j").is_some();
-    if reserved.is_empty() || node.ancestors().skip(1).any(json) {
+    if reserved.is_empty() {
         return None;
     }
     let message = format!(
@@ -620,7 +621,7 @@ mod tests {
         ("(`a`b!`c`max)xcol([]a:1 2;b:3 4)", &["`c`max"]),
         ("xcol[`a`div]([]a:1 2;b:3 4)", &["`a`div"]), ("xcol[`a`div]each ts", &["`a`div"]),
         ("flip `from`to!(1 2;3 4)", &["`from`to"]),
-        (".j.j enlist`a`b!(flip`text`type!(1 2;3 4);5)", &[]),
+        (".j.j select type from flip`a`type!(1 2;3 4)", &["`a`type"]),
         ("flip `a`b!(1 2;3 4)", &[]), ("flip `do`if`while!(1 2;3 4;5 6)", &[]),
         ("(`count`b!`c`d)xcol flip(`count`b)!(1 2;3 4)", &["(`count`b)"]),  // renamed since
         ("`a`div!1 2", &[]), ("flip(1 2;3 4)", &[]), ("`a`div xcols t", &[]),
