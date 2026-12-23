@@ -323,6 +323,7 @@ mod tests {
     #[rustfmt::skip]
     const FIXES: &[(&str, &str, &str, &str)] = &[
         (LAYOUT, "f:{[x]\n  g x;\n      h x}", "f:{[x]\n    g x;\n    h x\n  }", "f:{[x]\n    g x;\n    h x\n  }"),
+        (LAYOUT, "f:{[x]\n/ a\n  /\n  g x;\n  / b\n  }", "f:{[x]\n    / a\n    /\n    g x;\n    / b\n  }", "f:{[x]\n    / a\n    /\n    g x;\n    / b\n  }"),
         (LAYOUT, "a:1\nf:{\n    1\n  }\n\n\nc:3", "a:1\n\nf:{\n    1\n  }\n\nc:3", "a:1\n\nf:{\n    1\n  }\n\nc:3"),
         (LAYOUT, "a:1\n/ why\nf:{\n    1\n  }", "a:1\n\n/ why\nf:{\n    1\n  }", "a:1\n\n/ why\nf:{\n    1\n  }"),
         (LAYOUT, "a:1\n\n/ x\n\n/ why\nf:{\n    1\n  }", "a:1\n\n/ x\n\n/ why\nf:{\n    1\n  }", "a:1\n\n/ x\n\n/ why\nf:{\n    1\n  }"), // two blank lines around a comment: no fix
@@ -400,6 +401,7 @@ mod tests {
         (LOAD, "\\l a.q\u{a0}", "\\l a.q\u{a0}", "\\l a.q\u{a0}"), // part of the name
         (LOAD, "\\l a.q / why", "\\l a.q / why", "\\l a.q / why"), // a comment stays
         ("[layout]\nindent = 0", "f:{\n  1\n  }", "f:{\n  1\n  }", "f:{\n  1\n  }"), // never to column 0
+        ("[layout]\nindent = 0", "f:{\n  /\n  1\n  }", "f:{\n  /\n  1\n  }", "f:{\n  /\n  1\n  }"), // ...where `/` opens a block
     ];
 
     #[test]
