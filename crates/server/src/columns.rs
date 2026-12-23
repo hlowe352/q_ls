@@ -56,6 +56,19 @@ pub fn column(
     if spelled || BUILT_IN.contains(&name) {
         return Some(Column::Possible);
     }
+    made(doc, workspace, node, name)
+}
+
+/// [`column`], from only the code that makes the table, not from where else
+/// code spells a column `name`.
+pub fn made(
+    doc: &Document,
+    workspace: &WorkspaceIndex,
+    node: &SyntaxNode,
+    name: &str,
+) -> Option<Column> {
+    let clause = node.ancestors().find(|n| is_query_clause(n.kind()))?;
+    let table = clause.ancestors().find_map(Query::cast)?.from()?;
     let mut origin = Origin {
         workspace,
         name,

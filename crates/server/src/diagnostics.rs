@@ -8,7 +8,7 @@ use crate::config::Config;
 use crate::document::Document;
 use crate::syntax::{code_range, first_token, lambda_at};
 use crate::workspace_index::WorkspaceIndex;
-use q_parser::ast::{self, Application, Binary, Call, Place, Query, name_of, outer, unparen};
+use q_parser::ast::{self, Application, Arg, Binary, Call, Place, Query, name_of, outer, unparen};
 use q_parser::execution::compile_order;
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken};
 use std::collections::{HashMap, HashSet};
@@ -241,8 +241,9 @@ struct Excess<'a> {
     lambda: u32,
     rank: usize,
     given: usize,
-    /// Whether `'` applies it, which on empty lists never calls it.
-    each: bool,
+    /// Whether `'` applies it to what may be empty lists, on which it never
+    /// calls it.
+    maybe_uncalled: bool,
 }
 
 /// The lambda that `node` applies to more arguments than it takes, however
@@ -263,11 +264,15 @@ fn excess<'a>(
         return None;
     }
     let mut function = application.function;
-    let outermost = ast::derived(&function).map(|(_, iterator)| iterator);
+    let outermost = ast::derived(&function);
     let waits = own_call(&function).as_ref() != Some(node) || outermost.is_some();
     if waits && application.args.iter().any(Option::is_none) {
         return None;
     }
+    let maybe_uncalled = outermost.is_some_and(|(f, iterator)| {
+        let nested = f.kind() == SyntaxKind::AdverbExpr;
+        iterator == SyntaxKind::Each && (nested || !pairs_items(&application.args))
+    });
     while let Some((f, iterator)) = ast::derived(&function) {
         if !matches!(
             iterator,
@@ -291,8 +296,16 @@ fn excess<'a>(
         lambda,
         rank,
         given,
-        each: outermost == Some(SyntaxKind::Each),
+        maybe_uncalled,
     })
+}
+
+/// Are `args` all lists written out, of one length and not empty? `'` then
+/// surely calls its function; for other lengths q signals `'length`.
+fn pairs_items(args: &[Option<Arg>]) -> bool {
+    let mut counts = args.iter().map(|a| a.as_ref()?.node().and_then(ast::count));
+    let first = counts.next().flatten();
+    first.is_some_and(|n| n > 0) && counts.all(|n| n == first)
 }
 
 /// The call of `function` by its brackets: `f[1;]` for the `f` of `f[1;]2`.
@@ -302,7 +315,7 @@ fn own_call(function: &SyntaxNode) -> Option<SyntaxNode> {
 
 /// Each application of a function to more arguments than it takes
 /// ([`excess`]), where q signals `'rank`: an error, but a warning under `'`,
-/// which gets by on empty lists. The message names a `y` or `z` that its
+/// which gets by on empty lists, unless they surely aren't. The message names a `y` or `z` that its
 /// lambda reads only in a query, as that is likely why.
 fn rank_errors<'a>(
     doc: &'a Document,
@@ -320,7 +333,7 @@ fn rank_errors<'a>(
             .and_then(|c| c.arg_list())
             .map_or_else(|| code_range(&node), |list| list.text_range());
         let Excess { rank, given, .. } = found;
-        let (severity, unless) = if found.each {
+        let (severity, unless) = if found.maybe_uncalled {
             (DiagnosticSeverity::WARNING, " unless the lists are empty")
         } else {
             (DiagnosticSeverity::ERROR, "")
@@ -350,8 +363,18 @@ fn called_projection_warnings<'a>(
     workspace: &'a WorkspaceIndex,
 ) -> impl Iterator<Item = Diagnostic> + 'a {
     let root = doc.parse().syntax();
-    // What to say of each lambda, by its document and start.
-    let mut messages: HashMap<(*const Document, u32), Option<String>> = HashMap::new();
+    // Whether nothing says what each lambda's name is, by its document and
+    // start: many calls may be of one lambda.
+    let mut unknowns: HashMap<(*const Document, u32), bool> = HashMap::new();
+    // Whether each name may be a column, as some file spells or selects one:
+    // asked once, as many lambdas may read it.
+    let mut columns: HashMap<&str, bool> = HashMap::new();
+    let mut is_column = move |text: &'a str| {
+        *columns.entry(text).or_insert_with(|| {
+            let mut docs = workspace.files().map(|(_, d)| d).chain([doc]);
+            docs.any(|d| d.bindings().selects(text) || !d.bindings().columns(text).is_empty())
+        })
+    };
     root.descendants().filter_map(move |node| {
         let call = Application::cast(iterated(&node)?).filter(|a| !a.trapped)?;
         let mut message = None;
@@ -360,17 +383,23 @@ fn called_projection_warnings<'a>(
             if call.args.len() != rank || !call.fills(rank) {
                 return None;
             }
-            let said = messages
+            let name = of.bindings().untaken_in(lambda)?;
+            let text = &of.text()[name.range];
+            let unknown = *unknowns
                 .entry((ptr::from_ref(of), lambda))
                 .or_insert_with(|| {
-                    let name = of.bindings().untaken_in(lambda)?;
-                    let text = &of.text()[name.range];
-                    let column = of.bindings().selects(text)
-                        || workspace.files().any(|(_, d)| d.bindings().selects(text))
-                        || untaken_column(of, workspace, name)? == Column::Possible;
-                    (!column).then(|| untaken_message(text, rank))
+                    let made = || {
+                        let node = name_node(of, name.range.start().into())?;
+                        columns::made(of, workspace, &node, text)
+                    };
+                    !is_column(text)
+                        && !untaken_defined(of, workspace, name)
+                        && made().is_some_and(|column| column != Column::Possible)
                 });
-            message = Some(said.clone()?);
+            if !unknown {
+                return None;
+            }
+            message.get_or_insert_with(|| untaken_message(text, rank));
         }
         let message = message?;
         if in_changed_namespace(doc, workspace, &call.function) {
@@ -455,24 +484,19 @@ fn clause_namespace_warnings<'a>(
     })
 }
 
-/// Whether `name`, one [untaken](crate::binder::Bindings::untaken), may be
-/// the table's [column](columns::column). `None` where the workspace defines
-/// its global, here or in the root (the clause reads the namespace it runs
-/// in).
-fn untaken_column(doc: &Document, workspace: &WorkspaceIndex, name: &Name) -> Option<Column> {
+/// Does the workspace define the global of `name`, one
+/// [untaken](crate::binder::Bindings::untaken), here or in the root (the
+/// clause reads the namespace it runs in)?
+fn untaken_defined(doc: &Document, workspace: &WorkspaceIndex, name: &Name) -> bool {
     let text = &doc.text()[name.range];
     let (Symbol::Global(symbol) | Symbol::Local { name: symbol, .. }) = &name.symbol;
-    if [symbol, text].iter().any(|g| workspace.is_defined(doc, g)) {
-        return None;
-    }
-    let node = name_node(doc, name.range.start().into())?;
-    columns::column(doc, workspace, &node, text)
+    [symbol, text].iter().any(|g| workspace.is_defined(doc, g))
 }
 
 /// Warn on a `y` or `z` that a lambda with no signature reads only in qSQL
 /// clauses: q takes no parameter from a clause, so the lambda takes fewer
 /// arguments, and the clause reads a column or a global. Silent unless it
-/// is surely neither ([`untaken_column`]).
+/// is surely neither ([`untaken_defined`], [`columns::column`]).
 fn clause_parameter_warnings<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
@@ -481,7 +505,12 @@ fn clause_parameter_warnings<'a>(
     bindings.names().iter().filter_map(move |name| {
         let start = name.range.start();
         let rank = bindings.untaken(start.into())?;
-        (untaken_column(doc, workspace, name)? == Column::Never).then(|| {
+        if untaken_defined(doc, workspace, name) {
+            return None;
+        }
+        let node = name_node(doc, start.into())?;
+        let column = columns::column(doc, workspace, &node, &doc.text()[name.range])?;
+        (column == Column::Never).then(|| {
             diagnostic(
                 doc,
                 start.into(),
@@ -838,6 +867,34 @@ mod tests {
         "g''[enlist();enlist()]",
     ];
 
+    /// `(an application of g:{x+1} under an outer `'`, whether q surely
+    /// signals `'rank`)`.
+    #[rustfmt::skip]
+    const EACH_SURE: &[(&str, bool)] = &[
+        ("g'[1 2;3 4]", true), ("1 2 g' 3 4", true), ("g'[1 2;]3 4", true), ("g'[(1;2);enlist[3],4]", false),
+        ("g'[(a;b);1 2]", true), ("g'[enlist 1;enlist 2]", true),
+        ("g'[a;b]", false), ("g'[1 2;b]", false), ("g'[1 2;1 2 3]", false), // may be empty, or 'length
+        ("g''[(();());(();())]", false), ("g'/:[();()]", true),
+    ];
+
+    #[test]
+    fn each_sure() {
+        for (form, sure) in EACH_SURE {
+            let doc = Document::new(format!("g:{{x+1}}; a:b:1 2; {form}"), 0);
+            let got: Vec<_> =
+                compute_diagnostics(&doc, &WorkspaceIndex::default(), &Config::default())
+                    .into_iter()
+                    .map(|d| (d.message.contains("unless"), d.severity.unwrap()))
+                    .collect();
+            let severity = if *sure {
+                DiagnosticSeverity::ERROR
+            } else {
+                DiagnosticSeverity::WARNING
+            };
+            assert_eq!(got, [(!sure, severity)], "{form}");
+        }
+    }
+
     #[test]
     fn rank_forms() {
         for (form, want) in RANK_FORMS {
@@ -861,8 +918,8 @@ mod tests {
         }
     }
 
-    /// q signals `'rank` for the `RANK_FORMS` flagged, and no other, and
-    /// runs the `EMPTY_LISTS`.
+    /// q signals `'rank` for the `RANK_FORMS` flagged, and the sure
+    /// ones of `EACH_SURE`, and not for the `EMPTY_LISTS`.
     #[test]
     fn rank_forms_match_q() {
         let Some(q) = q_test_support::q_bin() else {
@@ -872,7 +929,10 @@ mod tests {
             let ranks = RANK_FORMS
                 .iter()
                 .map(|(form, want)| (*form, !want.is_empty()));
-            ranks.chain(EMPTY_LISTS.iter().map(|form| (*form, false)))
+            let sure = EACH_SURE.iter().filter(|(_, sure)| *sure);
+            ranks
+                .chain(sure.copied())
+                .chain(EMPTY_LISTS.iter().map(|form| (*form, false)))
         };
         let forms: Vec<String> = rows()
             .map(|(form, _)| {
@@ -880,7 +940,7 @@ mod tests {
                 format!("-1 string @[{{value x;0b}};{form};{{x like \"*rank*\"}}];")
             })
             .collect();
-        let script = format!("g:{{x+1}};\n{}", forms.join("\n"));
+        let script = format!("g:{{x+1}}; a:b:1 2;\n{}", forms.join("\n"));
         let out = q_test_support::run_q(&q, &script).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(out.lines().count(), rows().count());
         for ((form, signals), got) in rows().zip(out.lines()) {
@@ -903,6 +963,7 @@ mod tests {
         ("f:{exec p from x}; f[t]each 0 1", &[]), ("f:{y;x}; f[t]each 0 1", &[]), // may be another
         (".a.f:f:{exec p from x where s=y}; .a.f[t]each 0 1", &[".a.f[t]"]),
         (".a.f:{exec p from x where s=y}; .a[`f]:g; .a.f[t]each 0 1", &[]),
+        ("h:{exec p from t where s=y}; t:select sum y from u; h[1]each 0 1", &[]), // t's column
         ("{[y]f[t]each y}", &["f[t]"]), ("@[f;t;0]each`a`b", &[]),
     ];
 
