@@ -1,9 +1,9 @@
 //! What the server knows: [`State`] holds the documents, the roots they
 //! lie in and when each root is scanned.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use tower_lsp_server::ls_types::{Diagnostic, Uri};
+use tower_lsp_server::ls_types::{Diagnostic, Uri, WorkspaceEdit};
 
 use crate::config::Configs;
 use crate::document::Document;
@@ -19,6 +19,9 @@ pub(crate) struct Root {
     folders: HashSet<PathBuf>,
     /// Found from an opened file: kept when its folders go.
     opened: bool,
+    /// A config names it as a library, though an opened file or a folder may
+    /// keep it too.
+    library: bool,
     /// Its scan has finished (or failed). Until every root's has, files
     /// get only the diagnostics that read no other file, so a name defined
     /// in a file not yet scanned doesn't warn.
@@ -66,6 +69,41 @@ impl State {
     /// prefixes, the greatest.
     pub(crate) fn root_of(&self, path: &Path) -> Option<&Path> {
         innermost(self.roots.keys(), path)
+    }
+
+    /// The library that the file `uri` is in, unless its path is also in a
+    /// root that has a workspace folder, or the outermost root holding it is
+    /// no library: one opened inside a library is part of it.
+    fn library_of(&self, uri: &Uri) -> Option<&Path> {
+        let path = file_path(uri)?;
+        let mut library = None;
+        // The outermost first.
+        for (dir, root) in &self.roots {
+            if path.starts_with(dir) {
+                if root.library {
+                    library = Some(dir.as_path());
+                }
+                if library.is_none() || !root.folders.is_empty() {
+                    return None;
+                }
+            }
+        }
+        library
+    }
+
+    /// Refuse a rename in the file `uri` whose `edit` changes a library,
+    /// usually another project's code, unless `uri` is in that library.
+    pub(crate) fn check_rename(&self, uri: &Uri, edit: &WorkspaceEdit) -> Result<(), String> {
+        let here = self.library_of(uri);
+        let edited = edit.changes.iter().flat_map(HashMap::keys);
+        let libraries = edited.filter_map(|uri| self.library_of(uri));
+        match libraries.filter(|library| Some(*library) != here).min() {
+            Some(library) => Err(format!(
+                "this rename would edit the library {}",
+                library.display()
+            )),
+            None => Ok(()),
+        }
     }
 
     /// `paths` grouped by the innermost root containing each; a path in
@@ -203,6 +241,12 @@ impl State {
             .collect();
         for root in &scans {
             self.roots.insert(root.clone(), Root::default());
+        }
+        let named: BTreeSet<PathBuf> = (self.configs)
+            .library_roots(|dir| self.root_of(dir).is_some())
+            .collect();
+        for (path, root) in &mut self.roots {
+            root.library = named.contains(path);
         }
         let holders = gone.iter().filter_map(|root| self.root_of(root));
         scans.extend(holders.map(Path::to_path_buf));
@@ -431,6 +475,51 @@ mod tests {
         st.remove_folder(&b);
         assert_eq!(st.roots.keys().collect::<Vec<_>>(), [&app]);
         assert_eq!(st.index.files().count(), 1);
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    /// A rename may edit the project, a library inside it and the library it
+    /// starts in, but no other library, even one whose file was opened before
+    /// the config that names it loaded.
+    #[test]
+    fn renames_keep_out_of_libraries() {
+        let t = std::env::temp_dir().join(format!("q-ls-renames-{}", std::process::id()));
+        for dir in ["app/vendor", "lib/base", "lib/nested", "lib/sub", "opened"] {
+            std::fs::create_dir_all(t.join(dir)).unwrap();
+        }
+        let app = t.join("app");
+        std::fs::write(app.join(".ignore"), "vendor/").unwrap();
+        std::fs::write(t.join("lib/.ignore"), "base/").unwrap();
+        let json = r#"{"libraries": ["vendor", "../lib", "../lib/base", "../opened"]}"#;
+        std::fs::write(app.join(".q-ls.json"), json).unwrap();
+        let mut st = State::default();
+        st.add_root(t.join("opened"), None);
+        st.add_root(t.join("lib/nested"), None);
+        let scan = st.add_root(app.clone(), Some(app.clone())).unwrap();
+        let configs = std::slice::from_ref(&app);
+        st.add_indexed(&app, scan.id, vec![], configs).unwrap();
+        st.add_root(t.join("lib/sub"), Some(t.join("lib/sub")));
+        assert_eq!(st.roots.len(), 7);
+        let file = |p: &str| Uri::from_file_path(t.join(p)).unwrap();
+        for (from, edited, refused) in [
+            ("app/a.q", &["app/a.q", "app/vendor/b.q"][..], None),
+            ("app/a.q", &["app/a.q", "none.q", "lib/sub/b.q"], None),
+            ("app/a.q", &["app/a.q", "opened/b.q"], Some("opened")),
+            ("app/a.q", &["lib/b.q", "opened/b.q"], Some("lib")),
+            ("app/a.q", &["lib/base/b.q"], Some("lib/base")),
+            ("app/a.q", &["lib/nested/b.q"], Some("lib")),
+            ("none.q", &["none.q", "lib/b.q"], Some("lib")),
+            ("lib/b.q", &["lib/b.q", "lib/c.q", "app/a.q"], None),
+            ("lib/b.q", &["lib/b.q", "lib/base/b.q"], Some("lib/base")),
+        ] {
+            let changes = edited.iter().map(|p| (file(p), vec![])).collect();
+            let got = st.check_rename(&file(from), &WorkspaceEdit::new(changes));
+            let error = |lib| {
+                let lib = t.join(lib);
+                format!("this rename would edit the library {}", lib.display())
+            };
+            assert_eq!(got.err(), refused.map(error), "{from}: {edited:?}");
+        }
         std::fs::remove_dir_all(&t).unwrap();
     }
 

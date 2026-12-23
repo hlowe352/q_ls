@@ -522,16 +522,20 @@ impl LanguageServer for QLanguageServer {
     }
 
     async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
-        // A rename that would change what the code means is an error, so
-        // the client shows why.
+        // A rename that would change what the code means, or a library, is
+        // an error, so the client shows why.
         let tdp = params.text_document_position;
         let uri = &tdp.text_document.uri;
         let st = self.state.read().await;
         let Some(doc) = st.index.get(uri) else {
             return Ok(None);
         };
-        crate::rename::rename(doc, tdp.position, &params.new_name, uri, &st.index)
-            .map_err(Error::invalid_params)
+        let edit = crate::rename::rename(doc, tdp.position, &params.new_name, uri, &st.index)
+            .map_err(Error::invalid_params)?;
+        if let Some(edit) = &edit {
+            st.check_rename(uri, edit).map_err(Error::invalid_params)?;
+        }
+        Ok(edit)
     }
 
     async fn semantic_tokens_full(

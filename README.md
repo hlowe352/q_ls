@@ -118,7 +118,9 @@ It can also name the directories of code the project loads from elsewhere,
 relative to its own, for both the server and `q-ls check`. Each is indexed as
 a workspace folder is, with its own `.q-ls.json`, so names resolve there; one
 inside the project needs naming only if the project ignores it (save the
-config again once a missing one exists outside it, or ignored):
+config again once a missing one exists outside it, or ignored). A rename
+that would edit a library is refused, unless it starts in that library or a
+workspace folder holds it too:
 
 ```json
 { "libraries": ["../TorQ"] }

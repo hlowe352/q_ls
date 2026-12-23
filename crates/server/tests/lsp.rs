@@ -705,6 +705,9 @@ fn every_request_is_routed() {
     // A file q-ls doesn't know has nothing to rename.
     let unknown = s.at("rename", &ws.uri("none.q"), 0, 0, json!({ "newName": "a" }));
     assert!(unknown.is_null(), "{unknown}");
+    // Nor has a place with no name.
+    let nameless = s.at("rename", &use_, 9, 0, json!({ "newName": "a" }));
+    assert!(nameless.is_null(), "{nameless}");
 
     let hover = s.at("hover", &use_, 0, 2, json!({}));
     assert!(
@@ -993,6 +996,15 @@ fn libraries_are_indexed_at_startup() {
     }
     let diags = s.open(&ws.uri("main.q"), ".lib.f .base.f ghost");
     assert_eq!(messages(&diags), ["unresolved reference `ghost`"]);
+    // Their names can't be renamed from the project.
+    let params = json!({
+        "textDocument": { "uri": ws.uri("main.q") },
+        "position": { "line": 0, "character": 0 },
+        "newName": "g",
+    });
+    let error = s.try_request("textDocument/rename", params).unwrap_err();
+    let want = format!("this rename would edit the library {}", lib.0.display());
+    assert_eq!(error["message"], want);
 }
 
 /// A library is indexed and watched once a config names it, and goes once
