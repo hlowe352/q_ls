@@ -66,8 +66,9 @@ fn diagnostic(
 /// namespace (`.z.s`) is q's. A name is also defined when
 /// it is a prefix of one at a dot (`.u` and `ab` are namespaces once `.u.x`
 /// or `ab.b` exist). A name in a qSQL clause may be the table's column, and
-/// a [trapped](Role::Trapped) symbol gives the trap's default, so neither is
-/// ever unresolved.
+/// a [trapped](Role::Trapped) symbol gives the trap's default, and an
+/// [enumeration's](Role::Unchecked) list may be a database's, so none of
+/// these is ever unresolved.
 fn unresolved_reference_warnings<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
@@ -367,6 +368,7 @@ mod tests {
         ("f:{[x] x+y}", &["y"]),
         ("f:{[a] x}", &["x"]), ("f:{z}", &[]),              // implicit only without a signature
         ("`sym?`a; sym,e; .Q.ens[d;t;`e]; d:t:1", &[]),       // an enumeration's list
+        ("`sym$x:1; `.n.s!0 1; sym", &["sym"]),               // ...often a database's
         (".Q.dpft[`:h;1;`s;`t]; sym", &[]), ("`:a/s?`b; s", &[]),
         ("load`:db/s; s; load`:db/t/; t", &["t"]),             // a splayed table's path has no `/`
         ("`a`b?`a; b", &["b"]), ("`:a/s upsert 1; s", &["s"]),

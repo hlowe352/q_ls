@@ -1,8 +1,8 @@
 //! Which backtick symbols name a global: one that is assigned, amended or
 //! applied, or is a query's table.
 
-use q_parser::ast::{self, Amend, Application, Arg, Binary, Literal, Place, name_of, unparen};
-use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken};
+use q_parser::ast::{self, Amend, Application, Binary, Literal, Place, Projection, unparen};
+use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 use smol_str::SmolStr;
 
 use super::Role;
@@ -20,14 +20,12 @@ pub(super) struct NamedSymbol {
 }
 
 /// A backtick symbol naming a global, with its role: the table of a qSQL
-/// `from` (a use), the first argument of `set`, `upsert` or `insert`, which
-/// assign it (`` `t upsert x ``, `` set[`a;1] ``), or a global a
-/// [functional amend](amended) changes. For `set`, which replaces the value
-/// (`upsert` and `insert` add rows), and an amend that replaces it whole,
-/// also the value. The list a `?` or a `.Q` function [enumerates](is_domain)
-/// over is one in the root, wherever the code runs. `` `. `` and `` `.. ``
-/// name no global. `application` is the one `lit` is a part of, and
-/// `applied` its role if q [applies](applied) it.
+/// `from` (a use), one a function [takes by name](Operand::names)
+/// (`` `t upsert x ``, `` `s$x ``), one q [applies](applied), as `applied`
+/// says, or a global a [functional amend](amended) changes. For `set`, which
+/// replaces the value (`upsert` and `insert` add rows), and an amend that
+/// replaces it whole, also the value. `` `. `` and `` `.. `` name no global.
+/// `application` is the one `lit` is a part of.
 pub(super) fn named_symbol(
     lit: &SyntaxNode,
     application: Option<&(Application, Place)>,
@@ -43,81 +41,160 @@ pub(super) fn named_symbol(
     {
         return Some(named);
     }
-    let named = |role, value| NamedSymbol {
-        token: token.clone(),
-        role,
-        value,
-        ns: None,
-    };
-    if is_domain(lit, application) {
+    if let Some(operand) = Operand::of(lit, application)
+        && let Some((role, root)) = operand.names(&name)
+    {
+        let set = operand.function.text() == "set";
         return Some(NamedSymbol {
-            ns: Some(SmolStr::default()),
-            ..named(Role::Amend, None)
+            token,
+            role,
+            value: set.then(|| Value::of(operand.args.get(1).and_then(Option::as_ref))),
+            ns: root.then(SmolStr::default),
         });
     }
     // Only a qualified symbol names one global wherever it runs.
-    if name.starts_with('.')
-        && let Some(role) = applied
-    {
-        return Some(named(role, None));
-    }
-    let outer = ast::outer(lit)?;
-    if outer.kind() == SyntaxKind::FromClause {
-        return Some(named(Role::Use, None));
-    }
-    // One name: `` `a`b set 3 4 `` defines neither `a` nor `b` in q, and
-    // an item of a vector is no operand or argument, so neither match has it.
-    let infix = infix_on(lit).and_then(|b| Some((b.verb_token()?, b.right())));
-    let (verb, value) = if let Some(infix) = infix {
-        // `` `t verb x ``, `` (`t) verb x ``
-        infix
+    let role = if let Some(role) = applied.filter(|_| name.starts_with('.')) {
+        role
+    } else if ast::outer(lit)?.kind() == SyntaxKind::FromClause {
+        Role::Use
     } else {
-        // `` verb[`t;x] ``, `` .[verb;(`t;x)] ``, `` verb[;x]`t ``, or a
-        // projection, which assigns `t` once applied (`` verb[`t]each x ``);
-        // `` verb `t `` and `` verb@`t `` are errors, as `verb` is infix.
-        let (call, Place::Arg(0)) = application? else {
-            return None;
-        };
-        let bracket = call.syntax.kind() == SyntaxKind::IndexExpr;
-        let name = name_of(&call.function)?;
-        let value = match call.args.as_slice() {
-            [_] if bracket => None,
-            [_, value] => value.as_ref().and_then(Arg::node).cloned(),
-            _ => return None,
-        };
-        (name, value)
+        return None;
     };
-    let set = verb.text() == "set";
-    (set || matches!(verb.text(), "upsert" | "insert"))
-        .then(|| named(Role::Amend, set.then(|| Value::of(value.as_ref()))))
+    Some(NamedSymbol {
+        token,
+        role,
+        value: None,
+        ns: None,
+    })
 }
 
-/// The dyad whose left operand is `node`: `` `t upsert x `` of `` `t ``.
-fn infix_on(node: &SyntaxNode) -> Option<Binary> {
-    Binary::cast(ast::outer(node)?).filter(|b| b.left().map(|l| unparen(&l)).as_ref() == Some(node))
+/// What a symbol is an argument or an operand of: `upsert` of
+/// `` `t upsert x ``, `` upsert[`t;x] `` or `` .[upsert;(`t;x)] ``, or of a
+/// projection, which takes `t` once applied (`` (`t upsert) ``,
+/// `` upsert[`t] ``).
+struct Operand {
+    function: SyntaxToken,
+    /// Which argument the symbol is, or, if `item`, is in: an item of a
+    /// vector the function takes whole.
+    at: usize,
+    item: bool,
+    /// `None` for one not written there.
+    args: Vec<Option<SyntaxNode>>,
 }
 
-/// Is `node` the list, or its file, that q enumerates over, adding to it or
-/// making it: `` `s?x ``, `` ?[`s;x] ``, `` .Q.ens[d;t;`s] ``?
-/// `application` is the one `node` is a part of.
-fn is_domain(node: &SyntaxNode, application: Option<&(Application, Place)>) -> bool {
-    // Each function, the place of the list and how many arguments it takes.
-    let functions = [
-        ("?", 0, 2),
-        (".Q.ens", 2, 3),
-        (".Q.dpts", 3, 4),
-        (".Q.dpfts", 4, 5),
-    ];
-    let infix = || infix_on(node)?.verb_token();
-    infix().is_some_and(|v| v.text() == "?")
-        || application.is_some_and(|(a, place)| {
-            functions.iter().any(|(function, at, count)| {
-                *place == Place::Arg(*at)
-                    && a.args.len() == *count
-                    && word(&a.function, &[function])
-            })
+impl Operand {
+    /// `application` is the one `node` is a part of.
+    fn of(node: &SyntaxNode, application: Option<&(Application, Place)>) -> Option<Self> {
+        let Some((a, place)) = application else {
+            return Self::of_infix(node);
+        };
+        let (at, item) = match *place {
+            Place::Function => return None,
+            Place::Arg(at) => (at, false),
+            Place::ItemOf(at) => (at, true),
+        };
+        let args = a.args.iter().map(|arg| arg.as_ref()?.node().cloned());
+        let mut args: Vec<_> = args.collect();
+        // Brackets project a function given too few arguments (`` set[`t] ``),
+        // where `` set`t `` is an error.
+        if a.syntax.kind() == SyntaxKind::IndexExpr {
+            args.resize(args.len().max(ast::least_rank(&a.function)), None);
+        }
+        Some(Self {
+            function: ast::word_of(&a.function)?,
+            at,
+            item,
+            args,
         })
+    }
+
+    /// The infix verb whose operand `node` is, or a vector it is an item of.
+    fn of_infix(node: &SyntaxNode) -> Option<Self> {
+        let vector = ast::vector_of(node);
+        let operand = vector.as_ref().unwrap_or(node);
+        let outer = ast::outer(operand)?;
+        let (args, (function, iterator)) = if let Some(p) = Projection::cast(outer.clone()) {
+            (vec![p.left(), None], underived(p.verb()?)?)
+        } else {
+            let binary = Binary::cast(outer)?;
+            (
+                vec![binary.left(), binary.right()],
+                (binary.verb_token()?, None),
+            )
+        };
+        let is_operand = |a: &Option<SyntaxNode>| a.as_ref().map(unparen).as_ref() == Some(operand);
+        let at = args.iter().position(is_operand)?;
+        Some(Self {
+            function,
+            at,
+            item: vector.is_some() && !gives_each(iterator, at),
+            args,
+        })
+    }
+
+    /// The role of the symbol `name` here, if the function takes the global
+    /// by its name, and whether that is always one in the root:
+    ///
+    /// - `set`, `upsert` and `insert` assign it;
+    /// - enumerating over it, a list in the root, adds to it or makes it
+    ///   (`` `s?x ``), or reads it: `` `s$x ``, for each item of a vector,
+    ///   unless `name` is a [type's](TYPES), and `` `s!0 1 ``, though
+    ///   `` `s!d `` of a dictionary doesn't.
+    fn names(&self, name: &str) -> Option<(Role, bool)> {
+        let function = self.function.text();
+        let arg = |i: usize| self.args.get(i)?.as_ref().map(unparen);
+        Some(match (function, self.at, self.args.len()) {
+            ("$", 0, 2) if !TYPES.contains(&name) => (Role::Unchecked, true),
+            _ if self.item => return None,
+            ("set" | "upsert" | "insert", 0, 2) => (Role::Amend, false),
+            ("?", 0, 2) | (".Q.ens", 2, 3) | (".Q.dpts", 3, 4) | (".Q.dpfts", 4, 5) => {
+                (Role::Amend, true)
+            }
+            ("!", 0, 2) if !arg(1).is_some_and(|x| makes_dictionary(&x)) => (Role::Unchecked, true),
+            _ => return None,
+        })
+    }
 }
+
+/// The word an infix `verb` is, and the iterator it is derived with, if any:
+/// `$` and `'` of `$'`.
+fn underived(verb: SyntaxElement) -> Option<(SyntaxToken, Option<SyntaxKind>)> {
+    match verb {
+        SyntaxElement::Token(token) => Some((token, None)),
+        SyntaxElement::Node(node) => {
+            let (function, iterator) = ast::derived(&node)?;
+            Some((ast::word_of(&function)?, Some(iterator)))
+        }
+    }
+}
+
+/// Does `iterator` give a verb each item of its operand `at`?
+fn gives_each(iterator: Option<SyntaxKind>, at: usize) -> bool {
+    matches!(
+        (iterator, at),
+        (Some(SyntaxKind::Each), _)
+            | (Some(SyntaxKind::EachLeft), 0)
+            | (Some(SyntaxKind::EachRight), 1)
+    )
+}
+
+/// Is `node` written as a dictionary, or a table: `([a:1])`, `([]a:x)`, or
+/// `k!v`? What else `!` makes is no list of indices either.
+fn makes_dictionary(node: &SyntaxNode) -> bool {
+    let value = ast::value_of(node);
+    matches!(value.kind(), SyntaxKind::DictExpr | SyntaxKind::TableExpr)
+        || Binary::cast(value)
+            .is_some_and(|b| b.verb().is_some_and(|v| v.kind() == SyntaxKind::Bang))
+}
+
+/// The types and parts of times that `$` casts to by name (`` `int$x ``,
+/// `` `hh$t ``), whatever lists have those names.
+#[rustfmt::skip]
+const TYPES: &[&str] = &[
+    "boolean", "guid", "byte", "short", "int", "long", "real", "float", "char", "symbol",
+    "timestamp", "month", "date", "datetime", "timespan", "minute", "second", "time",
+    "year", "mm", "dd", "hh", "uu", "ss", "week",
+];
 
 /// The functions that enumerate over the root's `sym`, which they don't
 /// name.
@@ -147,7 +224,9 @@ pub(super) fn unspelled(
     };
     let ns = if loaded {
         None
-    } else if symbol.starts_with(':') && is_domain(node, application) {
+    } else if symbol.starts_with(':')
+        && Operand::of(node, application)?.names(symbol) == Some((Role::Amend, true))
+    {
         root
     } else {
         return None;

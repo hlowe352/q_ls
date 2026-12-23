@@ -287,6 +287,12 @@ pub fn name_of(node: &SyntaxNode) -> Option<SyntaxToken> {
     (node.kind() == K::IdentExpr).then(|| crate::first_token(node))?
 }
 
+/// The word `node` is alone: a [name](name_of) or a verb.
+#[must_use]
+pub fn word_of(node: &SyntaxNode) -> Option<SyntaxToken> {
+    name_of(node).or_else(|| verb_of(node))
+}
+
 macro_rules! views {
     ($($(#[$doc:meta])* $name:ident: $($kind:ident)|+;)*) => {$(
         $(#[$doc])*
@@ -936,7 +942,7 @@ fn written(syntax: SyntaxNode, focus: Option<&SyntaxNode>) -> Option<(SyntaxNode
 fn reduce(function: &SyntaxNode, args: &Slots) -> Option<(SyntaxNode, Slots, bool)> {
     let verb = verb_of(function);
     let is_verb = verb.is_some();
-    let deep = takes_list(&verb.or_else(|| name_of(function))?)?;
+    let deep = takes_list(&word_of(function)?)?;
     let (f, x, traps) = match args.as_slice() {
         [Some(Arg::Written(f)), Some(x)] if is_verb => (f, x, false),
         [Some(Arg::Written(f)), Some(x), Some(_)] if !(is_verb && is_data(f)) => (f, x, true),
@@ -1002,7 +1008,8 @@ fn rank_left(function: &SyntaxNode) -> usize {
 }
 
 /// The function and the iterator of a derived function: `f` and `'` of `f'`.
-fn derived(function: &SyntaxNode) -> Option<(SyntaxNode, K)> {
+#[must_use]
+pub fn derived(function: &SyntaxNode) -> Option<(SyntaxNode, K)> {
     if function.kind() != K::AdverbExpr {
         return None;
     }
@@ -1131,7 +1138,8 @@ fn fill(function: &SyntaxNode, args: &Slots, steps: usize) -> Option<(SyntaxNode
 /// The fewest arguments that `function` runs with, as far as its text says:
 /// a verb two, a lambda as many as its signature has, and a function `'`
 /// derives as many as the one it is derived from.
-fn least_rank(function: &SyntaxNode) -> usize {
+#[must_use]
+pub fn least_rank(function: &SyntaxNode) -> usize {
     if let Some((f, iterator)) = derived(function) {
         return match iterator {
             K::Each => least_rank(&f),
