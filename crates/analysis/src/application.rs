@@ -43,7 +43,7 @@ pub enum Certainty {
     /// `'` may be given empty lists, on which it calls nothing. The other
     /// iterators signal an error in their function even so.
     UnlessEmpty,
-    /// The call is an accumulator's (`f/`, `f\`), whose function
+    /// The call is an accumulator's (`f/`, `f\`, `over`, `scan`), whose function
     /// may take one argument, and the first given be how many times to call
     /// it, or while what. Only its first call is given that argument, which
     /// the result of each replaces.
@@ -283,6 +283,8 @@ impl Application {
         let infix = match self.word() {
             "each" | "peach" => Some(K::Each),
             "prior" => Some(K::EachPrior),
+            "over" => Some(K::Slash),
+            "scan" => Some(K::Backslash),
             _ => None,
         };
         let (f, iterator, args) = if let Some(iterator) = infix {
@@ -424,8 +426,8 @@ enum Feed {
 /// `f':` is parallel each where `f` takes one argument, and each prior where
 /// it takes two: an item and the one before it, which for the first is the
 /// left argument, if any. An accumulator gives `f` the left argument and an
-/// item of each on the right; `None` for one given a list alone, whose first
-/// two items it takes.
+/// item of each on the right. Given a list alone, it takes the left argument
+/// from its start, unless `f` takes one argument, which is then all of it.
 fn feeds(
     f: &SyntaxNode,
     iterator: K,
@@ -450,7 +452,16 @@ fn feeds(
         (K::EachPrior, [x, y]) if atom(y) => vec![whole(x), whole(y)],
         (K::EachPrior, [None, x]) => vec![each(x), Feed::Whole(None)],
         (K::EachPrior, [x] | [_, x]) => vec![each(x), Feed::Whole(Some(Arg::Item))],
-        (K::Slash | K::Backslash, [x, y @ ..]) if !y.is_empty() => {
+        (K::Slash | K::Backslash, [x]) if least_rank(&function_of(f)) < 2 => vec![whole(x)],
+        (K::Slash | K::Backslash, [x]) => match each(x) {
+            Feed::Items(items) if items.len() > 1 => vec![
+                Feed::Whole(Some(Arg::Written(items[0].clone()))),
+                Feed::Items(items[1..].into()),
+            ],
+            Feed::Unknown => vec![Feed::Whole(Some(Arg::Item)), Feed::Unknown],
+            _ => return None, // it has too few items to call `f`
+        },
+        (K::Slash | K::Backslash, [x, y @ ..]) => {
             (std::iter::once(whole(x)).chain(y.iter().map(each))).collect()
         }
         _ => return None,
@@ -875,7 +886,11 @@ mod tests {
         ("f/[`i;1 2]", &["f: `i 2 first", "f: `i 1 first"]),
         ("`i f\\1 2", &["f: `i 2 first", "f: `i 1 first"]),
         ("each[f;x;y]", &["each: f x y"]), // a 'rank error
-        ("f/[1 2]", &["f/: 1 2"]),
+        ("f/[1 2]", &["f: 1 2 first"]),
+        ("`i over x", &["`i: x first"]),
+        ("(set/)(`a;1;2)", &["set: `a 2 first", "set: `a 1 first"]),
+        ("set/[x]", &["set: ? ? first"]),
+        ("set/[enlist`a]", &["set/: enlist`a"]), // calls nothing
         // An operator given its left argument alone is a projection.
         ("(x+)y", &["+: x y"]),
         ("(`a`i set')1 2", &["set: `i 2", "set: `a 1"]),
