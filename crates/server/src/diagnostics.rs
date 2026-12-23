@@ -186,37 +186,50 @@ fn may_key((doc, at): (&Document, u32)) -> bool {
     })
 }
 
-/// The lambda `function` is, and the document holding it: one written out,
-/// or that of a name every definition of which (in the workspace, for a
-/// global) assigns a lambda, the one of highest rank. A function from
-/// anything but a lambda is unknown, as is a member of a namespace that code
-/// assigns or amends itself (`` .a[`f]:g ``, `.a,:d`). Only definitions the
-/// binder sees count: one that only running the code names
-/// (`value "f:…"`, `x set g`) goes unseen, and a name in a qSQL clause may be
-/// the table's column.
-fn lambda_named<'a>(
+/// A lambda, by the document holding it and its start.
+type LambdaAt<'a> = (&'a Document, u32);
+
+/// The lambdas `function` may be: one written out, or those of a name every
+/// definition of which (in the workspace, for a global) assigns a lambda. A
+/// function from anything but a lambda is unknown, and see
+/// [`in_changed_namespace`]. Only definitions the binder sees count: one
+/// that only running the code names (`value "f:…"`, `x set g`) goes unseen,
+/// and a name in a qSQL clause may be the table's column.
+fn lambdas_named<'a>(
     doc: &'a Document,
     workspace: &'a WorkspaceIndex,
     function: &SyntaxNode,
-) -> Option<(&'a Document, u32)> {
+) -> Option<Vec<LambdaAt<'a>>> {
     if function.kind() == SyntaxKind::Lambda {
-        return Some((doc, function.text_range().start().into()));
+        return Some(vec![(doc, function.text_range().start().into())]);
     }
     let token = name_of(function)?;
     let name = (doc.bindings().name_at(token.text_range().start().into()))
         .filter(|n| n.range == token.text_range() && n.role == Role::Use)?;
     // `d.f` reading into a defined `d` calls a member, not `d`.
     let symbol = Some(workspace.target(doc, name).0).filter(|s| *s == name.symbol)?;
-    if let Symbol::Global(global) = &symbol {
-        let mut namespaces = global.match_indices('.').map(|(dot, _)| &global[..dot]);
-        if namespaces.any(|ns| workspace.is_defined(doc, ns)) {
-            return None;
-        }
-    }
-    let lambdas: Option<Vec<_>> = (workspace.every_definition(doc, &symbol))
+    (workspace.every_definition(doc, &symbol))
         .map(|(d, off)| Some((d, d.bindings().def_lambda(off)?)))
-        .collect();
-    (lambdas?.into_iter()).max_by_key(|(d, lambda)| d.bindings().rank(*lambda))
+        .collect()
+}
+
+/// Is `function` a member of a namespace that code defines or changes itself
+/// (`` .a[`f]:g ``, `.a,:d`, `` update f:g from `.a ``)? That may replace the
+/// member with any function. It looks in every file, so ask it last.
+fn in_changed_namespace(doc: &Document, workspace: &WorkspaceIndex, function: &SyntaxNode) -> bool {
+    let name = name_of(function)
+        .and_then(|token| doc.bindings().name_at(token.text_range().start().into()));
+    let Some(Symbol::Global(global)) = name.map(|n| &n.symbol) else {
+        return false;
+    };
+    let mut namespaces = global.match_indices('.').map(|(dot, _)| &global[..dot]);
+    namespaces.any(|ns| {
+        let changes = |ns: &str| {
+            let symbol = Symbol::Global(ns.into());
+            workspace.every_change(doc, &symbol).next().is_some()
+        };
+        workspace.is_defined(doc, ns) || changes(ns)
+    })
 }
 
 /// A lambda applied to more arguments than it takes.
@@ -267,9 +280,15 @@ fn excess<'a>(
         }
         function = f;
     }
-    let (of, lambda) = lambda_named(doc, workspace, &function)?;
-    let rank = of.bindings().rank(lambda)?;
-    (given > rank).then_some(Excess {
+    // The highest rank counts, and of equals, one that reads no `y` or `z`
+    // only in a query, as that explains nothing of it.
+    let (rank, _, (of, lambda)) = (lambdas_named(doc, workspace, &function)?.into_iter())
+        .filter_map(|(d, l)| {
+            let bindings = d.bindings();
+            Some((bindings.rank(l)?, bindings.untaken_in(l).is_none(), (d, l)))
+        })
+        .max_by_key(|&(rank, taken, _)| (rank, taken))?;
+    (given > rank && !in_changed_namespace(doc, workspace, &function)).then_some(Excess {
         function,
         doc: of,
         lambda,
@@ -318,9 +337,9 @@ fn rank_errors<'a>(
 }
 
 /// Warn on a function given all its arguments before `each`, `peach` or `'`
-/// applies the result, where its lambda reads a `y` or `z` only in a query
-/// and nothing in the workspace says what that is: it is meant as a
-/// projection, awaiting that argument, but q calls it.
+/// applies the result, where its lambda (each one it may be) reads a `y` or
+/// `z` only in a query and nothing in the workspace says what that is: it is
+/// meant as a projection, awaiting that argument, but q calls it.
 /// `` {exec d from x where s=y}[t] each `a`b `` signals `'y`.
 fn called_projection_warnings<'a>(
     doc: &'a Document,
@@ -331,21 +350,28 @@ fn called_projection_warnings<'a>(
     let mut messages: HashMap<(*const Document, u32), Option<String>> = HashMap::new();
     root.descendants().filter_map(move |node| {
         let call = Application::cast(iterated(&node)?).filter(|a| !a.trapped)?;
-        let (of, lambda) = lambda_named(doc, workspace, &call.function)?;
-        let rank = of.bindings().rank(lambda)?;
-        if call.args.len() != rank || !call.fills(rank) {
+        let mut message = None;
+        for (of, lambda) in lambdas_named(doc, workspace, &call.function)? {
+            let rank = of.bindings().rank(lambda)?;
+            if call.args.len() != rank || !call.fills(rank) {
+                return None;
+            }
+            let said = messages
+                .entry((ptr::from_ref(of), lambda))
+                .or_insert_with(|| {
+                    let name = of.bindings().untaken_in(lambda)?;
+                    let text = &of.text()[name.range];
+                    let column = of.bindings().selects(text)
+                        || workspace.files().any(|(_, d)| d.bindings().selects(text))
+                        || untaken_column(of, workspace, name)? == Column::Possible;
+                    (!column).then(|| untaken_message(text, rank))
+                });
+            message = Some(said.clone()?);
+        }
+        let message = message?;
+        if in_changed_namespace(doc, workspace, &call.function) {
             return None;
         }
-        let message = messages
-            .entry((ptr::from_ref(of), lambda))
-            .or_insert_with(|| {
-                let name = of.bindings().untaken_in(lambda)?;
-                let text = &of.text()[name.range];
-                let column = of.bindings().selects(text)
-                    || untaken_column(of, workspace, name)? == Column::Possible;
-                (!column).then(|| untaken_message(text, rank))
-            });
-        let message = message.as_ref()?;
         let range = code_range(&call.syntax);
         Some(diagnostic(
             doc,
@@ -753,6 +779,10 @@ mod tests {
         ("\\d .ns\nf:{x}\n\\d .\n.ns.f[1;2]", &["[1;2]"]),
         (".a.f:{x}; .a[`f]:{x+y}; .a.f[1;2]", &[]),          // the namespace is changed itself
         (".a.f:{x}; .a,:enlist[`f]!enlist{x+y}; .a.f[1;2]", &[]),
+        (".a.f:{x}; update f:{x+y} from `.a; .a.f[1;2]", &[]),
+        (".a.f:{x}; ![`.a;();0b;(enlist`f)!enlist{x+y}]; .a.f[1;2]", &[]),
+        ("\\d .a\nf:{x}\nupdate f:{x+y} from `.a;\nf[1;2]", &[]),
+        (".a.b.f:{x}; update b:enlist[`f]!enlist{x+y} from `.a; .a.b.f[1;2]", &[]),
         (".a.b.f:{x}; .a:d; .a.b.f[1;2]", &[]), (".a.f:{x}; .b.g:1; .a.f[1;2]", &["[1;2]"]),
         ("f:{x}; f:1 2; f[1;2]", &[]),                       // every definition must be a lambda
         ("f:{x}[1]; f[1;2]", &[]),                           // a projection's rank is unknown
@@ -834,6 +864,9 @@ mod tests {
         ("g:{y;exec p from x where s=y}; g[t]each`a`b", &[]), // a projection
         ("y:1; f[t]each`a`b", &[]), ("u:([]y:1 2); f[t]each`a`b", &[]), // a global, a column
         ("{exec y from x}[t]each 0 1", &[]), ("{exec p by y from x}[t]each 0 1", &[]),
+        ("f:{exec p from x}; f[t]each 0 1", &[]), ("f:{y;x}; f[t]each 0 1", &[]), // may be another
+        (".a.f:f:{exec p from x where s=y}; .a.f[t]each 0 1", &[".a.f[t]"]),
+        (".a.f:{exec p from x where s=y}; .a[`f]:g; .a.f[t]each 0 1", &[]),
         ("{[y]f[t]each y}", &["f[t]"]), ("@[f;t;0]each`a`b", &[]),
     ];
 
@@ -846,6 +879,16 @@ mod tests {
             let got = flagged(&doc, &WorkspaceIndex::default(), "rather than projecting");
             assert_eq!(got, *want, "{src}");
         }
+        // Another file may say that `y` is a column.
+        let workspace = index(&[
+            ("a.q", &format!("{f}; f[t]each 0 1")),
+            ("b.q", "{select y from x}"),
+        ]);
+        let doc = workspace.get(&uri("a.q")).expect("a.q");
+        assert_eq!(
+            flagged(doc, &workspace, "rather than projecting"),
+            [] as [&str; 0]
+        );
         // The function may be in another file.
         let workspace = index(&[("a.q", f), ("b.q", "f[t]each`a`b; f[t;`a]")]);
         let doc = workspace.get(&uri("b.q")).expect("b.q");
