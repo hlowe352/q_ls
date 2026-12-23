@@ -485,6 +485,9 @@ fn innermost<'a>(
 }
 
 #[cfg(test)]
+mod random;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::scan::scan;
