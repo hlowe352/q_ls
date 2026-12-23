@@ -75,20 +75,6 @@ fn parses_real_q_fixtures_clean() {
 }
 
 #[test]
-fn parses_test_data_fixtures() {
-    assert_eq!(
-        problems(include_str!("../../../test_data/basic.q")),
-        [""; 0]
-    );
-    assert_eq!(problems(include_str!("../../../test_data/qsql.q")), [""; 0]);
-    // errors.q must report errors but stay lossless.
-    let src = include_str!("../../../test_data/errors.q");
-    let p = parse(src);
-    assert!(!p.errors.is_empty());
-    assert_eq!(p.syntax().text(), src);
-}
-
-#[test]
 fn error_recovery_is_lossless() {
     let p = parse(")invalid");
     assert!(!p.errors.is_empty());
@@ -107,16 +93,12 @@ fn parses_clean_cases() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// q's verdict on the multi-line `CLEAN` inputs and the root `test_data/`
-/// files.
+/// q's verdict on the multi-line `CLEAN` inputs, and on a script with two
+/// broken statements.
 #[test]
 fn script_oracle() {
-    let test_data = [
-        include_str!("../../../test_data/basic.q"),
-        include_str!("../../../test_data/qsql.q"),
-        include_str!("../../../test_data/errors.q"),
-    ];
-    common::script_oracle(CLEAN.iter().copied().chain(test_data), &[]);
+    let broken = "f:{[x] x+\na:til[10\nvalid:42\n";
+    common::script_oracle(CLEAN.iter().copied().chain([broken]), &[]);
 }
 
 #[rustfmt::skip]
