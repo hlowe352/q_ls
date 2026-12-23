@@ -75,11 +75,11 @@ namespace-switch = "warning"   # off by default: `\d .ns`
 load-command = "warning"       # off by default: `\l a.q` for `system "l a.q"`
 
 [[rule]]
-id = "global-assign-in-lambda"
-message = "`$N::` assigns a global from inside a function"
-pattern = "$N::$V"
+id = "global-set-in-function"
+message = "`$N` is set from inside a function"
+pattern = "$N"
 inside = "lambda"
-where.N = { kind = "global", not_name = '^\.z\.' }
+where.N = { kind = "global", role = "assigned", not_name = '^\.z\.' }
 
 [layout]
 indent = 4                     # a bracket's items and comments, past the line it opens on
