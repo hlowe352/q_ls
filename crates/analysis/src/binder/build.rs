@@ -35,6 +35,13 @@ impl Scope {
     }
 }
 
+/// Is the name `token`, read in a clause, all of an item that a query
+/// selects, groups by or orders by?
+fn is_item(token: &SyntaxToken) -> bool {
+    let around = token.parent().and_then(|name| ast::outer(&name));
+    around.is_some_and(|a| matches!(a.kind(), SyntaxKind::ColumnList | SyntaxKind::OrderClause))
+}
+
 /// A name awaiting resolution: whether it is local depends on the rest of
 /// its lambda.
 struct Pending {
@@ -307,6 +314,14 @@ impl Builder {
                 let rank = out.ranks.entry(self.lambdas[l].start).or_default();
                 *rank = (*rank).max(n);
             }
+            let untaken = p.lambda.map(|l| &self.lambdas[l]).filter(|s| {
+                p.role == Role::Column && local.is_none() && s.implicit(text).is_some()
+            });
+            if let Some(scope) = untaken {
+                out.untaken.insert(start, scope.start);
+                let first = out.untaken_in.entry(scope.start).or_insert(start);
+                *first = start.min(*first);
+            }
             let symbol = match local {
                 Some(l) => Symbol::Local {
                     lambda: self.lambdas[l].start,
@@ -314,6 +329,9 @@ impl Builder {
                 },
                 None => Symbol::Global(qualify(text, &p.ns)),
             };
+            if p.role == Role::Column && local.is_none() && is_item(&p.token) {
+                out.selected.insert(SmolStr::new(text));
+            }
             if let Some(n) = implicit {
                 out.implicit.insert(symbol.clone(), n);
             }

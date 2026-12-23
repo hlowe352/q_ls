@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use q_analysis::binder::{Role, Symbol, namespace_change};
+use q_analysis::binder::{Name, Role, Symbol, namespace_change, untaken_message};
 use q_analysis::builtins::is_builtin;
 use q_analysis::syntax::{code_range, first_token, in_row_context, word};
 use q_parser::ast::{
@@ -98,6 +98,11 @@ pub const RULES: &[Rule] = &[
         id: "reserved-column",
         level: Level::Warning,
         check: Check::Node(reserved_column),
+    },
+    Rule {
+        id: "query-only-parameter",
+        level: Level::Warning,
+        check: Check::File(query_only_parameters),
     },
     Rule {
         id: "allow-comment",
@@ -316,6 +321,33 @@ fn reserved_column(_: &Source, node: &SyntaxNode) -> Option<Hit> {
         reserved.join(", ")
     );
     Some(Hit::new(code_range(&names), message))
+}
+
+/// Each `y` or `z` meant as a parameter that only queries read, so that the
+/// lambda takes fewer arguments ([`Bindings::untaken`]) and the query reads
+/// a column or a global: `` {exec date from x where sym=y}[t;`a] `` is `'rank`.
+/// Not where the file defines that global, or spells a column of that name
+/// ([`Bindings::columns`]) or selects one ([`Bindings::selects`]).
+///
+/// [`Bindings::untaken`]: q_analysis::binder::Bindings::untaken
+/// [`Bindings::columns`]: q_analysis::binder::Bindings::columns
+/// [`Bindings::selects`]: q_analysis::binder::Bindings::selects
+fn query_only_parameters(source: &Source) -> Vec<Hit> {
+    let bindings = &source.bindings;
+    let text = |name: &Name| &source.text[name.range];
+    let known = |name: &Name| {
+        let root = Symbol::Global(text(name).into());
+        let defined = |s| !bindings.defs(s).is_empty();
+        defined(&name.symbol)
+            || defined(&root)
+            || !bindings.columns(text(name)).is_empty()
+            || bindings.selects(text(name))
+    };
+    (bindings.names().iter())
+        .filter_map(|name| Some((name, bindings.untaken(name.range.start().into())?)))
+        .filter(|(name, _)| !known(name))
+        .map(|(name, rank)| Hit::new(name.range, untaken_message(text(name), rank)))
+        .collect()
 }
 
 /// The items of the list `node` writes out, `(x;y)` or `enlist x`, else
@@ -683,6 +715,29 @@ mod tests {
         ("flip c!(1 2;3 4)", &[]), ("flip(`a;c)!(1 2;3 4)", &[]), ("xcol[;t]", &[]),
     ];
 
+    /// `(source, each `y` or `z` that only queries read)`.
+    #[rustfmt::skip]
+    const QUERY_ONLY: &[(&str, &[&str])] = &[
+        ("{exec date from x where sym=y}", &["y"]), ("{select from t where a=x,b in(y;z)}", &["y", "z"]),
+        ("{select p*y by 2*z from x}", &["y", "z"]), ("{update p:y from x}", &["y"]), ("{delete from x where p=y}", &["y"]),
+        ("{y;exec p from x where s=z}", &["z"]),                 // takes two arguments, not three
+        ("{{y}[1;2]; exec p from x where s=y}", &["y"]),         // a nested lambda's is its own
+        ("\\d .n\nf:{exec p from x where s=y}", &["y"]),
+        ("{y;exec p from x where s=y}", &[]), ("{z;exec p from x where s=y}", &[]), // read outside too
+        ("{select[y] from x where s=y}", &[]), ("{select from y where s=y}", &[]),  // no clause
+        ("{y:1;exec p from x where s=y}", &[]), ("{[x]exec p from x where s=y}", &[]),
+        ("{[x;y]exec p from x where s=y}", &[]), ("{exec p from t where s=x}", &[]), // `x` always is one
+        ("{exec p from x where s={y}[1;2]}", &[]), ("exec p from t where s=y", &[]),
+        ("y:1; {exec p from x where s=y}", &[]), ("\\d .n\ny:1; f:{exec p from x where s=y}", &[]), // a global
+        ("\\d .n\nf:{exec p from x where s=y}\n\\d .\ny:1", &[]),
+        ("t:([]x:1 2;y:3 4); {select from x where y>1}", &[]), ("{update y:2*y from x}", &[]), // a column
+        ("{select x,y from t}", &[]), ("{exec (y) from x}", &[]), ("{select sum p by y from x}", &[]),
+        ("{select[>y] from x}", &[]), ("{exec y from x}; {exec p from x where s=y}", &[]),
+        ("{[x;y]select a,y from x}; {exec p from x where s=y}", &["y"]), // ...but this is a parameter
+        ("{exec p from x where s in exec s from y}", &["y"]), ("{exec p from x where a=(select[y] b from t)}", &["y"]), // all in a clause
+        ("{exec p from x where (y)=2}", &["y"]), ("{x;{exec p from x where s=y}}", &["y"]),
+    ];
+
     /// `(source, each name an allowing comment has no use for)`: the rest is
     /// tested in `allow`.
     const ALLOWS: &[(&str, &[&str])] =
@@ -703,6 +758,7 @@ mod tests {
             ("self-comparison", SELVES),
             ("assignment-as-condition", CONDITIONS),
             ("reserved-column", RESERVED_COLUMNS),
+            ("query-only-parameter", QUERY_ONLY),
             ("allow-comment", ALLOWS),
         ];
         assert!(RULES.iter().map(|r| r.id).eq(tables.map(|(id, _)| id)));

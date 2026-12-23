@@ -70,7 +70,7 @@ nearest `.q-lint.toml` can turn off, raise, or add as q patterns:
 [rules]
 unused-local = "off"           # on by default: unused-local, repeated-param, unreachable, enlisted-argument,
                                # comparison-in-and, count-of-comparison, self-comparison, assignment-as-condition,
-                               # reserved-column, allow-comment
+                               # reserved-column, query-only-parameter, allow-comment
 namespace-switch = "warning"   # off by default: `\d .ns`
 load-command = "warning"       # off by default: `\l a.q` for `system "l a.q"`
 missing-semicolon = "warning"  # off by default: `a:1` for `a:1;` at the top level (a view has none)
