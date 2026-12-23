@@ -67,7 +67,7 @@ pub(super) fn marks(node: &SyntaxNode, mark: &mut impl FnMut(&SyntaxNode, Mark))
             SyntaxKind::UpdateExpr | SyntaxKind::DeleteExpr => CHANGE,
             _ => Role::Use,
         };
-        mark(&table, Mark::Names(Named::new(role)));
+        mark(&ast::value_of(&table), Mark::Names(Named::new(role)));
     }
     let Some(call) = Application::written(node) else {
         return;
