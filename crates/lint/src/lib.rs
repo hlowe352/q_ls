@@ -263,13 +263,17 @@ enum Step {
 /// The walk over `root`, past blanks and comments, with the walk over each
 /// of `fixes`' text (sorted back to front) in place of what it replaces. A
 /// node that only wraps another is no step, so a fix may replace the one
-/// expression of a statement or a list of columns.
+/// expression of a statement or a list of columns; nor is a root, so a fix
+/// may be a token alone. One that replaces nothing goes in after all that
+/// ends where it is: a statement's `;` ends that statement.
 fn shape(root: &SyntaxNode, fixes: &[Fix]) -> Vec<Step> {
     let wraps = |node: &SyntaxNode| {
         let mut parts = (node.children_with_tokens()).filter(|e| !e.kind().is_trivia());
         let first = parts.next();
-        first.is_none_or(|e| e.as_node().is_some()) && parts.next().is_none()
+        node.kind() == SyntaxKind::Root
+            || first.is_none_or(|e| e.as_node().is_some()) && parts.next().is_none()
     };
+    let written = |fix: &Fix| shape(&q_parser::parse(fix.text.trim_start()).syntax(), &[]);
     let mut fixes = fixes.iter().rev().peekable();
     let mut steps = Vec::new();
     let mut filled = None;
@@ -291,10 +295,14 @@ fn shape(root: &SyntaxNode, fixes: &[Fix]) -> Vec<Step> {
             continue;
         }
         let range = element.as_node().map_or(element.text_range(), code_range);
-        while fixes.next_if(|f| f.range.end() <= range.start()).is_some() {}
+        while let Some(passed) = fixes.next_if(|f| f.range.end() <= range.start()) {
+            if passed.range.is_empty() {
+                steps.extend(written(passed));
+            }
+        }
         if let Some(fix) = fixes.peek().filter(|f| f.range.contains_range(range)) {
             if filled.replace(fix.range) != Some(fix.range) {
-                steps.extend(shape(&q_parser::parse(fix.text.trim_start()).syntax(), &[]));
+                steps.extend(written(fix));
             }
             walk.skip_subtree();
             walk.next(); // its `Leave`
@@ -306,6 +314,7 @@ fn shape(root: &SyntaxNode, fixes: &[Fix]) -> Vec<Step> {
             SyntaxElement::Token(t) => steps.push(Step::Token(t.kind(), t.text().to_string())),
         }
     }
+    steps.extend(fixes.filter(|f| f.range.is_empty()).flat_map(written));
     steps
 }
 
@@ -318,6 +327,7 @@ mod tests {
 
     const SPACE: &str = "[layout]\nassign_space = true";
     const LOAD: &str = "[rules]\nload-command = \"warning\"";
+    const SEMICOLON: &str = "[rules]\nmissing-semicolon = \"warning\"";
 
     /// `(config, source, fixed with safe fixes, fixed with unsafe ones too)`.
     #[rustfmt::skip]
@@ -400,6 +410,13 @@ mod tests {
         (LOAD, "k)\\l a.q", "k)\\l a.q", "k)\\l a.q"), // k has no `system`
         (LOAD, "\\l a.q\u{a0}", "\\l a.q\u{a0}", "\\l a.q\u{a0}"), // part of the name
         (LOAD, "\\l a.q / why", "\\l a.q / why", "\\l a.q / why"), // a comment stays
+        // Only an assignment prints nothing without its `;`.
+        (SEMICOLON, "a:1 / why\n(b;c):1 2\nl[0]+:1\n(d:2)\nf:{\n  / c\n  x}\nf a\na:", "a:1; / why\n(b;c):1 2;\nl[0]+:1;\n(d:2);\nf:{\n  / c\n  x};\nf a\na:", "a:1; / why\n(b;c):1 2;\nl[0]+:1;\n(d:2);\nf:{\n  / c\n  x};\nf a\na:"),
+        // Never in an open bracket or string, which it would not end.
+        (SEMICOLON, "f:{", "f:{", "f:{"), (SEMICOLON, "f:{\n", "f:{\n", "f:{\n"), (SEMICOLON, "f:{ / c\n", "f:{ / c\n", "f:{ / c\n"), (SEMICOLON, "f:g[1", "f:g[1", "f:g[1"), (SEMICOLON, "a:(1;2", "a:(1;2", "a:(1;2"),
+        (SEMICOLON, "a:\"abc", "a:\"abc", "a:\"abc"),
+        (SEMICOLON, "f:{x -a:1; x}", "f:{x -a:1; x};", "f:{x -a:1; x};"), // though a fix within is refused
+        (SEMICOLON, "f:{a:1; 2}\nv::a\na:1;b:2", "f:{1; 2};\nv::a\na:1;b:2;", "f:{1; 2};\nv::a\na:1;b:2;"), // with the fixes within
         ("[layout]\nindent = 0", "f:{\n  1\n  }", "f:{\n  1\n  }", "f:{\n  1\n  }"), // never to column 0
         ("[layout]\nindent = 0", "f:{\n  /\n  1\n  }", "f:{\n  /\n  1\n  }", "f:{\n  /\n  1\n  }"), // ...where `/` opens a block
     ];

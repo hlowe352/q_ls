@@ -73,6 +73,7 @@ unused-local = "off"           # on by default: unused-local, repeated-param, un
                                # reserved-column
 namespace-switch = "warning"   # off by default: `\d .ns`
 load-command = "warning"       # off by default: `\l a.q` for `system "l a.q"`
+missing-semicolon = "warning"  # off by default: `a:1` for `a:1;` at the top level (a view has none)
 
 [[rule]]
 id = "global-set-in-function"
@@ -90,9 +91,9 @@ assign_space = true            # `a: 1`, not `a:1`
 ```
 
 `q-lint --fix` applies each fix that leaves the code doing what it did
-(layout, `\l`, an unused local's `a:`, `.[f;enlist x]` to `@[f;x]`, a pattern's
-`fix`), checking each parses as before; `--fix-unsafe` also deletes
-unreachable code; `--diff` previews.
+(layout, `\l`, an assignment's `;`, an unused local's `a:`,
+`.[f;enlist x]` to `@[f;x]`, a pattern's `fix`), checking each parses as
+before; `--fix-unsafe` also deletes unreachable code; `--diff` previews.
 The pattern language is documented in `crates/lint/src/patterns.rs`, the
 layout rule in `layout.rs`.
 
