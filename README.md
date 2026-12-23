@@ -82,7 +82,7 @@ inside = "lambda"
 where.N = { kind = "global", not_name = '^\.z\.' }
 
 [layout]
-indent = 4                     # a bracket's items, past the line it opens on
+indent = 4                     # a bracket's items and comments, past the line it opens on
 closer_indent = 2              # a multi-line bracket's closer...
 closer_own_line = true         # ...on its own line
 blank_lines = 1                # around a multi-line top-level definition

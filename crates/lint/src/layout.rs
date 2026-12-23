@@ -2,7 +2,7 @@
 //!
 //! ```toml
 //! [layout]
-//! indent = 4               # a bracket's items: this far past its opening line
+//! indent = 4               # a bracket's items and comments: this far past its opening line
 //! closer_indent = 2        # a multi-line bracket's closer: this far past it
 //! closer_own_line = true   # ...and first on its line
 //! blank_lines = 1          # around a multi-line top-level definition
@@ -14,10 +14,11 @@
 //! than its opener) sets the indent of the lines it holds, from the indent
 //! of the line it opens on. A line starting one of its items (a statement,
 //! an argument, a list item) sits `indent` past that; a line continuing
-//! an item sits at least that far. Blank lines, comment lines and lines
-//! inside a string are left alone, as is code outside any bracket, and
-//! `k)` lines: in k a newline in a bracket parts its items. Each blank or
-//! tab counts as one column.
+//! an item sits at least that far. A comment line sits where the code it is
+//! above does, or with the items if that is the closer. Blank lines,
+//! comment blocks and lines inside a string are left alone, as is code
+//! outside any bracket, and `k)` lines: in k a newline in a bracket parts
+//! its items. Each blank or tab counts as one column.
 //!
 //! `blank_lines` sets how many blank lines part a top-level definition
 //! spanning several lines from the statements before and after it; the
@@ -67,43 +68,50 @@ impl Layout {
         // Each line's indent once laid out, so a bracket's lines follow
         // where its opening line goes, not where it is.
         let mut wanted: Vec<usize> = (0..lines.starts.len()).map(|l| lines.indent(l)).collect();
-        for token in line_starts(&source.root) {
-            let line = lines.of(&token);
-            let (start, at) = (lines.starts[line], usize::from(token.text_range().start()));
-            let skip = [SyntaxKind::LineComment, SyntaxKind::CommentBlock];
-            let governs = governing(&token, &lines).filter(|_| !skip.contains(&token.kind()));
-            let Some((bracket, open)) = governs else {
+        // The comment lines above the next line of code, which go with it.
+        let mut comments: Vec<SyntaxToken> = Vec::new();
+        for code in line_starts(&source.root) {
+            if code.kind() == SyntaxKind::LineComment {
+                comments.push(code);
+                continue;
+            }
+            if code.kind().is_trivia() {
+                continue;
+            }
+            let above = std::mem::take(&mut comments);
+            let Some((bracket, open)) = governing(&code, &lines) else {
                 continue;
             };
             let base = wanted[lines.of(&open)];
-            let closes = closer(&bracket).is_some_and(|c| c == token);
+            let closes = closer(&bracket).is_some_and(|c| c == code);
             // Does the line start one of the bracket's items?
-            let child = token
+            let child = code
                 .parent_ancestors()
                 .find(|a| a.parent().as_ref() == Some(&bracket));
-            let item = child.is_some_and(|c| first_token(&c).as_ref() == Some(&token));
-            let (want, exact) = if closes {
-                (self.closer_indent, true)
+            let item = child.is_some_and(|c| first_token(&c).as_ref() == Some(&code));
+            let own = if closes {
+                ("closer", self.closer_indent, true)
+            } else if item {
+                ("item", self.indent, true)
             } else {
-                (self.indent, item)
+                ("continued line", self.indent, false)
             };
-            let Some(want) = want.map(|w| base + w) else {
-                continue;
-            };
-            let actual = lines.indent(line);
-            if actual != want && (exact || actual < want) {
-                wanted[line] = want;
-                let what = if closes {
-                    "closer"
-                } else if exact {
-                    "item"
-                } else {
-                    "continued line"
+            let comment = ("comment", self.indent, item || closes);
+            let placed = above.iter().map(|c| (c, comment)).chain([(&code, own)]);
+            for (token, (what, want, exact)) in placed {
+                let Some(want) = want.map(|w| base + w) else {
+                    continue;
                 };
-                let least = if exact { "" } else { "at least " };
-                let range = TextRange::new(size(start), size(at));
-                let message = format!("{what} indented {actual}, not {least}{want}");
-                found.push(Hit::new(range, message).fixed_by(indent(range, want)));
+                let line = lines.of(token);
+                let actual = lines.indent(line);
+                if actual != want && (exact || actual < want) {
+                    wanted[line] = want;
+                    let least = if exact { "" } else { "at least " };
+                    let range =
+                        TextRange::new(size(lines.starts[line]), token.text_range().start());
+                    let message = format!("{what} indented {actual}, not {least}{want}");
+                    found.push(Hit::new(range, message).fixed_by(indent(range, want)));
+                }
             }
         }
         if self.closer_own_line {
@@ -354,7 +362,13 @@ mod tests {
         ("f:{[x]\n    g:{\n      1\n    }\n  }", &[(3, "item indented 6, not 8"), (4, "closer indented 4, not 6")]),
         ("f:{[x]\n    a:1+\n        2;\n    b:(1;\n        2\n      )\n  }", &[]), // a continued line may sit deeper
         ("f:{[x]\n    a:1+\n   2\n  }", &[(3, "continued line indented 3, not at least 4")]),
-        ("f:{[x]\n    / why\n  / so\n\n    a:1\n  }", &[]),               // comment and blank lines
+        // A comment line sits with the code it is above, past blank lines and other comments.
+        ("f:{[x]\n    / why\n  / so\n\n/ on\n    a:1\n  }", &[(3, "comment indented 2, not 4"), (5, "comment indented 0, not 4")]),
+        ("f:{[x]\n    a:1\n  / so\n  }", &[(3, "comment indented 2, not 4")]), // above a closer, with the items
+        ("f:{[x]\n    a:1+\n        / so\n        2+\n  / on\n        3\n  }", &[(5, "comment indented 2, not at least 4")]),
+        ("f:{[x]\n    a:1\n/\nso\n\\\n  }", &[]),                        // a comment block opens at column 0
+        ("  / why\na:1\n  / so\n +2\n  / end", &[]),                    // outside any bracket
+        ("k)f:{x+\n  / why\n 1}", &[]),
         ("f:{[x]\n    s:\"a\nb\";\n    s\n  }", &[]),                     // ...and a string's
         ("a:1+\n 2", &[]),                                              // outside any bracket
         ("f:{[x]\n\ta:1\n  }", &[(2, "item indented 1, not 4")]),          // a tab is one column
@@ -364,6 +378,7 @@ mod tests {
         ("f:{[x]\r\n    a:1\r\n  }", &[]),                             // CRLF
         // Nested brackets follow where their opening line goes.
         ("f:{\n  g:{\n    1\n    }\n  }", &[(2, "item indented 2, not 4"), (3, "item indented 4, not 8"), (4, "closer indented 4, not 6")]),
+        ("f:{\n  g:{\n    / why\n        1\n      }\n  }", &[(2, "item indented 2, not 4"), (3, "comment indented 4, not 8")]),
     ];
 
     /// `(source, (line, message) of each finding)` under `blank_lines = 1`.
