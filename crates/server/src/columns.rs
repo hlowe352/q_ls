@@ -158,19 +158,20 @@ impl Origin<'_> {
         if self.seen.len() > MAX_TABLES {
             return None;
         }
-        // Read every definition: one may make the column where another is
-        // unknown.
+        // Read every definition and change: one may make the column where
+        // another is unknown.
         let definitions = self.workspace.every_definition(doc, &symbol);
         let made: Vec<_> = definitions
+            .chain(self.workspace.every_change(doc, &symbol))
             .map(|(d, at)| self.of_definition(d, at))
             .collect();
         (!made.contains(&None) && made.contains(&Some(Made::Whole))).then_some(Made::Whole)
     }
 
-    /// The columns that the definition at `at` in `doc` gives its table: its
-    /// value's, or where it changes part of the table (`` t[`b]:v ``,
-    /// `` `t insert x ``), the table's own and any that it spells. A
-    /// functional amend or update may give it any.
+    /// The columns that the definition or change at `at` in `doc` gives its
+    /// table: its value's, or where it changes part of the table
+    /// (`` t[`b]:v ``, `` `t insert x ``), the table's own and any that it
+    /// spells. A functional amend or update may give it any.
     fn of_definition(&mut self, doc: &Document, at: u32) -> Option<Made> {
         let name = doc.bindings().name_at(at as usize);
         let name = name.filter(|n| n.range.start() == at.into() && n.role != Role::Param)?;

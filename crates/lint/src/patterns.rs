@@ -24,8 +24,8 @@
 //! its operator (`a:1`, `a::1`, `a+:1`, `a[0]:1`), and `declared` where it is
 //! a parameter in its signature (not an implicit `x`). A symbol that names a
 //! global, as in `` `a set 1 ``, is that name, its text without the backtick
-//! to a regex; one a query updates or deletes from by name
-//! (`` delete from `t ``) isn't yet seen as assigned (#510). `inside`
+//! to a regex; what changes one in place (`` delete from `t ``,
+//! `` `a xasc`t ``) assigns it. `inside`
 //! and `not_inside` take `lambda` or `query` (a query's columns, groups,
 //! order or `where`; not a functional `?[…]`). The message names a
 //! placeholder's text by `$X`, and so does `fix`, the code a match becomes
@@ -363,7 +363,7 @@ impl Kind {
 impl NameRole {
     fn holds(self, role: Role) -> bool {
         match self {
-            NameRole::Assigned => matches!(role, Role::Declare | Role::Amend),
+            NameRole::Assigned => matches!(role, Role::Declare | Role::Amend | Role::Change { .. }),
             NameRole::Declared => role == Role::Param,
         }
     }
@@ -526,6 +526,12 @@ inside = "lambda"
 where.N = { kind = "global", role = "assigned" }"#,
             "{`a set 1; set[`b;2]; `t insert x; `t upsert x; @[`d;0;:;3]; .[`e;();:;4]; get`f; g `h; `:i set `j; `k`l}",
             &["`a", "`b", "`t", "`t", "`d", "`e"]),
+        // ...one a query changes in place included, though not one it reads.
+        (r#"message = "m"
+pattern = "$N"
+where.N = { kind = "global", role = "assigned" }"#,
+            "{update a:1 from `t; delete from (`u); delete a from `.n.v; select from `w; exec a from `w; `a xasc`x; 0!`y; @[xkey[`a];`z;0]; cols`w; `a xasc w; update a:1 from w; delete from select from `w}",
+            &["`t", "`u", "`.n.v", "`x", "`y", "`z"]),
         // ...but not a query's column, nor a table's, an entry's or an amend's of a value.
         (r#"message = "m"
 pattern = "$N"

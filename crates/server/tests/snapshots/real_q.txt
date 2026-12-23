@@ -731,7 +731,7 @@ bgkill Function 45:1-45:97 45:1-45:7
 51:1 d .cache.drop *
 51:8 p ids@1479
 52:2 a ids@1479
-53:15 u .cache.cache
+53:15 m .cache.cache
 53:34 c .cache.id
 53:40 c ids@1479
 54:2 d .cache.results
@@ -780,7 +780,7 @@ bgkill Function 45:1-45:97 45:1-45:7
 78:18 u .proc.cp
 78:32 u r@2213
 80:24 c now@2213
-80:34 u .cache.cache
+80:34 m .cache.cache
 80:53 c .cache.id
 80:56 c r@2213
 81:5 u .cache.trackperf
@@ -3420,7 +3420,7 @@ tablesym Function 172:1-177:3 172:1-172:9
 70:76 u x@3459
 70:126 u x@3459
 70:169 u x@3447
-71:26 u .hb.hb
+71:26 m .hb.hb
 71:42 c .hb.sym
 71:46 c .hb.procname
 71:63 c x@3447
@@ -3433,7 +3433,7 @@ tablesym Function 172:1-177:3 172:1-172:9
 76:76 u x@3734
 76:126 u x@3734
 76:167 u x@3722
-77:24 u .hb.hb
+77:24 m .hb.hb
 77:40 c .hb.sym
 77:44 c .hb.procname
 77:61 c x@3722
@@ -4742,7 +4742,7 @@ ren Function 24:1-34:108 24:1-24:4
 97:1 d .stpps.delhandlef *
 97:14 p t@3054
 97:16 p h@3054
-98:17 u .stpps.subrequestfiltered
+98:17 m .stpps.subrequestfiltered
 98:49 c .stpps.tbl
 98:53 c t@3054
 98:55 c .stpps.handle
@@ -5019,7 +5019,7 @@ checksubs Function 13:1-20:3 13:1-13:10
 17:23 p proc@859
 17:28 p tab@859
 17:32 p instrs@859
-19:16 u .sub.SUBSCRIPTIONS
+19:16 m .sub.SUBSCRIPTIONS
 19:45 c .sub.active
 20:6 u instrs@859
 20:15 a instrs@859
@@ -5246,7 +5246,7 @@ checksubs Function 13:1-20:3 13:1-13:10
 150:5 u t@6801
 150:7 u x@6801
 153:1 d .sub.checksubscriptions *
-153:44 u .sub.SUBSCRIPTIONS
+153:44 m .sub.SUBSCRIPTIONS
 153:73 c .sub.w
 153:82 u .z.W
 155:1 d .sub.retrysubscription *
@@ -5279,7 +5279,7 @@ checksubs Function 13:1-20:3 13:1-13:10
 166:1 d .sub.pc *
 166:6 p result@7849
 166:13 p W@7849
-166:39 u .sub.SUBSCRIPTIONS
+166:39 m .sub.SUBSCRIPTIONS
 166:64 c .sub.w
 166:66 c W@7849
 166:68 u result@7849
@@ -5422,12 +5422,12 @@ pc Function 166:1-166:75 166:1-166:3
 48:6 u .timer.one
 51:1 d .timer.remove *
 51:10 p timerid@2729
-51:32 u .timer.timer
+51:32 m .timer.timer
 51:51 c .timer.id
 51:54 c timerid@2729
 52:1 d .timer.removefunc *
 52:14 p fp@2795
-52:31 u .timer.timer
+52:31 m .timer.timer
 52:50 c fp@2795
 52:55 c .timer.funcparam
 55:1 d .timer.run *
@@ -5448,7 +5448,7 @@ pc Function 166:1-166:75 166:1-166:3
 66:8 u .proc.cp
 67:6 u .timer.logcall
 67:23 u x@3290
-67:59 u .timer.timer
+67:59 m .timer.timer
 67:78 c .timer.id
 67:81 c x@3485
 67:87 u .lg.e
@@ -5465,14 +5465,14 @@ pc Function 166:1-166:75 166:1-166:3
 72:13 u x@3290
 73:18 c start@3290
 73:32 c n@3290
-73:40 u .timer.timer
+73:40 m .timer.timer
 73:59 c .timer.id
 73:62 c x@3290
 74:7 u .timer.debug
 74:13 u .lg.o
 74:54 u x@3290
 75:19 c start@3290
-75:41 u .timer.timer
+75:41 m .timer.timer
 75:60 c .timer.id
 75:63 c x@3290
 76:2 d .timer.nextruntime
@@ -11216,7 +11216,7 @@ add Function 5:25-5:66 5:25-5:28
 26:59 d .access.adddefaultuser
 26:74 u .access.adduser
 27:1 d .access.deleteusers *
-27:26 u .access.USERS
+27:26 m .access.USERS
 27:46 c .access.u
 27:51 c x@1434
 30:1 d .access.readhostfile *
@@ -11266,7 +11266,7 @@ add Function 5:25-5:66 5:25-5:28
 63:3 u poss@2452
 63:20 u dir@2241
 66:2 u .lg.o
-67:22 u .access.USERS
+67:22 m .access.USERS
 70:2 a .access.hosts
 70:14 u .access.readhostfile
 70:33 u dir@2241
@@ -11670,7 +11670,7 @@ vws Function 122:1-122:23 122:1-122:4
 51:29 u x@2310
 55:1 d .usage.flushusage *
 55:14 p flushtime@2406
-55:38 u .usage.usage
+55:38 m .usage.usage
 55:57 c .usage.time
 55:62 u .proc.cp
 55:75 c flushtime@2406
@@ -12884,7 +12884,7 @@ init Function 250:1-261:4 250:1-250:5
 21:56 u .dotz.livehn
 21:69 c .clients.w
 22:21 u .proc.cp
-22:43 u .clients.clients
+22:43 m .clients.clients
 22:66 c .clients.w
 22:71 c w0@1155
 23:8 u .clients.MAXIDLE
@@ -12895,7 +12895,7 @@ init Function 250:1-261:4 250:1-250:5
 24:70 c .clients.lastp
 24:76 u .proc.cp
 24:87 u .clients.MAXIDLE
-25:17 u .clients.clients
+25:17 m .clients.clients
 25:44 u .dotz.liveh
 25:56 c .clients.w
 25:58 c .clients.endp
@@ -12906,7 +12906,7 @@ init Function 250:1-261:4 250:1-250:5
 26:35 c .clients.hits
 26:46 c .clients.sz
 26:53 c x@1563
-26:60 u .clients.clients
+26:60 m .clients.clients
 26:83 c .clients.w
 26:85 u .z.w
 26:90 u x@1563
@@ -12914,7 +12914,7 @@ init Function 250:1-261:4 250:1-250:5
 27:20 u .proc.cp
 27:36 c .clients.hits
 27:49 c .clients.errs
-27:62 u .clients.clients
+27:62 m .clients.clients
 27:85 c .clients.w
 27:87 u .z.w
 27:93 u x@1656
@@ -12942,7 +12942,7 @@ init Function 250:1-261:4 250:1-250:5
 35:6 p result@2207
 35:13 p W@2207
 35:34 u .proc.cp
-35:50 u .clients.clients
+35:50 m .clients.clients
 35:73 c .clients.w
 35:75 c W@2207
 35:77 u .clients.cleanup
@@ -13247,7 +13247,7 @@ wo Function 39:1-42:12 39:1-39:3
 110:15 p W@7924
 110:31 u .proc.cp
 110:49 c .servers.hits
-110:59 u .servers.SERVERS
+110:59 m .servers.SERVERS
 110:82 c .servers.w
 110:84 c W@7924
 112:1 d .servers.names *
@@ -13272,11 +13272,11 @@ wo Function 39:1-42:12 39:1-39:3
 116:74 c .servers.w
 117:21 u .proc.cp
 117:38 u .proc.cp
-117:60 u .servers.SERVERS
+117:60 m .servers.SERVERS
 117:83 c .servers.w
 117:88 c w0@8224
 118:8 u .servers.AUTOCLEAN
-118:30 u .servers.SERVERS
+118:30 m .servers.SERVERS
 118:57 u .dotz.liveh
 118:69 c .servers.w
 118:72 u .proc.cp
@@ -13358,7 +13358,7 @@ wo Function 39:1-42:12 39:1-39:3
 145:83 u info@9375
 145:97 u info@9375
 145:111 u info@9375
-147:18 u .servers.SERVERS
+147:18 m .servers.SERVERS
 147:41 c .servers.w
 147:43 c W@9375
 148:5 u .servers.addnthawc
@@ -13371,7 +13371,7 @@ wo Function 39:1-42:12 39:1-39:3
 150:6 u .servers.addhw
 152:1 d .servers.reset *
 152:7 d .servers.init *
-152:25 u .servers.SERVERS
+152:25 m .servers.SERVERS
 154:1 d .servers.checkw *
 154:10 u x@10196
 154:28 u x@10196
@@ -13438,14 +13438,14 @@ wo Function 39:1-42:12 39:1-39:3
 181:127 c rows@11293
 182:18 u .proc.cp
 182:31 c handles@11293
-182:44 u .servers.SERVERS
+182:44 m .servers.SERVERS
 182:67 c .servers.i
 182:72 c rows@11293
 183:23 c a@11293
 183:30 c .servers.w
 183:46 c .servers.w
 183:52 u .proc.cp
-183:69 u .servers.SERVERS
+183:69 m .servers.SERVERS
 183:92 c .servers.i
 183:97 c rows@11293
 184:14 d connectedrows@11293 t
@@ -13475,7 +13475,7 @@ wo Function 39:1-42:12 39:1-39:3
 203:7 u .z.pc
 203:23 u .servers.SERVERS
 203:40 u rows@12839
-204:18 u .servers.SERVERS
+204:18 m .servers.SERVERS
 204:41 c .servers.i
 204:46 c rows@12839
 207:1 d .servers.register *
@@ -13768,7 +13768,7 @@ wo Function 39:1-42:12 39:1-39:3
 383:6 p result@21594
 383:13 p W@21594
 383:34 u .proc.cp
-383:50 u .servers.SERVERS
+383:50 m .servers.SERVERS
 383:73 c .servers.w
 383:75 c W@21594
 383:77 u .servers.cleanup
@@ -14132,7 +14132,7 @@ reload Function 2:1-4:14 2:1-2:7
 141:35 u checkconfig
 141:68 u cid@6385
 142:17 c status@6385
-142:30 u checkconfig
+142:30 m checkconfig
 142:48 c checkid
 142:56 c cid@6385
 145:1 d disablecheck
@@ -14171,7 +14171,7 @@ reload Function 2:1-4:14 2:1-2:7
 161:94 u x@6675
 166:1 d checkruntime *
 166:16 p n@7554
-167:52 u checkstatus
+167:52 m checkstatus
 167:70 c running
 167:81 c n@7554
 167:83 u .z.p
@@ -14318,7 +14318,7 @@ reload Function 2:1-4:14 2:1-2:7
 263:68 c f@11668
 267:1 d cleartracker *
 267:16 p time@11881
-268:16 u checktracker
+268:16 m checktracker
 268:36 u .z.p
 268:41 c sendtime
 268:52 c time@11881
@@ -14508,18 +14508,18 @@ err Variable 8:57-8:102 8:57-8:60
 37:74 u .dqe.readdqeconfig
 37:93 u .dqe.configcsv
 38:28 u .dqe.configtable
-38:51 u .dqe.configtable
+38:51 m .dqe.configtable
 40:28 u .z.D
 40:33 u .z.d
 40:38 u .dqe.utctime
 40:52 c .dqe.starttime
-40:68 u .dqe.configtable
+40:68 m .dqe.configtable
 41:23 c .dqe.endtime
 41:43 u .z.D
 41:48 u .z.d
 41:53 u .dqe.utctime
 41:67 c .dqe.endtime
-41:82 u .dqe.configtable
+41:82 m .dqe.configtable
 43:3 u .dqe.loadtimer
 43:19 u .dqe.configtable
 46:3 d .dqe.tosavedown
@@ -14609,7 +14609,7 @@ err Variable 8:57-8:102 8:57-8:60
 87:6 u idnum@4864
 87:20 c .dqe.id
 87:28 u .dqe.compcounter
-87:58 u .dqe.compcounter
+87:58 m .dqe.compcounter
 87:81 c .dqe.id
 87:84 c idnum@4864
 88:3 u .lg.o
@@ -14681,7 +14681,7 @@ err Variable 8:57-8:102 8:57-8:60
 104:153 c .dqe.chkstatus
 105:5 a .dqe.tosavedown
 105:37 u s@5649
-106:16 u .dqe.compcounter
+106:16 m .dqe.compcounter
 106:39 c .dqe.id
 106:42 c idnum@5649
 107:3 d params@5649
@@ -15033,7 +15033,7 @@ err Variable 8:57-8:102 8:57-8:60
 284:27 c funcparam
 284:42 u .timer.timer
 284:73 c funcparam
-285:28 u .dqe
+285:28 m .dqe
 287:3 d .dqe.currentpartition
 287:32 u .dqe.partitiontype
 287:53 u .z.D
@@ -15616,7 +15616,7 @@ writedownadvanced Function 104:1-119:4 104:1-104:18
 27:3 u .lg.o
 28:20 c path
 28:56 c movetodirectory
-28:88 u filealertercsv
+28:88 m filealertercsv
 32:1 d loadprocessed *
 32:17 p BIN@2091
 33:2 u .lg.o
@@ -16074,14 +16074,14 @@ splaytables Function 158:1-183:3 158:1-158:12
 117:17 c usestate@8095
 117:36 u .proc.cp
 117:47 c .gw.querycount
-117:67 u .gw.servers
+117:67 m .gw.servers
 117:85 c .gw.handle
 117:95 c serverh@8095
 118:17 c usestate@8095
 118:32 c .gw.usage
 118:38 u .proc.cp
 118:51 c .gw.lastquery
-118:67 u .gw.servers
+118:67 m .gw.servers
 118:85 c .gw.handle
 118:95 c serverh@8095
 119:1 d .gw.setderegserverids *
@@ -16180,7 +16180,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 160:1 d .gw.removeclienthandle *
 161:33 c .gw.submittime
 161:68 c .gw.returntime
-161:85 u .gw.queryqueue
+161:85 m .gw.queryqueue
 161:106 c .gw.clienth
 161:114 c x@10396
 162:2 u .gw.deleteresult
@@ -16218,7 +16218,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 179:13 u qid@11324
 180:20 u .proc.cp
 180:31 c .gw.submittime
-180:48 u .gw.queryqueue
+180:48 m .gw.queryqueue
 180:69 c .gw.queryid
 180:80 c qid@11324
 181:2 u qid@11324
@@ -16230,7 +16230,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 188:15 u qid@11596
 189:15 c err@11596
 189:30 u .proc.cp
-189:47 u .gw.queryqueue
+189:47 m .gw.queryqueue
 189:68 c .gw.queryid
 189:79 c qid@11596
 190:2 u .gw.setserverstate
@@ -16481,7 +16481,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 291:14 u qids3@15235
 291:23 u serverh@15235
 294:47 u .proc.cp
-294:64 u .gw.servers
+294:64 m .gw.servers
 294:82 c .gw.handle
 294:89 c serverh@15235
 296:14 t .finspace.enabled
@@ -16494,7 +16494,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 301:2 u .gw.runnextquery
 305:1 d .gw.removeinactive *
 305:18 p inactivity@17264
-306:16 u .gw.servers
+306:16 m .gw.servers
 306:38 c .gw.active
 306:45 c .gw.disconnecttime
 306:60 u .proc.cp
@@ -16731,7 +16731,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 452:39 c res@21760
 452:49 c start@21760
 452:56 c .gw.handle
-452:70 u .gw.servers
+452:70 m .gw.servers
 452:88 c .gw.handle
 452:98 c handles@21760
 454:9 u res@21760
@@ -16923,7 +16923,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 579:25 p prctyp@28199
 579:32 p att@28199
 581:28 c att@28199
-581:39 u .servers.SERVERS
+581:39 m .servers.SERVERS
 581:62 c procname
 581:71 c prcnme@28199
 581:78 c proctype
@@ -16944,7 +16944,7 @@ splaytables Function 158:1-183:3 158:1-158:12
 585:90 c prcnme@28199
 585:97 c proctype
 585:106 c prctyp@28199
-586:10 u .gw.servers
+586:10 m .gw.servers
 586:28 c handle
 586:35 c h@28199
 590:13 t .timer.enabled
@@ -17960,11 +17960,11 @@ initcheck Function 73:1-75:45 73:1-73:10
 87:17 u .proc.cp
 87:39 u .proc.cp
 87:57 c st@4534
-87:66 u querystatus
+87:66 m querystatus
 87:86 c queryid
 87:97 c qids@4534
 88:17 u .proc.cp
-88:44 u querystatus
+88:44 m querystatus
 88:64 c queryid
 88:75 c qids@4534
 92:1 d updatestage *
@@ -17975,7 +17975,7 @@ initcheck Function 73:1-75:45 73:1-73:10
 94:17 c timestamp@4922
 94:38 c timestamp@4922
 94:54 c Stage@4922
-94:66 u querystatus
+94:66 m querystatus
 94:86 c queryid
 94:97 c qid@4922
 95:23 c stage
@@ -17984,7 +17984,7 @@ initcheck Function 73:1-75:45 73:1-73:10
 95:63 c qid@4922
 96:19 c timestamp@4922
 96:35 c Stage@4922
-96:47 u querystatus
+96:47 m querystatus
 96:67 c queryid
 96:78 c qid@4922
 101:1 d runreport *
@@ -18169,7 +18169,7 @@ initcheck Function 73:1-75:45 73:1-73:10
 165:26 u wrappedquery@7691
 165:52 u x@9751
 168:20 u .proc.cp
-168:37 u querystatus
+168:37 m querystatus
 168:57 c queryid
 168:68 c qid@7691
 172:1 d postback *
@@ -18312,7 +18312,7 @@ initcheck Function 73:1-75:45 73:1-73:10
 230:3 u write
 230:29 u flushing@12509
 230:51 u remaining@12509
-231:16 u querylogs
+231:16 m querylogs
 231:34 c time
 231:42 c cutofftime@12509
 234:1 d flushtimer *
@@ -18333,7 +18333,7 @@ initcheck Function 73:1-75:45 73:1-73:10
 238:83 u remaining@12896
 239:3 u .timer.remove
 239:22 u flushing@12896
-240:16 u timerids
+240:16 m timerids
 240:33 c id
 240:39 c flushing@12896
 243:1 d format *
@@ -20205,7 +20205,7 @@ src Variable 82:1-82:51 82:1-82:4
 249:76 c .wdb.status
 249:111 u .wdb.reloadsummary
 250:17 u .wdb.flushend
-252:30 u .wdb.reloadsummary
+252:30 m .wdb.reloadsummary
 257:1 d .wdb.flushend *
 258:21 t .wdb.reloadcomplete
 259:9 u .wdb.eodwaittime
@@ -20518,10 +20518,10 @@ src Variable 82:1-82:51 82:1-82:4
 404:87 u tablist@25028
 404:101 u tablist@25028
 406:6 u .lg.o
-407:19 u .merge.partsizes
+407:19 m .merge.partsizes
 408:12 u x@26056
 408:16 u .lg.o
-409:29 u .merge.partsizes
+409:29 m .merge.partsizes
 411:19 u .wdb.gc
 411:22 u .gc.run
 411:42 u x@26056
@@ -20540,7 +20540,7 @@ src Variable 82:1-82:51 82:1-82:4
 415:86 u tablist@25028
 415:100 u tablist@25028
 416:6 u .lg.o
-417:19 u .merge.partsizes
+417:19 m .merge.partsizes
 421:19 u .wdb.savedir
 422:5 u .lg.o
 423:5 d dirtodel@25028
@@ -21840,7 +21840,7 @@ upd Function 52:1-55:3 52:1-52:4
 163:57 u tab@6004
 164:12 u h@6004
 164:15 u .lg.e
-165:26 u currlog
+165:26 m currlog
 165:42 c .stplg.tbl
 165:46 c tab@6004
 169:1 d .stplg.rolllog *
@@ -22203,7 +22203,7 @@ init Function 249:1-278:3 249:1-249:5
 41:16 c p@1123
 41:31 u .stplg.msgcount
 41:47 c t@1123
-41:56 u .stpm.metatable
+41:56 m .stpm.metatable
 41:78 c .stpm.logname
 41:88 c ln@1123
 45:1 d .stpm.setmeta *
@@ -22329,7 +22329,7 @@ gethandle Function 18:1-21:3 18:1-18:10
 71:46 c i@3775
 71:51 c file
 71:61 c KUT
-71:72 u KUT
+71:72 m KUT
 72:2 d before@3775
 72:15 u KUTR
 72:20 d uf@3775
@@ -23524,7 +23524,7 @@ xdailyt Variable 2:1-2:143 2:1-2:8
 14:44 u .consumer.bulkrows
 18:1 d .consumer.cleartable *
 19:3 u .lg.o
-20:16 u .consumer.results
+20:16 m .consumer.results
 24:1 d .consumer.init *
 24:18 p mode@822
 24:23 p batch@822

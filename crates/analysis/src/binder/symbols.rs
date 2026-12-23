@@ -9,6 +9,9 @@ use super::Role;
 use super::value::Value;
 use crate::syntax::{first_token, word};
 
+/// A change that no trap is known to handle.
+const CHANGE: Role = Role::Change { trapped: false };
+
 /// A backtick symbol that names a global ([`named_symbol`]).
 pub(super) struct NamedSymbol {
     pub(super) token: SyntaxToken,
@@ -20,12 +23,13 @@ pub(super) struct NamedSymbol {
 }
 
 /// A backtick symbol naming a global, with its role: the table of a qSQL
-/// `from` (a use), one a function [takes by name](Operand::names)
-/// (`` `t upsert x ``, `` cols`t ``), one q [applies](applied), as `applied`
-/// says, or a global a [functional amend](amended) changes. For `set`, which
-/// replaces the value (`upsert` and `insert` add rows), and an amend that
-/// replaces it whole, also the value. `` `. `` and `` `.. `` name no global.
-/// `application` is the one `lit` is a part of.
+/// `from` (a use, or a [change](Role::Change) for `update` and `delete`), one
+/// a function [takes by name](Operand::names) (`` `t upsert x ``,
+/// `` cols`t ``), one q [applies](applied), as `applied` says, or a global a
+/// [functional amend](amended) changes. For `set`, which replaces the value
+/// (`upsert` and `insert` add rows), and an amend that replaces it whole, also
+/// the value. `` `. `` and `` `.. `` name no global. `application` is the one
+/// `lit` is a part of.
 pub(super) fn named_symbol(
     lit: &SyntaxNode,
     application: Option<&(Application, Place)>,
@@ -48,10 +52,10 @@ pub(super) fn named_symbol(
         let trapped = application.is_some_and(|(a, _)| a.trapped);
         return Some(NamedSymbol {
             token,
-            role: if trapped && role == Role::Use {
-                Role::Trapped
-            } else {
-                role
+            role: match role {
+                Role::Use if trapped => Role::Trapped,
+                Role::Change { .. } => Role::Change { trapped },
+                role => role,
             },
             value: set.then(|| Value::of(operand.args.get(1).and_then(Option::as_ref))),
             ns: root.then(SmolStr::default),
@@ -64,10 +68,12 @@ pub(super) fn named_symbol(
         } else {
             Role::Unchecked
         }
-    } else if ast::outer(lit)?.kind() == SyntaxKind::FromClause {
-        Role::Use
     } else {
-        return None;
+        let from = ast::outer(lit).filter(|o| o.kind() == SyntaxKind::FromClause)?;
+        match from.parent()?.kind() {
+            SyntaxKind::UpdateExpr | SyntaxKind::DeleteExpr => CHANGE,
+            _ => Role::Use,
+        }
     };
     Some(NamedSymbol {
         token,
@@ -157,7 +163,7 @@ impl Operand {
     /// by its name, and whether that is always one in the root:
     ///
     /// - `set`, `upsert` and `insert` assign it, and sorting, keying or a
-    ///   functional update changes it (`` `a xasc`t ``, `` 1!`t ``,
+    ///   functional update changes one there is (`` `a xasc`t ``, `` 1!`t ``,
     ///   `` ![`t;c;b;a] ``);
     /// - `` cols`t ``, `` ?[`t;c;b;a] `` and saving it read it, and
     ///   `` key`t `` too, if there is one: a namespace or a type has a `key`;
@@ -179,10 +185,9 @@ impl Operand {
             // Alone among them, these take a list of names too.
             ("save", 0, 1) | ("dsave", 1, 2) => (Role::Use, false),
             _ if self.item => return None,
-            ("set" | "upsert" | "insert", 0, 2)
-            | ("xasc" | "xdesc" | "xkey", 1, 2)
-            | ("!", 0, 4) => (Role::Amend, false),
-            ("!", 1, 2) if counts() => (Role::Amend, false),
+            ("set" | "upsert" | "insert", 0, 2) => (Role::Amend, false),
+            ("xasc" | "xdesc" | "xkey", 1, 2) | ("!", 0, 4) => (CHANGE, false),
+            ("!", 1, 2) if counts() => (CHANGE, false),
             ("cols" | "meta" | "keys" | "fkeys" | "rsave" | ".Q.v" | ".Q.V", 0, 1)
             | ("?", 0, 4..=6) => (Role::Use, false),
             ("key", 0, 1) => (Role::Unchecked, false),
