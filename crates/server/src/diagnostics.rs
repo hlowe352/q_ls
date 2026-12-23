@@ -411,6 +411,10 @@ mod tests {
     const UNRESOLVED: &[(&str, &[&str])] = &[
         ("f:{[x] x+y}", &["y"]),
         ("f:{[a] x}", &["x"]), ("f:{z}", &[]),              // implicit only without a signature
+        ("`sym?`a; sym,e; .Q.ens[d;t;`e]; d:t:1", &[]),       // an enumeration's list
+        (".Q.dpft[`:h;1;`s;`t]; sym", &[]), ("`:a/s?`b; s", &[]),
+        ("load`:db/s; s; load`:db/t/; t", &["t"]),             // a splayed table's path has no `/`
+        ("`a`b?`a; b", &["b"]), ("`:a/s upsert 1; s", &["s"]),
         ("t:([]a:1); select .nope.b from t", &[".nope.b"]),  // `.` starts no column
         ("`.nope.f[]; `.nope.f; `nope[]", &[".nope.f"]),        // only an applied qualified symbol
         ("err:{x}\n@[system;\"d .ns\";{err x}]\nerr", &["err"]),   // the handler is read in the root

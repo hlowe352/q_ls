@@ -20,6 +20,10 @@
 //!   is one, else the global.
 //! - A backtick symbol before `set`, `upsert` or `insert` (or first in
 //!   `` set[`a;1] ``) assigns that global; `` `..name `` is a root name.
+//! - Enumerating (`` `s?x ``, `` .Q.ens[d;t;`s] ``) defines the list it is
+//!   over in the root, whatever `\d` says. `.Q.en`, `.Q.dpft` and their like
+//!   define `sym` so, and `load` a global named like its file, with no name
+//!   to record: such a definition is where the function or file is written.
 //! - A qualified symbol q applies reads that global (`` `.ns.f[x] ``,
 //!   `` value(`.ns.f;x) ``, see `symbols::applied`), in a trap too
 //!   ([`Role::Trapped`]); an unqualified one reads in the namespace current
@@ -215,6 +219,14 @@ impl Bindings {
     /// Definition offsets of `symbol` in this document.
     pub fn defs(&self, symbol: &Symbol) -> &[u32] {
         self.defs.get(symbol).map_or(&[], Vec::as_slice)
+    }
+
+    /// Does a name spell what the definition at `offset` defines, and not
+    /// only the file or function that q takes the name from (`` load`:db/s ``)?
+    #[must_use]
+    pub fn spells(&self, offset: u32) -> bool {
+        self.name_at(offset as usize)
+            .is_some_and(|n| n.is_def() && n.range.start() == offset.into())
     }
 
     /// Where `symbol` was last defined before `at`, else its next
