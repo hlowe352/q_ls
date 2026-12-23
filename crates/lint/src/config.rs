@@ -27,7 +27,7 @@ pub struct Config {
     rules: HashMap<String, Level>,
     /// The `[layout]` rule, if set.
     pub(crate) layout: Option<Layout>,
-    /// The pattern rules, in config order.
+    /// The pattern rules, in config order, those that are off included.
     pub patterns: Vec<Pattern>,
 }
 
@@ -51,19 +51,17 @@ impl Config {
     /// pattern rule that doesn't compile or reuses an id.
     pub fn parse(text: &str) -> Result<Self, String> {
         let raw: Raw = toml::from_str(text).map_err(|e| e.to_string())?;
-        let built_in = |id: &str| rule(id).is_some();
-        if let Some(id) = raw.rules.keys().find(|id| !built_in(id)) {
+        if let Some(id) = raw.rules.keys().find(|id| rule(id).is_none()) {
             return Err(format!("no rule `{id}`"));
         }
         let mut patterns: Vec<Pattern> = Vec::new();
         for raw in raw.patterns {
             let pattern = Pattern::compile(raw)?;
-            if built_in(&pattern.id) || patterns.iter().any(|p| p.id == pattern.id) {
+            if own_rule(&pattern.id) || patterns.iter().any(|p| p.id == pattern.id) {
                 return Err(format!("rule `{}` is defined twice", pattern.id));
             }
             patterns.push(pattern);
         }
-        patterns.retain(|p| p.level != Level::Off);
         Ok(Config {
             rules: raw.rules,
             layout: raw.layout.filter(|l| l.level != Level::Off),
@@ -71,11 +69,21 @@ impl Config {
         })
     }
 
+    /// Is `id` a rule's, built-in, pattern or `layout`, on or off?
+    pub(crate) fn has_rule(&self, id: &str) -> bool {
+        own_rule(id) || self.patterns.iter().any(|p| p.id == id)
+    }
+
     /// The level built-in rule `rule` reports at, `None` when off.
     pub(crate) fn level(&self, rule: &Rule) -> Option<Level> {
         let level = self.rules.get(rule.id).copied().unwrap_or(rule.level);
         (level != Level::Off).then_some(level)
     }
+}
+
+/// Is `id` a rule's that no pattern defines: built-in, or `layout`?
+fn own_rule(id: &str) -> bool {
+    id == "layout" || rule(id).is_some()
 }
 
 #[cfg(test)]
@@ -101,6 +109,10 @@ mod tests {
         for (text, error) in [
             ("[rules]\nnope = \"off\"", "no rule `nope`"),
             ("[rules]\nunreachable = \"loud\"", "unknown variant `loud`"),
+            (
+                "[[rule]]\nid = \"layout\"\nmessage = \"m\"\npattern = \"1\"",
+                "rule `layout` is defined twice",
+            ),
             ("colour = 1", "unknown field `colour`"),
         ] {
             let got = Config::parse(text).unwrap_err();

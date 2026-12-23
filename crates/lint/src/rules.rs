@@ -24,11 +24,13 @@ pub struct Rule {
     pub(crate) check: Check,
 }
 
-/// What a rule reads: each node of the tree by itself, or the whole file.
+/// What a rule reads: each node of the tree by itself, the whole file, or
+/// the comments that excuse the others' findings ([`allow`](crate::allow)).
 #[derive(Clone, Copy)]
 pub(crate) enum Check {
     Node(fn(&Source, &SyntaxNode) -> Option<Hit>),
     File(fn(&Source) -> Vec<Hit>),
+    Allow,
 }
 
 /// The built-in rule `id`.
@@ -96,6 +98,11 @@ pub const RULES: &[Rule] = &[
         id: "reserved-column",
         level: Level::Warning,
         check: Check::Node(reserved_column),
+    },
+    Rule {
+        id: "allow-comment",
+        level: Level::Warning,
+        check: Check::Allow,
     },
 ];
 
@@ -676,6 +683,11 @@ mod tests {
         ("flip c!(1 2;3 4)", &[]), ("flip(`a;c)!(1 2;3 4)", &[]), ("xcol[;t]", &[]),
     ];
 
+    /// `(source, each name an allowing comment has no use for)`: the rest is
+    /// tested in `allow`.
+    const ALLOWS: &[(&str, &[&str])] =
+        &[("1; / q-lint: allow unreachable, x", &["unreachable", "x"])];
+
     #[test]
     fn rules() {
         let tables = [
@@ -691,6 +703,7 @@ mod tests {
             ("self-comparison", SELVES),
             ("assignment-as-condition", CONDITIONS),
             ("reserved-column", RESERVED_COLUMNS),
+            ("allow-comment", ALLOWS),
         ];
         assert!(RULES.iter().map(|r| r.id).eq(tables.map(|(id, _)| id)));
         for (id, cases) in tables {

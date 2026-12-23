@@ -1,10 +1,13 @@
 //! q-lint: opinions about q code that runs. q-ls reports only code q
 //! errors on; a linter reports what a team would rather not write, by
 //! rules it can turn off or raise ([`config`]). Each finding names its
-//! rule, and some carry a [`Fix`] that [`fix`] applies.
+//! rule, and some carry a [`Fix`] that [`fix`] applies. A comment can
+//! excuse one where it is ([`allow`]).
 
+pub mod allow;
 pub mod config;
 pub mod layout;
+mod lines;
 pub mod patterns;
 mod rules;
 
@@ -14,7 +17,9 @@ use q_analysis::binder::{Bindings, Role, Symbol};
 use q_analysis::syntax::{code_range, tokens};
 use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, TextRange, TextSize, WalkEvent};
 
+use allow::Allowed;
 pub use config::{Config, Level};
+use lines::Lines;
 use rules::Check;
 pub use rules::RULES;
 
@@ -84,6 +89,9 @@ pub enum FixKind {
 /// A parsed q file, as the rules read it.
 pub struct Source<'a> {
     pub(crate) text: &'a str,
+    pub(crate) lines: Lines<'a>,
+    /// What its comments allow.
+    pub(crate) allowed: Vec<Allowed>,
     pub(crate) root: SyntaxNode,
     pub(crate) bindings: Bindings,
     /// The symbols a signature binds.
@@ -95,12 +103,15 @@ impl<'a> Source<'a> {
     pub fn new(text: &'a str) -> Self {
         let root = q_parser::parse(text).syntax();
         let bindings = Bindings::build(&root);
+        let lines = Lines::new(text);
         let params = (bindings.names().iter())
             .filter(|n| n.role == Role::Param)
             .map(|n| n.symbol.clone())
             .collect();
         Source {
             text,
+            allowed: allow::allowed(&root, &lines),
+            lines,
             root,
             bindings,
             params,
@@ -109,7 +120,7 @@ impl<'a> Source<'a> {
 }
 
 /// Every finding of the rules `config` leaves on, built-in and pattern, in
-/// source order.
+/// source order, but those a comment excuses ([`allow`]).
 #[must_use]
 pub fn lint(text: &str, config: &Config) -> Vec<Finding> {
     findings(&Source::new(text), config)
@@ -118,6 +129,7 @@ pub fn lint(text: &str, config: &Config) -> Vec<Finding> {
 fn findings(source: &Source, config: &Config) -> Vec<Finding> {
     let mut findings = Vec::new();
     let mut node_rules = Vec::new();
+    let mut comments = None;
     for rule in RULES {
         match (config.level(rule), rule.check) {
             (None, _) => {}
@@ -125,6 +137,7 @@ fn findings(source: &Source, config: &Config) -> Vec<Finding> {
             (Some(level), Check::File(check)) => {
                 findings.extend(check(source).into_iter().map(|h| h.under(rule.id, level)));
             }
+            (Some(level), Check::Allow) => comments = Some((rule.id, level)),
         }
     }
     for node in source.root.descendants() {
@@ -132,11 +145,15 @@ fn findings(source: &Source, config: &Config) -> Vec<Finding> {
             findings.extend(check(source, &node).map(|h| h.under(id, level)));
         }
     }
-    for p in &config.patterns {
+    for p in config.patterns.iter().filter(|p| p.level != Level::Off) {
         findings.extend((p.find(source).into_iter()).map(|h| h.under(&p.id, p.level)));
     }
     if let Some(l) = &config.layout {
         findings.extend((l.check(source).into_iter()).map(|h| h.under("layout", l.level)));
+    }
+    let unneeded = allow::excuse(source, config, &mut findings);
+    if let Some((id, level)) = comments {
+        findings.extend(unneeded.into_iter().map(|h| h.under(id, level)));
     }
     findings.sort_by(|a, b| (a.range.start(), &a.rule).cmp(&(b.range.start(), &b.rule)));
     findings
