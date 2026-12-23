@@ -1,8 +1,8 @@
 //! The LSP server: a handler for each request, over the [`State`] they share.
 //! A feature's handler calls that feature's module.
 
-use std::collections::{BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::{RwLock, RwLockWriteGuard};
 use tokio::task::JoinSet;
@@ -13,7 +13,7 @@ use tower_lsp_server::ls_types::*;
 use tower_lsp_server::{Client, LanguageServer};
 
 use crate::document::Document;
-use crate::scan::{SCANNED, find_git_root, root_for, scan, scanned};
+use crate::scan::{SCANNED, root_for, scan};
 use crate::state::{Scan, State};
 use crate::workspace_index::{WorkspaceIndex, file_path};
 
@@ -313,19 +313,9 @@ impl LanguageServer for QLanguageServer {
         let doc = params.text_document;
         let uri = doc.uri;
 
-        // The document goes in first, so an edit sent meanwhile finds it.
         let mut st = self.state.write().await;
-        st.open.insert(uri.clone());
-        st.index
-            .insert(uri.clone(), Document::new(doc.text, doc.version));
-        // A file outside every root adds its git root.
-        let (mut scan, mut rootless) = (None, None);
-        if let Some(path) = file_path(&uri).filter(|path| st.root_of(path).is_none()) {
-            match find_git_root(&path) {
-                Some(root) => scan = st.add_root(root, None),
-                None => rootless = Some(path),
-            }
-        }
+        let scan = st.open(uri.clone(), Document::new(doc.text, doc.version));
+        let rootless = file_path(&uri).filter(|path| st.root_of(path).is_none());
         Self::publish(&self.client, st, State::open_diagnostics).await;
         if let Some(path) = rootless {
             let msg = format!(
@@ -350,20 +340,11 @@ impl LanguageServer for QLanguageServer {
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
-        // Where a scan would find it, the file is indexed as it is on
-        // disk, without the edits never saved; elsewhere it goes. Its
-        // diagnostics, of the editor's text, are cleared, with no version:
-        // a closed document has none.
+        // Its diagnostics, of the editor's text, are cleared, with no
+        // version: a closed document has none.
         let uri = params.text_document.uri;
         let mut st = self.state.write().await;
-        st.open.remove(&uri);
-        match file_path(&uri) {
-            Some(path) => {
-                let found = scanned(st.by_root([path.clone()])).contains(&path);
-                st.reload(uri.clone(), &path, found)
-            }
-            None => st.index.remove(&uri),
-        };
+        st.close(&uri);
         let cleared = (uri, Vec::new(), None);
         Self::publish(&self.client, st, |st| {
             std::iter::once(cleared).chain(st.open_diagnostics())
@@ -392,81 +373,20 @@ impl LanguageServer for QLanguageServer {
         self.watch();
     }
 
-    /// Disk changes: a `.q-ls.json` in a root reloads that config, or is
-    /// forgotten where a scan would not find its directory; a `.q` file
-    /// not open is re-read, or dropped where a scan would not find it: the
-    /// disk says which, whatever the event's type. An ignore file scans
-    /// again each root it can change, within it or read from outside it.
-    /// A library a config now names is scanned, one none names any more goes.
-    /// If anything changed, open documents' diagnostics are re-published.
+    /// Disk changes (`State::reread`). If anything changed, open documents'
+    /// diagnostics are re-published.
     async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
-        // An atomic save reports a file twice (deleted, created): each
-        // config loads once, each file is read once, and each root a changed
-        // ignore file can change is scanned again once.
-        let mut configs = BTreeSet::new();
-        let mut files = HashMap::new();
-        let mut ignores = BTreeSet::new();
-        let mut touched = Vec::new();
-        for FileEvent { uri, .. } in params.changes {
-            let Some(path) = file_path(&uri) else {
-                continue;
-            };
-            touched.push(path.clone());
-            if path.ends_with(".q-ls.json") {
-                configs.extend(path.parent().map(Path::to_path_buf));
-            } else if path.ends_with(".gitignore") || path.ends_with(".ignore") {
-                ignores.extend(path.parent().map(Path::to_path_buf));
-            } else if path.ends_with(".git/info/exclude") {
-                // A repository's excludes apply from its root.
-                ignores.extend(path.ancestors().nth(3).map(Path::to_path_buf));
-            } else {
-                files.insert(uri, path);
-            }
-        }
-        // One walk per root decides the whole batch. It holds the lock, so
-        // a later request sees the change.
         let mut st = self.state.write().await;
-        let paths = configs
-            .iter()
-            .chain(&ignores)
-            .chain(files.values())
-            .cloned();
-        let found = scanned(st.by_root(paths));
-        let mut changed = false;
-        let mut statuses = Vec::new();
-        for dir in &configs {
-            if st.root_of(dir).is_none() {
-                continue;
-            }
-            changed = true;
-            st.record_read(dir);
-            if found.contains(dir) {
-                statuses.push(st.configs.load(dir));
-            } else {
-                st.configs.forget(dir);
-            }
-        }
-        for (uri, path) in files {
-            if !st.open.contains(&uri) {
-                changed |= st.reload(uri, &path, found.contains(&path));
-            }
-        }
-        // An ignore file in a directory no scan enters changes nothing.
-        let ignores: Vec<PathBuf> = ignores
-            .into_iter()
-            .filter(|dir| found.contains(dir))
-            .collect();
-        let mut rescans = st.rescan(&ignores, &touched);
-        rescans.extend(st.settle());
-        if changed || !rescans.is_empty() {
+        let reread = st.reread(params.changes.into_iter().map(|change| change.uri));
+        if reread.changed || !reread.scans.is_empty() {
             Self::publish(&self.client, st, State::open_diagnostics).await;
         } else {
             drop(st);
         }
-        for status in statuses {
+        for status in reread.statuses {
             self.client.log_message(MessageType::INFO, status).await;
         }
-        self.index_roots(rescans);
+        self.index_roots(reread.scans);
         self.watch();
     }
 
