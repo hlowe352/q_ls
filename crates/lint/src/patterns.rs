@@ -410,14 +410,8 @@ fn matches(pattern: &SyntaxNode, node: &SyntaxNode, bound: &mut Bound) -> bool {
 /// `v::x` is a view).
 fn noun(node: &SyntaxNode) -> SyntaxNode {
     let inner = unparen(node);
-    let mut after = std::iter::successors(
-        node.next_sibling_or_token(),
-        SyntaxElement::next_sibling_or_token,
-    );
     let target = node.kind() == SyntaxKind::ParenExpr
-        && after
-            .find(|e| !e.kind().is_trivia())
-            .is_some_and(|e| e.kind() == SyntaxKind::ColonColon);
+        && next_significant(node).is_some_and(|e| e.kind() == SyntaxKind::ColonColon);
     if inner.kind() == SyntaxKind::VerbExpr || target {
         node.clone()
     } else {
@@ -434,6 +428,15 @@ fn placeholder(node: &SyntaxNode) -> Option<String> {
 /// `node`'s children with no blanks or comments.
 fn significant(node: &SyntaxNode) -> impl Iterator<Item = SyntaxElement> + use<> {
     (node.children_with_tokens()).filter(|e| !e.kind().is_trivia())
+}
+
+/// What follows `node` in its parent, past blanks and comments.
+pub(crate) fn next_significant(node: &SyntaxNode) -> Option<SyntaxElement> {
+    std::iter::successors(
+        node.next_sibling_or_token(),
+        SyntaxElement::next_sibling_or_token,
+    )
+    .find(|e| !e.kind().is_trivia())
 }
 
 /// The text `node` covers in `source` ([`code_range`]): no comment or blank

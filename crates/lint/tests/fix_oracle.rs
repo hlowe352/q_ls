@@ -2,8 +2,9 @@
 //! may sit in, q's `parse` of the fixed code must be that of the code before,
 //! with the assignment's value in its place. For an enlisted argument, the
 //! fixed code must give what the code before gives. A blank after an
-//! assignment's `:` must leave the parse tree as it was, and `system "l f"`
-//! must load what `\l f` does.
+//! assignment's `:` must leave the parse tree as it was, `system "l f"`
+//! must load what `\l f` does, and a script must print and set the same with
+//! its assignments ended by `;`.
 //!
 //! Needs a q binary (see `q_test_support::q_bin`) and is skipped without
 //! one.
@@ -290,4 +291,25 @@ fn load_command_fixes_match_q() {
         let out = run_q(&q, &script).unwrap_or_else(|e| panic!("q failed on {after:?}:\n{e}"));
         assert_eq!(out.trim(), "2", "{before:?} as {after:?}");
     }
+}
+
+#[test]
+fn missing_semicolon_fixes_match_q() {
+    let Some(q) = q_bin() else {
+        eprintln!("skipped: no q binary");
+        return;
+    };
+    let config = Config::parse("[rules]\nmissing-semicolon = \"warning\"").unwrap();
+    // The last two print, so have no fix: a `;` would stop them.
+    let before = "l:1 2 3\na:1\n(a):2\na+:1\na+::1\nl[0]:5\nl[1]+:5\n(b;c):1 2\nd:b:3 / why\n\
+                  .n.x:4\n(w)::a+1\nf:{\n  / c\n  x}\ng:+\na\nl a:0\n";
+    let after = fix(before, &config, false);
+    assert_eq!(after.matches(';').count(), before.matches(';').count() + 13);
+    let results = |script: &str| {
+        let script = format!("{script}show (a;b;c;d;l;w;.n.x;f;g);\n");
+        run_q(&q, &script).unwrap_or_else(|e| panic!("q failed on {script:?}:\n{e}"))
+    };
+    let printed = results(before);
+    assert!(printed.starts_with("4\n5\n"), "{printed}");
+    assert_eq!(results(&after), printed);
 }
