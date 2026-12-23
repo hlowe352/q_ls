@@ -16,8 +16,10 @@ description: Write, open or update a q-ls pull request, stack of pull requests, 
   backtick in double backticks with inner spaces (`` `a set 1 ``) or a code
   block.
 - Label an issue with its kind (`bug`, `enhancement` or `documentation`) and
-  each area it touches (`lexer`, `parser`, `server`, `lint`, `ci`). A bug has q
-  evidence and a repro.
+  each area it touches (`lexer`, `parser`, `server`, `lint`, `ci`), and one
+  priority: `P1` (next: wrong or harmful in day-to-day use, or guards against
+  it), `P2` (soon: real, but uncommon) or `P3` (later: rare inputs, or clock
+  words). A bug has q evidence and a repro.
 
 # Stacks
 
