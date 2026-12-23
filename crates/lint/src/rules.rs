@@ -8,10 +8,10 @@ use q_analysis::builtins::is_builtin;
 use q_analysis::syntax::{COMPARISONS, code_range, first_token, in_row_context, word};
 use q_parser::ast::{
     Application, Assign, Binary, Call, Command, Lambda, Literal, command_argument, is_literal,
-    name_of, unparen,
+    name_of, slots, symbols, unparen,
 };
 use q_parser::execution::in_k_line;
-use q_parser::{SyntaxKind, SyntaxNode, TextRange};
+use q_parser::{SyntaxKind, SyntaxNode, TextRange, has_value};
 
 use crate::patterns::parenthesised;
 use crate::{Fix, FixKind, Hit, Level, Source};
@@ -87,6 +87,11 @@ pub const RULES: &[Rule] = &[
         level: Level::Warning,
         check: Check::Node(assignment_as_condition),
     },
+    Rule {
+        id: "reserved-column",
+        level: Level::Warning,
+        check: Check::Node(reserved_column),
+    },
 ];
 
 /// Each switch into a namespace (`\d .ns`, `system "d .ns"`), after which
@@ -136,6 +141,19 @@ fn argument_of(node: &SyntaxNode, function: &str) -> Option<SyntaxNode> {
         [Some(argument)] => argument.node().cloned(),
         _ => None,
     }
+}
+
+/// The first argument written in `x function y` or `function[x;y]`, or in
+/// its projection `function[x]`.
+fn first_of_two(node: &SyntaxNode, function: &str) -> Option<SyntaxNode> {
+    let first = if let Some(infix) = binary_of(node, &[function]) {
+        infix.left()?
+    } else {
+        let call = Call::cast(node.clone())?;
+        let named = call.callee_name().is_some_and(|f| f.text() == function);
+        call.args().into_iter().next().filter(|_| named)??
+    };
+    Some(unparen(&first))
 }
 
 /// The verbs that join booleans. On other values they are the lesser and
@@ -219,6 +237,51 @@ fn assignment_as_condition(_: &Source, node: &SyntaxNode) -> Option<Hit> {
     let (call, i) = Call::of_arg(node)?;
     let message = "assigns a constant, so tests nothing: `=` compares";
     (call.is_condition(i)).then(|| Hit::new(code_range(node), message.to_string()))
+}
+
+/// Each list naming a table's columns, for `flip` of a dictionary or
+/// `xcol`, that holds one of q's words: the table is made, but a query reads
+/// the word and not the column (`select div from t` is `'rank`). q itself
+/// rejects one in a table written out (`([]div:1 2)`). A query does read
+/// a column named `do`, `if` or `while`, which have no value. A table made
+/// to be JSON is named for its reader, and no query reads it.
+fn reserved_column(_: &Source, node: &SyntaxNode) -> Option<Hit> {
+    let names = if let Some(dictionary) = argument_of(node, "flip") {
+        binary_of(&dictionary, &["!"])?.left()?
+    } else {
+        let names = first_of_two(node, "xcol")?;
+        // A dictionary gives each old name its new one.
+        match binary_of(&names, &["!"]) {
+            Some(renamed) => renamed.right()?,
+            None => names,
+        }
+    };
+    let reserved: Vec<String> = (listed(&names).iter())
+        .filter_map(symbols)
+        .flatten()
+        .filter_map(|name| name.symbol())
+        .filter(|name| has_value(name) || matches!(name.as_str(), "by" | "from"))
+        .map(|name| format!("`{name}`"))
+        .collect();
+    let json = |n: SyntaxNode| argument_of(&n, ".j.j").is_some();
+    if reserved.is_empty() || node.ancestors().skip(1).any(json) {
+        return None;
+    }
+    let message = format!(
+        "a query reads {} as q's own, not as a column of that name",
+        reserved.join(", ")
+    );
+    Some(Hit::new(code_range(&names), message))
+}
+
+/// The items of the list `node` writes out, `(x;y)` or `enlist x`, else
+/// `node` itself.
+fn listed(node: &SyntaxNode) -> Vec<SyntaxNode> {
+    let node = unparen(node);
+    if node.kind() == SyntaxKind::ListExpr {
+        return slots(&node).into_iter().flatten().collect();
+    }
+    vec![argument_of(&node, "enlist").unwrap_or(node)]
 }
 
 /// Each `.` or `.Q.trpd` given its function's one argument in a list made
@@ -545,6 +608,25 @@ mod tests {
         ("system \"l a.q\"", &[]), ("\\ls", &[]), ("\\l", &[]), ("\\l  ", &[]), ("\\l a.q\n b", &[]), ("\\l \n a.q", &[]), ("\\t 100", &[]), ("\\d .", &[]), ("k)\\l a.q", &[]),
     ];
 
+    #[rustfmt::skip]
+    const RESERVED_COLUMNS: &[(&str, &[&str])] = &[
+        ("flip `a`div!(1 2;3 4)", &["`a`div"]),
+        ("flip(`sum`div)!(1 2;3 4)", &["(`sum`div)"]),
+        ("flip[(`a;`type)!(1 2;3 4)]", &["(`a;`type)"]),
+        ("flip(enlist`count)!enlist 1 2", &["(enlist`count)"]),
+        ("flip `a`div!(\"JJ\";\",\")0:(\"1,2\";\"3,4\")", &["`a`div"]),
+        ("`a`sum xcol([]a:1 2;b:3 4)", &["`a`sum"]),
+        ("xcol[`last;([]a:1 2)]", &["`last"]),
+        ("(`a`b!`c`max)xcol([]a:1 2;b:3 4)", &["`c`max"]),
+        ("xcol[`a`div]([]a:1 2;b:3 4)", &["`a`div"]), ("xcol[`a`div]each ts", &["`a`div"]),
+        ("flip `from`to!(1 2;3 4)", &["`from`to"]),
+        (".j.j enlist`a`b!(flip`text`type!(1 2;3 4);5)", &[]),
+        ("flip `a`b!(1 2;3 4)", &[]), ("flip `do`if`while!(1 2;3 4;5 6)", &[]),
+        ("(`count`b!`c`d)xcol flip(`count`b)!(1 2;3 4)", &["(`count`b)"]),  // renamed since
+        ("`a`div!1 2", &[]), ("flip(1 2;3 4)", &[]), ("`a`div xcols t", &[]),
+        ("flip c!(1 2;3 4)", &[]), ("flip(`a;c)!(1 2;3 4)", &[]), ("xcol[;t]", &[]),
+    ];
+
     #[test]
     fn rules() {
         let tables = [
@@ -558,12 +640,35 @@ mod tests {
             ("count-of-comparison", COUNTS),
             ("self-comparison", SELVES),
             ("assignment-as-condition", CONDITIONS),
+            ("reserved-column", RESERVED_COLUMNS),
         ];
         assert!(RULES.iter().map(|r| r.id).eq(tables.map(|(id, _)| id)));
         for (id, cases) in tables {
             for (src, want) in cases {
                 assert_eq!(found(src, id), *want, "{id} on {src:?}");
             }
+        }
+    }
+
+    /// The words the rule reports as columns are those q can't read as one.
+    #[test]
+    fn reserved_columns_match_q() {
+        let Some(q) = q_test_support::q_bin() else {
+            return;
+        };
+        let table = |word: &str| format!("flip `a`{word}!(1 2;3 4)");
+        let words = [q_parser::RESERVED, &["by", "from"]].concat();
+        let script: Vec<String> = (words.iter())
+            .map(|word| {
+                let table = table(word);
+                format!("t:{table}; -1 string @[{{3 4~value x}};\"exec {word} from t\";0b];")
+            })
+            .collect();
+        let read = q_test_support::run_q(&q, &script.join("\n")).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(read.lines().count(), words.len());
+        for (word, read) in words.iter().zip(read.lines()) {
+            let reported = !found(&table(word), "reserved-column").is_empty();
+            assert_eq!(reported, read == "0", "{word}");
         }
     }
 
