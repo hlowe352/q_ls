@@ -108,6 +108,18 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("", "set':[(`.x.y;`.x.z)]", &[".x.y", ".x.z"]),
     ("", "(set)prior`.x.y`.x.z", &[".x.y", ".x.z"]),
     (".x.w:0", "@[`.x;;:;]':[`y`z]", &[".x.y", ".x.z"]),
+    // `value` applies the first item of a list to the rest.
+    ("", "value(set;`.x.y;1)", &[".x.y"]),
+    ("", "get enlist[set;`.x.y;1]", &[".x.y"]),
+    ("", "@[value;(set;`.x.y;1);0]", &[".x.y"]),
+    ("", "value(value;(set;`.x.y;1))", &[".x.y"]),
+    ("", "value(@;`.x.y;();:;1)", &[".x.y"]),
+    // A list written out names what a vector does.
+    (".x.w:0", "@[`.x;(`y;`z);:;1 2]", &[".x.y", ".x.z"]),
+    (".x.w:0", "@[`.x;enlist`y;:;enlist 1]", &[".x.y"]),
+    (".x.w:0", "@[`.x;enlist[`y;`z];:;1 2]", &[".x.y", ".x.z"]),
+    ("", "@[`.;(`a;`b);:;1 2]", &["a", "b"]),
+    ("", "`:d/f`:d/g set'1 2;load enlist[`:d/f;`:d/g]", &["f", "g"]),
     // A vector is a list of arguments.
     ("", ".[set;`.x.y`b]", &[".x.y", "b"]),
     ("", ".Q.trpd[set;`.x.y`b;{[e;b]0}]", &[".x.y", "b"]),
@@ -246,6 +258,7 @@ const KNOWN: &[(&str, Ctx, &str)] = &[
     ("`:d/f set 1;load`:d/f", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("`:d/f set 1;@[load;`:d/f;0]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("`:d/f`:d/g set'1 2;load(`:d/f;`:d/g)", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
+    ("`:d/f`:d/g set'1 2;load enlist[`:d/f;`:d/g]", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
     ("`:d/f`:d/g set'1 2;load`:d/f`:d/g", Ctx::NsLambdaFromRoot, "symbol namespace is decided at run time"),
 ];
 

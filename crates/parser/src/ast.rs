@@ -723,8 +723,8 @@ impl Amend {
 
 /// A function applied to its arguments, however q writes it: `f x`,
 /// `f[x;y]`, `f@x`, `f . (x;y)`, `@[f;x]`, `.[f;(x;y)]`, the traps
-/// `@[f;x;e]`, `.[f;(x;y);e]`, `.Q.trp[f;x;e]` and `.Q.trpd[f;(x;y);e]`, one
-/// of these applying another (`.[@;(f;x;e)]`), or a projection of any given
+/// `@[f;x;e]`, `.[f;(x;y);e]`, `.Q.trp[f;x;e]` and `.Q.trpd[f;(x;y);e]`,
+/// `value(f;x;y)`, one of these applying another (`.[@;(f;x;e)]`), or a projection of any given
 /// its other arguments (`f[;y]x`, `@[f;;e]x`). Where `f` is data, `@`
 /// and `.` index or [amend](Amend) it instead. An iterator applies its
 /// function once for each item, so [`Application::of`] reads the one that a
@@ -857,7 +857,7 @@ impl Application {
         let arg = |node: &SyntaxNode| {
             (self.args.iter()).position(|a| a.as_ref().and_then(Arg::node) == Some(node))
         };
-        (arg(node).map(Place::Arg)).or_else(|| Some(Place::ItemOf(arg(&vector_of(node)?)?)))
+        (arg(node).map(Place::Arg)).or_else(|| Some(Place::ItemOf(arg(&list_of(node)?)?)))
     }
 
     /// Is it a functional query ([`Call::is_functional_query`]), however it is
@@ -868,14 +868,16 @@ impl Application {
             .is_some_and(|v| matches!(v.text(), "?" | "!") && self.args.len() >= 4)
     }
 
-    fn applies_enlist(&self) -> bool {
+    /// Does it only make a list of its arguments?
+    #[must_use]
+    pub fn applies_enlist(&self) -> bool {
         name_of(&self.function).is_some_and(|f| f.text() == "enlist")
     }
 }
 
 /// The most arguments a q function takes, so the most projections of one
 /// another to read: each gives its function one at least.
-const MAX_ARGS: usize = 8;
+pub const MAX_ARGS: usize = 8;
 
 /// Where a node stands in an [`Application`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -883,7 +885,9 @@ pub enum Place {
     Function,
     /// The argument at this index.
     Arg(usize),
-    /// An item of the vector that is the argument at this index.
+    /// An item of the list written out ([`list_of`]) that is the argument at
+    /// this index. A list with an empty slot, `(x;)`, is only a projection,
+    /// and has no [`count`].
     ItemOf(usize),
 }
 
@@ -944,13 +948,21 @@ fn written(syntax: SyntaxNode, focus: Option<&SyntaxNode>) -> Option<(SyntaxNode
 }
 
 /// What `function` applies when given `args`, with its arguments, and
-/// whether it traps: `f` and `x` of `@` given `f`, `x` and `e`. `None` where
-/// it [applies](takes_list) nothing, has too few arguments, or
-/// [amends](Amend).
+/// whether it traps: `f` and `x` of `@` given `f`, `x` and `e`, or of `value`
+/// given `(f;x)`. `None` where it [applies](takes_list) nothing, has too few
+/// arguments, or [amends](Amend).
 fn reduce(function: &SyntaxNode, args: &Slots) -> Option<(SyntaxNode, Slots, bool)> {
     let verb = verb_of(function);
     let is_verb = verb.is_some();
-    let deep = takes_list(&word_of(function)?)?;
+    let word = word_of(function)?;
+    if let ("value" | "get", [Some(list)]) = (word.text(), args.as_slice()) {
+        let mut items = arguments(true, list)?;
+        // An item alone, `value enlist f`, signals `length`.
+        items.get(1)?;
+        let f = items.remove(0)?.node()?.clone();
+        return Some((f, items, false));
+    }
+    let deep = takes_list(&word)?;
     let (f, x, traps) = match args.as_slice() {
         [Some(Arg::Written(f)), Some(x)] if is_verb => (f, x, false),
         [Some(Arg::Written(f)), Some(x), Some(_)] if !(is_verb && is_data(f)) => (f, x, true),
@@ -1096,6 +1108,13 @@ fn spans(list: &SyntaxNode) -> Option<Vec<TextRange>> {
     }
 }
 
+/// How many items `list` has, if it is one written out. This reads the whole
+/// of it, so ask only where the answer matters, not for every item.
+#[must_use]
+pub fn count(list: &SyntaxNode) -> Option<usize> {
+    spans(list).map(|spans| spans.len())
+}
+
 /// The item of `list` at `span`, one of its [`spans`].
 fn item_at(list: &SyntaxNode, span: TextRange) -> Option<SyntaxNode> {
     if matches!(list.kind(), K::ListExpr | K::VectorExpr) {
@@ -1237,25 +1256,41 @@ fn unparen_all(slots: Vec<Option<SyntaxNode>>) -> Slots {
         .collect()
 }
 
-/// The vector literal `node` is an item of: `` `a`b `` for its `` `b ``.
+/// The list written out that `node` is an item of, if any: `` `a`b `` or
+/// ``(`a;`b)`` for its `` `b ``, `` enlist`b ``, ``enlist[`a;`b]``.
 #[must_use]
-pub fn vector_of(node: &SyntaxNode) -> Option<SyntaxNode> {
-    node.parent().filter(|p| p.kind() == K::VectorExpr)
+pub fn list_of(node: &SyntaxNode) -> Option<SyntaxNode> {
+    let list = around(node)?;
+    let is_list = match list.kind() {
+        K::VectorExpr | K::ListExpr => true,
+        K::ApplyExpr | K::IndexExpr => {
+            let callee = unparen(&list.first_child()?);
+            callee != *node && name_of(&callee).is_some_and(|f| f.text() == "enlist")
+        }
+        _ => false,
+    };
+    is_list.then_some(list)
+}
+
+/// The items of `list`, each without parentheses, if it is one written out
+/// that holds any.
+#[must_use]
+pub fn items_of(list: &SyntaxNode) -> Option<Vec<SyntaxNode>> {
+    let items = items(list)?.into_iter();
+    items.map(|i| i?.node().cloned()).collect()
 }
 
 /// The symbol literals `node` is, without parentheses: one for `` `a ``,
-/// each item of `` `a`b ``; `None` for anything else.
+/// each item of a list of them written out, `` `a`b `` or ``(`a;`b)``;
+/// `None` for anything else.
 #[must_use]
 pub fn symbols(node: &SyntaxNode) -> Option<Vec<Literal>> {
     let node = unparen(node);
-    let items: Vec<SyntaxNode> = match node.kind() {
-        K::VectorExpr => node.children().collect(),
-        _ => vec![node],
-    };
-    items
-        .into_iter()
-        .map(|i| Literal::cast(i).filter(|l| l.symbol().is_some()))
-        .collect()
+    let symbol = |node: SyntaxNode| Literal::cast(node).filter(|l| l.symbol().is_some());
+    match items(&node) {
+        Some(_) => items_of(&node)?.into_iter().map(symbol).collect(),
+        None => Some(vec![symbol(node)?]),
+    }
 }
 
 impl Apply {
@@ -1638,18 +1673,27 @@ mod tests {
             ),
             (Some(0), Some(1), None)
         );
-        // A symbol vector's item finds its vector.
-        let b = crate::parse("`a`b")
-            .syntax()
-            .descendants()
-            .filter(|n| n.kind() == K::LiteralExpr)
-            .nth(1)
-            .unwrap();
-        assert_eq!(
-            vector_of(&b).map(|v| v.text().to_string()).as_deref(),
-            Some("`a`b")
-        );
-        assert!(vector_of(&first("`a", Literal::cast).syntax().clone()).is_none());
+        // An item finds the list written out that it is in.
+        for (src, list) in [
+            ("`a`b", Some("`a`b")),
+            ("(0;(`b))", Some("(0;(`b))")),
+            ("enlist`b", Some("enlist`b")),
+            ("enlist[0;`b]", Some("enlist[0;`b]")),
+            ("`b", None),
+            ("`b enlist 0", None),
+            ("f[0;`b]", None),
+        ] {
+            let (parse, symbol) = (crate::parse(src), usize::from(src == "`a`b"));
+            let root = parse.syntax();
+            let mut literals = (root.descendants())
+                .filter(|n| Literal::cast(n.clone()).is_some_and(|l| l.symbol().is_some()));
+            let found = list_of(&literals.nth(symbol).unwrap());
+            assert_eq!(
+                found.map(|l| l.text().to_string()).as_deref(),
+                list,
+                "{src}"
+            );
+        }
     }
 
     /// `(source, the names of its symbols)`, or `None` where it is not
@@ -1658,6 +1702,11 @@ mod tests {
     const SYMBOLS: &[(&str, Option<&[&str]>)] = &[
         ("`a", Some(&["a"])),
         ("`a`b", Some(&["a", "b"])),
+        ("(`a;`b)", Some(&["a", "b"])),
+        ("enlist[`a;`b]", Some(&["a", "b"])),
+        ("(`a;1)", None),
+        ("(`a;)", None),
+        ("()", None),
         ("(`.ns.f)", Some(&[".ns.f"])),
         ("`", Some(&[""])),
         ("`:f", None),
@@ -2038,9 +2087,9 @@ mod tests {
             ("f'[;1]", "none"), // a projection, not yet applied
             ("f each()", "none"),
             ("f'[();1]", "none"),
-            ("`a`b f'(`i;1;2)", "none"),
+            ("`a`b f'(`i;1;2)", "f': `a`b (`i;1;2)"),
             ("`a f'(1;2;`i)", "f: `a `i"),
-            ("1 2 f'(1;2;`i)", "none"), // a 'length error
+            ("1 2 f'(1;2;`i)", "f': 1 2 (1;2;`i)"), // a 'length error
             ("`a`i f'1 2 3", "f': `a`i 1 2 3"),
             ("f each\"\"", "none"),
             ("f each 0x", "none"),

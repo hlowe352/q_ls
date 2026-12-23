@@ -150,7 +150,7 @@ impl Builder {
                     let application = token.as_ref().and_then(|_| Application::of(&node));
                     self.unspelled(&node, application.as_ref(), symbol_ns);
                     // One q applies or evaluates names a global.
-                    let applied = applied(&node, application.as_ref());
+                    let applied = applied(application.as_ref());
                     self.column(&node, symbol.filter(|_| applied.is_none()).into_iter());
                     if let Some(named) = named_symbol(&node, application.as_ref(), applied) {
                         if let Some(value) = named.value {
