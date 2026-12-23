@@ -52,7 +52,7 @@ mod namespace;
 mod symbols;
 mod value;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use q_parser::{SyntaxNode, TextRange, TextSize};
 use smol_str::SmolStr;
@@ -198,6 +198,12 @@ pub struct Bindings {
     ranks: HashMap<u32, usize>,
     /// Each implicit parameter's position ([`Bindings::implicit`]).
     implicit: HashMap<Symbol, usize>,
+    /// The start of the lambda around each [`Bindings::untaken`] name.
+    untaken: HashMap<u32, u32>,
+    /// The first [`Bindings::untaken`] name in each lambda, by its start.
+    untaken_in: HashMap<u32, u32>,
+    /// The names a query selects ([`Bindings::selects`]).
+    selected: HashSet<SmolStr>,
     /// Each lambda a global definition makes a function from, sorted by
     /// position.
     functions: Vec<Function>,
@@ -213,6 +219,17 @@ struct Function {
     def: u32,
     /// The index of the function whose lambda encloses this one.
     parent: Option<usize>,
+}
+
+/// What to say of a `name` that is no parameter of its lambda, which takes
+/// `rank` arguments ([`Bindings::untaken`]).
+#[must_use]
+pub fn untaken_message(name: &str, rank: usize) -> String {
+    let s = if rank == 1 { "" } else { "s" };
+    format!(
+        "`{name}` is read only in a query, so it is no parameter: \
+         this lambda takes {rank} argument{s}"
+    )
 }
 
 impl Bindings {
@@ -302,11 +319,41 @@ impl Bindings {
         self.implicit.get(symbol).copied()
     }
 
+    /// The rank of the lambda around the `y` or `z` at `offset`, if it would
+    /// be a parameter but that only qSQL clauses read it: q takes none from a
+    /// clause, so `{select from t where a<y}` takes one argument.
+    #[must_use]
+    pub fn untaken(&self, offset: u32) -> Option<usize> {
+        self.rank(*self.untaken.get(&offset)?)
+    }
+
+    /// The first [`untaken`](Self::untaken) name of the lambda starting at
+    /// `lambda`.
+    #[must_use]
+    pub fn untaken_in(&self, lambda: u32) -> Option<&Name> {
+        self.name_at(*self.untaken_in.get(&lambda)? as usize)
+    }
+
+    /// Does a query select, group by or order by `name` alone, where it is
+    /// no local (`y` of `select x,y from t`)? It is likely the table's
+    /// column, though a global's value can be selected too.
+    #[must_use]
+    pub fn selects(&self, name: &str) -> bool {
+        self.selected.contains(name)
+    }
+
     /// The rank of the lambda the definition at `offset` assigns
     /// (`f:{x+y}`, `` `f set {x} ``), if it assigns one.
     #[must_use]
     pub fn def_rank(&self, offset: u32) -> Option<usize> {
-        self.rank(self.values.get(&offset)?.lambda?)
+        self.rank(self.def_lambda(offset)?)
+    }
+
+    /// The start of the lambda the definition at `offset` assigns, if it
+    /// assigns one.
+    #[must_use]
+    pub fn def_lambda(&self, offset: u32) -> Option<u32> {
+        self.values.get(&offset)?.lambda
     }
 
     /// The lambda the definition at `offset` makes a function from
