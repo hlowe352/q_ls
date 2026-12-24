@@ -143,6 +143,11 @@ const CASES: &[(&str, &str, &[&str])] = &[
     (TABLES, "delete b from (`t)", &["t"]),
     (TABLES, "delete from update d:5 from `t", &["t"]),
     (TABLES, "delete from `.ns.t", &[".ns.t"]),
+    // The table is what the expression after `from` gives.
+    (TABLES, "delete from[`.ns.t]", &[".ns.t"]),
+    (TABLES, "delete from[1;(`.ns.t)]", &[".ns.t"]),
+    (TABLES, "delete from x:`.ns.t", &[".ns.t", "x"]),
+    (TABLES, "update d:5 from[1;x:`.ns.t]", &[".ns.t", "x"]),
     (TABLES, "select from `t;exec b from `t;delete from t;update d:5 from select from `t", &["t"]),
     (TABLES, "cols`t;?[`t;();0b;()]", &["t"]),
     // An enumeration's list is in the root, whatever `\d` says.

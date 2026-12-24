@@ -112,6 +112,7 @@ mod tests {
         "\\d .n\n«»t:x; f:{cols`»t}; ?[`»t;();0b;()]; cols`..t\n\\d .\nt:1; meta`».n.t; .Q.dpft[`:d;p;`s;`t]",
         "«»t:x; .Q.dpft[`:d;p;`s;`»t]; .Q.dpt[`:d;p;`»t]; .Q.dpfts[`:d;p;`t;`»t;`s]; .Q.dpts[`:d;p;`»t;`s]; .Q.dpft[`:d;p;`s]`»t; .Q.dpt[`:d;p]`»t",
         "«»f:0 1; (`»f@)0; (`»f .)enlist 0; `»f over 0 1; `»f scan 0 1; `»f/[0 1]; over[`»f;0 1]",
+        "«»t:x; select from[`»t]; {exec a from y:`»t}; select from[`t;u]; update a:5 from ([`t]); select from[`t;]",
         "«».n.f:0 1; (`».n.f@)0; `».n.f over 0 1",
         // ...not one that takes the symbol as data
         "«»t:x; count`t; type`t; `t xasc u; `t xkey u; cols`t`t; xasc[`t;u]; `a`b!`t; n!`t; `t xcol u; first`t; -8!`t; -3!`t; 0N!`t",

@@ -64,20 +64,24 @@ pub fn in_signature(node: &SyntaxNode) -> bool {
         .is_some_and(|n| n.kind() == K::ParamList)
 }
 
-/// What `node` evaluates to as far as the tree says: through parentheses
-/// and assignments that give a whole new value, whose value is the value
-/// assigned (`{x}` of `g:{x}` and of `(g:({x}))`, so `f:g:{x}` assigns `f`
-/// the lambda). `g+:{x}` computes, so it is itself.
+/// What `node` evaluates to as far as the tree says: through parentheses,
+/// blocks to the last statement (`b` of `[a;b]`) and assignments that give a
+/// whole new value, whose value is the value assigned (`{x}` of `g:{x}` and
+/// of `(g:({x}))`, so `f:g:{x}` assigns `f` the lambda). `g+:{x}` computes,
+/// so it is itself.
 #[must_use]
 pub fn value_of(node: &SyntaxNode) -> SyntaxNode {
     let mut node = unparen(node);
-    while let Some(value) = Assign::cast(node.clone())
-        .filter(|a| a.replaces() && !a.is_entry())
-        .and_then(|a| a.value())
-    {
+    loop {
+        let value = match node.kind() {
+            K::PrognExpr => slots(&node).pop().flatten(),
+            _ => Assign::cast(node.clone())
+                .filter(|a| a.replaces() && !a.is_entry())
+                .and_then(|a| a.value()),
+        };
+        let Some(value) = value else { return node };
         node = unparen(&value);
     }
-    node
 }
 
 /// The lambda `node` is, through parentheses and iterators (`({x}/)` is a
@@ -1147,9 +1151,11 @@ mod tests {
                 value("f:g:{x}"),
                 value("f:(g:({x}))"),
                 value("f:g+:1"),
-                value("(1)")
+                value("(1)"),
+                value("[a;b]"),
+                value("[a;]"),
             ],
-            ["{x}", "{x}", "g+:1", "1"]
+            ["{x}", "{x}", "g+:1", "1", "b", "[a;]"]
         );
         let slots = |src| first(src, Lambda::cast).param_slots();
         assert_eq!(

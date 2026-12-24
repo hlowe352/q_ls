@@ -1275,6 +1275,7 @@ mod tests {
         ("f:{select a by b+k from t}", &["k"]), ("f:{select[1;>k] from t}", &["k"]),
         ("f:{select from t where a=n.k}", &["n.k"]),
         ("f:{select z:(k) from (t)}", &["k"]),
+        ("f:{select from[1;t] where a=k}", &["k"]),
         ("f:{select[k] from t}", &[]), ("f:{select from t where a in {x+k}each a}", &[]), // compiled
         ("f:{k:1; select from t where a=k}", &[]), ("f:{[k] select from t where a=k}", &[]), // a local
         ("f:{select i from t}", &[]),                          // the row number
