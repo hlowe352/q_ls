@@ -1,4 +1,4 @@
-# Statements whose parse tree differs from q 4.1 `parse`, by exact (whitespace-collapsed) text.
+# Statements whose parse tree differs from q's `parse`, by exact (whitespace-collapsed) text.
 # Remove an entry once it matches; the test fails on stale entries.
 
 
@@ -10,3 +10,19 @@ x+(:y)
 # q's `parse` accepts an assignment to a call of a reserved word, but
 # running it signals 'nyi, which q-ls reports (#252).
 count[1]:2
+
+# Words that are no well-formed clock, which q reads or rejects by position:
+# an eight-digit hour, and a clock with a `D` or `T` in it that nulls follow.
+# q-ls's rule for clocks (`q_lexer::temporal`) doesn't model them (#406).
+00044249:98t
+11:40:53Dv 0N
+12:00 11:40:53Tv 0n
+12:30:45 11:40:53Tv 0N
+12:00 11:40:53TDv 0N
+# ...and a ten-character date with a one-digit day, before a last `D`.
+2020.11.3D
+# ...and a word whose type letter comes before nulls, which q ignores there
+# or reads as text after the seconds. q-ls wants the letter last, as in
+# `1f 0n`, but for a clock's own letters (#383).
+09:30z 0N
+2024.01.15D09:30:00p 0N

@@ -14,11 +14,11 @@ use logos::Logos;
 // Skip horizontal whitespace only.
 #[logos(skip r"[ \t]+")]
 // A date's shape, `yyyy.mm.dd`: which days q's calendar has, the parser
-// checks (`crate::date`).
+// checks (`crate::temporal`).
 #[logos(subpattern ymd = r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}")]
 // Digits with perhaps a fraction, which q reads by count with the type
 // letter `t` (`1234t` is 12:34, `1.5t` an hour and half a second; see
-// `crate::clock::Reader::Time`).
+// `crate::temporal`).
 #[logos(subpattern digits = r"[0-9]+(\.[0-9]*)?|\.[0-9]+")]
 // A number-like word (`2b`, `1e-5`, `12:30v`) is a digit and a run of
 // steps: a letter or digit, where an `e` takes the next char with it (a
@@ -72,11 +72,11 @@ pub enum Token {
     /// with a `.` before it (`2024.01.15D12:30:00.000000000`, `2024.01.15D`),
     /// or any with the type letter `p` (`2024.01.15p`, `5p`, `0Np`), which is
     /// the timestamp q's timestamp reader makes of the word, or of the text
-    /// before its letter ([`crate::timespan`]). The parser checks that it
+    /// before its letter ([`crate::temporal`]). The parser checks that it
     /// reads one (`2024.01.15D1:30` is an error). A `D` word ending in
     /// another type's letter is no timestamp (`2024.01.15D12h`), and one
-    /// with a `:` before its `D`, or a clock with the letter `p` (`12:30p`),
-    /// a [`Token::Clock`] or an error.
+    /// with a `:` before its `D`, or a clock with the letter `p` (`12:30p`,
+    /// a timestamp of 2000.01.01), a [`Token::Clock`] or an error.
     #[regex(
         r"([0-9](?&dayunit)*(\.|e\.[0-9])|\.[0-9])(\.|(?&dayunit)|e\.[0-9])*D[.:]*((?&step)*(?&daylast))?",
         priority = 1
@@ -86,7 +86,7 @@ pub enum Token {
 
     /// Date literal: `2024.01.15`, `0Nd`, and any number-like word with the
     /// type letter `d` (`2024.1.15d`), which is the date q's date reader
-    /// makes of the text before it ([`crate::date`]). The parser checks
+    /// makes of the text before it ([`crate::temporal`]). The parser checks
     /// that it reads one (`2024.02.30` and `5d` are errors).
     #[regex(r"(?&ymd)|((?&textword))d", priority = 2)]
     Date,
@@ -107,7 +107,7 @@ pub enum Token {
     /// without a `.` before it (`1D`, `0D12:30:00.000000000`), or any with
     /// the type letter `n` (`5n`, `0Nn`, `2024.01.15n`), which is the
     /// timespan q's timespan reader makes of the word, or of the text before
-    /// its letter ([`crate::timespan`]). The parser checks that it reads one
+    /// its letter ([`crate::temporal`]). The parser checks that it reads one
     /// (`1D1:30` is an error). A timespan written as a clock is a
     /// [`Token::Clock`] (`12:30n`).
     #[regex(r"[0-9](?&dayunit)*D[.:]*((?&step)*(?&daylast))?", priority = 1)]
@@ -118,7 +118,7 @@ pub enum Token {
     /// (`2024.01.15T12:30:00.000`, `2024.01.T`), or any with the type letter
     /// `z` (`2024.01.15z`, `0Nz`, `2024.01.15D12z`), which is the datetime
     /// q's datetime reader makes of the word, or of the text before its
-    /// letter ([`crate::datetime`]). The parser checks that it reads one
+    /// letter ([`crate::temporal`]). The parser checks that it reads one
     /// (`2024.01.15T1:30` is an error). A clock with the letter `z`
     /// (`12:30z`) is a [`Token::Clock`].
     #[regex(
@@ -130,7 +130,7 @@ pub enum Token {
 
     /// A clock word: two or more digits, `:`, and the rest of a number-like
     /// word (`12:30`, `123:45v`, `12:30:45.678`, `12:30:45.12345`). Its type
-    /// is its clock reader's ([`crate::clock::Reader::of_word`]), sign and
+    /// is its clock reader's ([`crate::temporal::Reader::of_clock`]), sign and
     /// all: `12:30` is a minute, `-12:30:45.6789` a timespan and `12:30b`
     /// none. The parser retypes it so (it never reaches the tree), and
     /// checks where it stands whether q reads it (`12:60` is no minute).

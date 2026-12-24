@@ -5,9 +5,8 @@ description: Measure a q-ls change's test coverage, speed or fuzz results, and f
 
 # Coverage
 
-Needs `cargo install cargo-llvm-cov`. CI has no q, so measure both ways. With
-q, use the 2026.01.22 build (set `Q_BIN`, `QHOME` and `QLIC`): the latest
-KDB-X fails some oracles (#406), and a failing test stops the report. Check
+Needs `cargo install cargo-llvm-cov`. CI has no q, so measure both ways. A
+failing test stops the report. Check
 the exit status before reading the output, as no missing lines can also mean
 no report.
 
