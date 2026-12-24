@@ -145,6 +145,11 @@ pub(crate) const SHAPES: &[(&str, &[&str], &[&str])] = &[
     ("select a:x, b:(x,y) from t", &["SelectExpr"], &[]),
     ("select (+/)price from t", &["SelectExpr", "AdverbExpr"], &[]),
     ("k)1+2", &["KLine"], &["DslStmt"]),
+    // Only the words k reserves are infix on a `k)` line.
+    ("k)x and y", &["ApplyExpr"], &["BinExpr"]),
+    ("k)x in y", &["BinExpr"], &["ApplyExpr"]),
+    ("k)and:1", &["BinExpr"], &["ReturnExpr"]),
+    ("k)x in y\nx and y", &["BinExpr"], &["ApplyExpr"]),
     ("p)select * from t", &["DslStmt"], &[]),
     // `p)` mid-expression closes a paren; it is not a DSL escape.
     ("(3#p),fn", &[], &["DslLine", "DslStmt"]),

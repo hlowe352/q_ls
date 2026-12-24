@@ -181,6 +181,9 @@ pub struct Parser {
     /// When `true`, comma is a separator rather than the join dyad (qSQL
     /// column lists and where clauses).
     pub(crate) qsql_comma_stop: bool,
+    /// Whether this is a `k)` line, where only the words k reserves are
+    /// verbs.
+    pub(crate) in_k: bool,
     /// The closers the open brackets, parentheses and braces expect,
     /// innermost last ([`Parser::enclose`]).
     closing: Vec<SyntaxKind>,
@@ -233,6 +236,7 @@ impl Parser {
             errors: Vec::new(),
             qsql_stop: QsqlStop::No,
             qsql_comma_stop: false,
+            in_k: false,
             closing: Vec::new(),
             next_line,
             stmt_start: 0,

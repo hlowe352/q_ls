@@ -8,7 +8,7 @@ use q_parser::{SyntaxKind, SyntaxToken};
 use tower_lsp_server::ls_types::{SemanticToken, SemanticTokenModifier, SemanticTokenType};
 
 use crate::binder::{Bindings, Role};
-use crate::builtins::is_builtin;
+use crate::builtins::{in_builtin_namespace, is_own_word};
 use crate::document::Document;
 use crate::syntax::tokens;
 
@@ -129,7 +129,7 @@ fn classify_token(tok: &SyntaxToken, bindings: &Bindings) -> Option<(u32, u32)> 
 }
 
 fn classify_ident(tok: &SyntaxToken, bindings: &Bindings) -> (u32, u32) {
-    if is_builtin(tok.text()) {
+    if in_builtin_namespace(tok.text()) || is_own_word(tok) {
         return (TYPE_FUNCTION, MOD_DEFAULT_LIBRARY);
     }
     if tok
@@ -160,6 +160,15 @@ mod tests {
         // First semantic token is `count` (function/builtin).
         assert_eq!(toks[0].token_type, TYPE_FUNCTION);
         assert_eq!(toks[0].token_modifiers_bitset, MOD_DEFAULT_LIBRARY);
+    }
+
+    /// Most of q's words are plain names on a `k)` line, coloured as such.
+    #[test]
+    fn k_line_words() {
+        assert_eq!(spans("k)aj:max x", TYPE_FUNCTION), [(0, 5, 3)]);
+        assert_eq!(spans("k)aj:max x", TYPE_VARIABLE), [(0, 2, 2), (0, 9, 1)]);
+        assert_eq!(spans("k)a:.z.p", TYPE_FUNCTION), [(0, 4, 4)]);
+        assert_eq!(spans("k){[count]count}", TYPE_PARAMETER), [(0, 4, 5)]);
     }
 
     #[test]

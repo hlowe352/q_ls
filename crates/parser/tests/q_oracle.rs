@@ -185,7 +185,7 @@ enum Check {
 /// Statements to check: top-level ones and every lambda-body statement.
 fn statements(src: &str, out: &mut Vec<(String, Check)>) {
     let parse = q_parser::parse(src);
-    // q's `parse` reads no k line, so its statements (lambdas' too) stay out.
+    // `to_q` reads a statement as q, not k, so a k line's stay out.
     let mut walk = parse.syntax().preorder();
     while let Some(event) = walk.next() {
         let rowan::WalkEvent::Enter(stmt) = event else {
@@ -353,4 +353,28 @@ fn literal_kinds_match_q() {
         literals.len(),
         wrong.join("\n")
     );
+}
+
+/// On a `k)` line, each word q reserves is infix (`k)x in y`) exactly where
+/// k's `parse` reads it so, and else a name that `x` is applied to. (The
+/// words that start a query stay out.)
+#[test]
+fn k_infix_words_match_q() {
+    let Some(q) = q_test_support::q_bin() else {
+        eprintln!("skipping: no q binary (set Q_BIN)");
+        return;
+    };
+    let words = (q_parser::RESERVED.iter())
+        .filter(|w| !matches!(**w, "select" | "exec" | "update" | "delete"));
+    let lines: Vec<String> = words.map(|w| format!("k)x {w} y")).collect();
+    let script: Vec<String> = (lines.iter())
+        .map(|line| format!("-1 string 3=count parse {};", qstr(line)))
+        .collect();
+    let out = q_test_support::run_q(&q, &script.join("\n")).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(out.lines().count(), lines.len());
+    for (line, got) in lines.iter().zip(out.lines()) {
+        let tree = q_parser::parse(line).syntax();
+        let infix = tree.descendants().any(|n| n.kind() == K::BinExpr);
+        assert_eq!(infix, got == "1", "{line}");
+    }
 }

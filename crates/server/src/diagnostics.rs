@@ -65,7 +65,8 @@ fn diagnostic(
 /// is defined neither in this file nor in the workspace nor by the config's
 /// `suppress_unresolved`, which names globals defined at run time (`.ns.a`
 /// for a bare `a` under `\d .ns`). A name spelled in a built-in
-/// namespace (`.z.s`) is q's. A name is also defined when
+/// namespace (`.z.s`) is q's, as is a word of q's that a `k)` line reads
+/// under `\d .q`. A name is also defined when
 /// it is a prefix of one at a dot (`.u` and `ab` are namespaces once `.u.x`
 /// or `ab.b` exist). A name in a qSQL clause may be the table's column, and
 /// a [trapped](Role::Trapped) symbol gives the trap's default, and an
@@ -96,6 +97,7 @@ fn unresolved_reference_warnings<'a>(
         };
         let resolved = name.is_def()
             || in_builtin_namespace(text)
+            || builtins::word_in_q(qualified).is_some()
             || matches!(name.target(defined).0, Symbol::Global(t) if defined(&t))
             || in_root()
             || {
@@ -216,7 +218,8 @@ fn lambdas_named<'a>(
 /// May code replace `function` with any other: is it a member of a namespace
 /// that code defines or changes itself (`` .a[`f]:g ``, `.a,:d`,
 /// `` update f:g from `.a ``), or a word of q's that code defines in `.q`,
-/// where q reads it, or that is on a `k)` line, where most are plain names?
+/// where q reads it, or that is on a `k)` line, where most are plain names
+/// (the few k reserves too: q-ls checks no k)?
 /// It looks in every file, so ask it last.
 fn is_replaced(doc: &Document, workspace: &WorkspaceIndex, function: &SyntaxElement) -> bool {
     let reserved = function.as_token().filter(|t| is_reserved(t.text()));
@@ -629,6 +632,9 @@ mod tests {
     const UNRESOLVED: &[(&str, &[&str])] = &[
         ("f:{[x] x+y}", &["y"]),
         ("f:{[a] x}", &["x"]), ("f:{z}", &[]),              // implicit only without a signature
+        ("k)f:{count x}", &["count"]),                      // k reads most of q's words as names
+        ("\\d .q\nk)f:{count nope}", &["nope"]),             // ...which `.q` defines
+        ("k)max 1 2", &[]),
         ("`sym?`a; sym,e; .Q.ens[d;t;`e]; d:t:1", &[]),       // an enumeration's list
         ("value`nope; `nope 0; nope", &["nope"]), // the caller's namespace may have it
         ("value(`.nope.f;); eval(`.nope.f;); value enlist[`.nope.g;2]", &[".nope.g"]),
@@ -888,6 +894,7 @@ mod tests {
         (".q[`til]:{x+y}; til[1;2]", &[]), ("@[`.q;`neg;:;{x+y}]; neg[1;2]", &[]),
         (".Q.dpft[1;2;3;4;5]", &["[1;2;3;4;5]"]), (".Q.dpft:{x}; .Q.dpft[1;2]", &["[1;2]"]), ("`.Q.dpft set f; .Q.dpft[1;2;3;4;5]", &[]),
         ("`.q.asc set {x+y}; asc[1;2]", &[]), ("k)til:{x+y}\nk)til[1;2]", &[]),
+        ("\\d .q\nk)aj:{[a;b;c;d]d}\n\\d .\naj[1;2;3;4]", &[]),
         ("(f;g):({x};{y};{z}); f[1;2]", &[]),                // another length: q signals 'length
     ];
 

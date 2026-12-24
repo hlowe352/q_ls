@@ -36,10 +36,28 @@ pub const RESERVED: &[&str] = &[
     "within", "wj", "wj1", "wsum", "ww", "xasc", "xbar", "xcol", "xcols", "xdesc", "xexp",
     "xgroup", "xkey", "xlog", "xprev", "xrank"
 ];
+
+/// The names k reserves too, which a `k)` line won't assign (`k)max:1` is
+/// `'assign`): `` .Q.res except `from`by ``. The rest of [`RESERVED`] is
+/// plain names there, as `q.k` defines them so.
+#[rustfmt::skip]
+const RESERVED_IN_K: &[&str] = &[
+    "abs", "acos", "asin", "atan", "avg", "bin", "binr", "cor", "cos", "cov", "delete", "dev",
+    "div", "do", "enlist", "exec", "exit", "exp", "getenv", "hopen", "if", "in", "insert",
+    "last", "like", "log", "max", "min", "prd", "select", "setenv", "sin", "sqrt", "ss", "sum",
+    "tan", "update", "var", "wavg", "while", "within", "wsum", "xexp",
+];
+
 /// True if `text` is a name q reserves ([`RESERVED`]).
 #[must_use]
 pub fn is_reserved(text: &str) -> bool {
     RESERVED.binary_search(&text).is_ok()
+}
+
+/// True if `text` is a name k reserves too, which no `k)` line assigns.
+#[must_use]
+pub fn is_reserved_in_k(text: &str) -> bool {
+    RESERVED_IN_K.binary_search(&text).is_ok()
 }
 
 /// True if `parse` replaces `text` by a value: a reserved name, except the
@@ -57,12 +75,14 @@ pub fn is_builtin_infix(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{BUILTIN_INFIX, RESERVED, is_builtin_infix, is_reserved};
+    use super::{BUILTIN_INFIX, RESERVED, RESERVED_IN_K, is_builtin_infix, is_reserved};
 
     #[test]
     fn table_sorted_and_lookup_works() {
         assert!(BUILTIN_INFIX.is_sorted(), "BUILTIN_INFIX must stay sorted");
         assert!(RESERVED.is_sorted(), "RESERVED must stay sorted");
+        assert!(RESERVED_IN_K.is_sorted(), "RESERVED_IN_K must stay sorted");
+        assert!(RESERVED_IN_K.iter().all(|word| is_reserved(word)));
         let unreserved: Vec<_> = BUILTIN_INFIX.iter().filter(|kw| !is_reserved(kw)).collect();
         assert!(
             unreserved.is_empty(),

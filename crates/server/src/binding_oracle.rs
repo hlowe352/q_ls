@@ -237,6 +237,10 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("", "k).x.g:1", &[".x.g"]),
     ("", "k)c::3", &["c"]),                           // a view, in the root
     ("", "k)a:1;c::3", &["a", "c"]),
+    // Most of q's words are plain names there.
+    ("", "k)count:1;til::2", &["count", "til"]),
+    ("", "k)(aj;d):1 2", &["aj", "d"]),
+    ("", "k)f:{count:1;til::2};f[]", &["f", "count", "til"]),
 ];
 
 /// Cases where our symbol table deliberately differs from q, with why.
@@ -422,6 +426,31 @@ fn bindings_match_q() {
         failures.join("\n"),
         matched_known.join("\n")
     );
+}
+
+/// A `k)` line assigns each word q reserves, or `from` or `by`, exactly
+/// where the binder says: all but the few k reserves.
+#[test]
+fn k_line_words_match_q() {
+    let Some(q) = q_test_support::q_bin() else {
+        eprintln!("skipping: no q binary (set Q_BIN)");
+        return;
+    };
+    let words = [q_parser::RESERVED, &["by", "from"]].concat();
+    let assigns = |word: &str| format!("k){word}:42");
+    let script: Vec<String> = (words.iter())
+        .map(|w| {
+            let code = q_test_support::qstr(&assigns(w));
+            format!("-1 string @[{{value x;42~get`$y}}[;\"{w}\"];{code};0b];")
+        })
+        .collect();
+    let out = q_test_support::run_q(&q, &script.join("\n")).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(out.lines().count(), words.len());
+    for (word, got) in words.iter().zip(out.lines()) {
+        let code = assigns(word);
+        let ours = ours(&code, 0..code.len(), &candidates(&[word]));
+        assert_eq!(!ours.is_empty(), got == "1", "{code}");
+    }
 }
 
 /// Applications of `system` to a `d` command, and some that don't apply it.

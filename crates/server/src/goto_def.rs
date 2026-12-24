@@ -60,6 +60,9 @@ pub mod tests {
         "\\d .ns\nk)»a:1\n\\d .\n«.ns.a",
         "\\d .ns\nk)»c::3\n\\d .\n«c",                       // ...a view in the root
         "k)\\d .ns\n»a:1\n\\d .\n«.ns.a",                    // ...and `\d` a command
+        "k)»aj:1\nk)«aj",                                    // ...most of q's words too
+        "\\d .q\nk)»aj:{x}\n\\d .\n«.q.aj",
+        "k){»count:x;«count}",
         "k)k)»d:4\nx:«d",                                    // ...as does a `k)` line in one
         "»c:1\nk)/ c:2\nx:«c",                               // ...and `/` a comment
         "k)/\n»b:2\nx:«b",                                   // ...but opens no block comment
