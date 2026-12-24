@@ -28,7 +28,7 @@ mod workspace_index;
 mod workspace_symbols;
 
 // q-analysis's modules, at the paths the features read them by.
-use q_analysis::{binder, builtins, syntax};
+use q_analysis::{application, binder, builtins, syntax};
 
 pub use backend::QLanguageServer;
 pub use check::check;

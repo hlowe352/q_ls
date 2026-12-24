@@ -1,10 +1,11 @@
 //! Whether a name in a query may be a column of its table, as far as the
 //! code in the workspace says.
 
+use crate::application::call_of;
 use crate::binder::{Role, Symbol};
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
-use q_parser::ast::{self, Amend, Application, Assign, Binary, Query, Table};
+use q_parser::ast::{self, Assign, Binary, Query, Table};
 use q_parser::execution::is_query_clause;
 use q_parser::{SyntaxKind, SyntaxNode, TextSize};
 use std::collections::HashSet;
@@ -190,8 +191,8 @@ impl Origin<'_> {
         let name = name.filter(|n| n.range.start() == at.into() && n.role != Role::Param)?;
         let node = name_node(doc, at)?;
         if !doc.bindings().assigns(name.range.start().into()) {
-            let changed = Application::of(&node)
-                .is_some_and(|(a, _)| Amend::of(&a).is_some() || a.is_functional_query());
+            let changed =
+                call_of(&node).is_some_and(|call| call.is_amend() || call.is_functional_query());
             return (!changed).then_some(Made::FromItself);
         }
         let assign = node.ancestors().find_map(Assign::cast)?;
