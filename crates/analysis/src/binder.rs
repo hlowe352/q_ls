@@ -48,7 +48,6 @@
 //! deletes (`b` of `select b:a from t`, `delete b from t`) are not names.
 
 mod build;
-mod namespace;
 mod symbols;
 mod value;
 
@@ -57,7 +56,6 @@ use std::collections::{HashMap, HashSet};
 use q_parser::{SyntaxNode, TextRange, TextSize};
 use smol_str::SmolStr;
 
-pub use namespace::namespace_change;
 pub use value::Dot;
 
 use build::Builder;
@@ -209,6 +207,8 @@ pub struct Bindings {
     functions: Vec<Function>,
     /// Where code spells each name as a column's ([`Bindings::columns`]).
     columns: HashMap<SmolStr, Vec<u32>>,
+    /// Each switch of namespace ([`Bindings::switches`]).
+    switches: Vec<(TextRange, SmolStr)>,
 }
 
 /// A lambda a global definition makes a function from.
@@ -294,6 +294,13 @@ impl Bindings {
     #[must_use]
     pub fn columns(&self, name: &str) -> &[u32] {
         self.columns.get(name).map_or(&[], Vec::as_slice)
+    }
+
+    /// Each command that makes a namespace current (`\d .ns`,
+    /// `system "d ."`), and the namespace, empty for the root.
+    #[must_use]
+    pub fn switches(&self) -> &[(TextRange, SmolStr)] {
+        &self.switches
     }
 
     /// What q's dot notation certainly does with the value the definition

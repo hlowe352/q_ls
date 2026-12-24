@@ -106,6 +106,10 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("", "`.x.w set':`.x.y`.x.z", &[".x.y", ".x.z", ".x.w"]),
     ("", "`.x.w set':`.x.y", &[".x.y", ".x.w"]),
     ("", "set':[(`.x.y;`.x.z)]", &[".x.y", ".x.z"]),
+    ("", "(`.x.y`.x.z set':)0", &[".x.y", ".x.z"]),
+    // An accumulator's first call is given what is on its left.
+    ("", "`.x.y upsert/1 2", &[".x.y"]),
+    ("", "upsert/[`.x.y;1 2]", &[".x.y"]),
     ("", "(set)prior`.x.y`.x.z", &[".x.y", ".x.z"]),
     (".x.w:0", "@[`.x;;:;]':[`y`z]", &[".x.y", ".x.z"]),
     // `value` applies the first item of a list to the rest.

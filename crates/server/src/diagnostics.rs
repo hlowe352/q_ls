@@ -596,6 +596,7 @@ mod tests {
         // A symbol means the global of the namespace its function is called from.
         ("t:1\n\\d .n\nf:{cols`t; `a xasc`t; update a:1 from `t; `u upsert 1; meta`v; t}", &["v", "t"]),
         ("t:1\n\\d .n\ncols`t", &["t"]),
+        ("v::system\"d .n\"\nb:1; .n.b", &[".n.b"]),          // a view runs when it is read
         ("cols`t; meta u; key`v; ?[`w;();0b;()]", &["t", "u", "w"]),
         // A query changes a global there is, and defines none, nor a namespace it deletes from.
         ("update a:1 from `t; delete from `u; t", &["t", "u", "t"]),
@@ -604,6 +605,7 @@ mod tests {
         (".Q.dpft[`:h;1;`s;`t]; sym", &["t"]), ("`:a/s?`b; s", &[]),
         ("load`:db/s; s; load`:db/t/; t", &["t"]),             // a splayed table's path has no `/`
         ("`a`b?`a; b", &["b"]), ("`:a/s upsert 1; s", &["s"]),
+        ("load[(;`a)]; a; peach[`.n.f;0;:;1]", &["a"]),      // q rejects the calls before reading a name
         ("t:([]a:1); select .nope.b from t", &[".nope.b"]),  // `.` starts no column
         ("`.nope.f[]; `.nope.f; `nope[]", &[".nope.f"]),        // only an applied qualified symbol
         ("err:{x}\n@[system;\"d .ns\";{err x}]\nerr", &["err"]),   // the handler is read in the root
@@ -687,6 +689,7 @@ mod tests {
         ("d:get`:f; d.a", &[]),                             // value unknown
         ("d:([a:1]); @[`.;`d;:;([]a:1 2)]; d.a", &[]),      // functional amend replaces it
         ("d:([a:1]); @[`d;`a;:;1 2]; d.a", &[]),            // ...or changes it
+        ("@[`.;`d`e;:;([a:1;b:2])]; d.a", &[]),             // each entry gets an item of it
         ("d:([a:1]); @[`.;`d;:;([b:1])]; d.a", &["d.a"]),   // ...with another dictionary
         ("d.x:1; d.x", &[]),                                // namespace member
         ("([a:1;b:2])", &[]),                               // keys are not names

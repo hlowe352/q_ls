@@ -3,17 +3,16 @@
 
 use std::collections::{HashMap, HashSet};
 
-use q_parser::ast::{self, Application, Assign, Dict, Lambda, Place, Table, Target};
+use q_parser::ast::{self, Assign, Command, Dict, Lambda, Table, Target};
 use q_parser::execution;
 use q_parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
 use smol_str::SmolStr;
 
-use super::namespace::{namespace_change, qualify};
-use super::symbols::{applied, named_symbol, unspelled};
+use super::symbols::{self, Mark, OVER_SYM, namespace};
 use super::value::Value;
 use super::{Bindings, Function, Name, Role, Symbol};
 use crate::builtins::lookup_doc;
-use crate::syntax::{code_range, first_token, in_row_context};
+use crate::syntax::{code_range, first_token, in_row_context, word};
 
 /// A lambda's local names, known once its whole body is walked.
 #[derive(Default)]
@@ -64,6 +63,10 @@ pub(super) struct Builder {
     values: HashMap<u32, Value>,
     /// Where each name is spelled as a column's, for [`Bindings::columns`].
     columns: HashMap<SmolStr, Vec<u32>>,
+    /// What the code around each literal or lambda still to come does with it.
+    marks: HashMap<SyntaxNode, Mark>,
+    /// Each switch of namespace ([`Bindings::switches`]).
+    switches: Vec<(TextRange, SmolStr)>,
     /// The globals defined where nothing spells them, and where.
     unspelled: Vec<(Symbol, u32)>,
 }
@@ -102,9 +105,9 @@ impl Builder {
                     line_ns = if view { SmolStr::default() } else { ns.clone() };
                 }
             }
-            if let Some((_, new_ns)) = namespace_change(&node).filter(|_| !view) {
-                ns = new_ns;
-            }
+            symbols::marks(&node, &mut |marked, mark| {
+                self.marks.entry(marked.clone()).or_insert(mark);
+            });
             let lambda = stack.last().copied();
             // A symbol names a global where it runs, but a lambda's names are
             // compiled before any of its line runs.
@@ -114,13 +117,12 @@ impl Builder {
             } else {
                 symbol_ns
             };
+            let mut switch = None;
             match node.kind() {
                 SyntaxKind::Lambda => {
                     let scope = self.lambda(&node);
                     stack.push(scope);
-                    let called = Application::of(&node).is_some_and(|(a, place)| {
-                        place == Place::Function && a.fills(self.lambdas[scope].slots.unwrap_or(1))
-                    });
+                    let called = matches!(self.marks.remove(&node), Some(Mark::Called));
                     work.push(Step::Leave((!called).then(|| ns.clone())));
                 }
                 SyntaxKind::BinExpr => {
@@ -135,7 +137,9 @@ impl Builder {
                     self.column(&node, names.iter().flatten().map(String::as_str));
                 }
                 SyntaxKind::IdentExpr | SyntaxKind::Namespace => {
-                    self.unspelled(&node, None, symbol_ns);
+                    if word(&node, OVER_SYM) {
+                        self.define_unspelled(&node, "sym", "");
+                    }
                     if let Some(token) = first_token(&node).filter(|t| is_name(&node, t)) {
                         let off = token.text_range().start().into();
                         let role = self.targets.get(&off).copied().unwrap_or_else(|| {
@@ -148,27 +152,20 @@ impl Builder {
                         self.push(token, false, role, lambda, name_ns);
                     }
                 }
-                SyntaxKind::FileSymbolExpr => {
-                    self.unspelled(&node, Application::of(&node).as_ref(), symbol_ns);
+                SyntaxKind::LiteralExpr | SyntaxKind::FileSymbolExpr => {
+                    switch = self.literal(&node, lambda, symbol_ns);
                 }
-                SyntaxKind::LiteralExpr => {
-                    let token = first_token(&node).filter(|t| t.kind() == SyntaxKind::Symbol);
-                    let symbol = token.as_ref().and_then(|t| t.text().strip_prefix('`'));
-                    let application = token.as_ref().and_then(|_| Application::of(&node));
-                    self.unspelled(&node, application.as_ref(), symbol_ns);
-                    // One q applies or evaluates names a global.
-                    let applied = applied(application.as_ref());
-                    self.column(&node, symbol.filter(|_| applied.is_none()).into_iter());
-                    if let Some(named) = named_symbol(&node, application.as_ref(), applied) {
-                        if let Some(value) = named.value {
-                            self.values
-                                .insert(named.token.text_range().start().into(), value);
-                        }
-                        let ns = named.ns.unwrap_or_else(|| symbol_ns.clone());
-                        self.push(named.token, true, named.role, lambda, &ns);
-                    }
+                SyntaxKind::SystemCmdStmt => {
+                    let command = Command::cast(node.clone()).and_then(|c| c.text());
+                    switch = command.and_then(|c| Some((code_range(&node), namespace(&c)?)));
                 }
                 _ => {}
+            }
+            if let Some(switch) = switch {
+                if !view {
+                    ns = switch.1.clone();
+                }
+                self.switches.push(switch);
             }
             work.extend(
                 execution::run_order(&node)
@@ -180,19 +177,44 @@ impl Builder {
         self.resolve()
     }
 
-    /// Record the global [`unspelled`] finds `node` to define, in `ns` unless
-    /// it says another.
-    fn unspelled(
+    /// Record what the code around the literal `node` does with it, which is
+    /// in `lambda`, where a symbol is one of `ns`. Returns the switch of
+    /// namespace it is the command of, if any.
+    fn literal(
         &mut self,
         node: &SyntaxNode,
-        application: Option<&(Application, Place)>,
+        lambda: Option<usize>,
         ns: &SmolStr,
-    ) {
-        if let Some((name, own)) = unspelled(node, application) {
-            let global = Symbol::Global(qualify(&name, own.as_ref().unwrap_or(ns)));
-            let at = code_range(node).start().into();
-            self.unspelled.push((global, at));
+    ) -> Option<(TextRange, SmolStr)> {
+        let mark = self.marks.remove(node);
+        let token = first_token(node)?;
+        let is_symbol = token.kind() == SyntaxKind::Symbol;
+        let symbol = (token.text().strip_prefix('`')).filter(|_| is_symbol);
+        if !matches!(&mark, Some(Mark::Names(named)) if named.applied) {
+            self.column(node, symbol.into_iter());
         }
+        match (mark?, symbol) {
+            (Mark::Switches(call, ns), _) => return Some((call, ns)),
+            (Mark::Loads { name, root }, _) => {
+                self.define_unspelled(node, &name, if root { "" } else { ns });
+            }
+            // The root namespace and the empty name are no global.
+            (Mark::Names(named), Some(name)) if !matches!(name, "" | "." | "..") => {
+                let at = token.text_range().start().into();
+                self.values.extend(named.value.map(|v| (at, v)));
+                let ns = named.ns.as_ref().unwrap_or(ns);
+                self.push(token, true, named.role, lambda, ns);
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// Record that `node` defines the global `name` of `ns`, which it doesn't
+    /// spell alone.
+    fn define_unspelled(&mut self, node: &SyntaxNode, name: &str, ns: &str) {
+        let at = code_range(node).start().into();
+        self.unspelled.push((Symbol::Global(qualify(name, ns)), at));
     }
 
     /// Record `names`, spelled in `node` as columns' may be.
@@ -287,6 +309,7 @@ impl Builder {
     fn resolve(self) -> Bindings {
         let mut out = Bindings {
             columns: self.columns,
+            switches: self.switches,
             ..Bindings::default()
         };
         for scope in &self.lambdas {
@@ -368,6 +391,18 @@ impl Builder {
         out.names.sort_by_key(|n| n.range.start());
         out.functions = functions(&out);
         out
+    }
+}
+
+/// `name` qualified by namespace `ns`, unless it starts with a dot; a
+/// leading `..` names the root (`` `..qs `` is `qs` inside any `\d`).
+fn qualify(name: &str, ns: &str) -> SmolStr {
+    if let Some(root) = name.strip_prefix("..") {
+        SmolStr::new(root)
+    } else if ns.is_empty() || name.starts_with('.') {
+        SmolStr::new(name)
+    } else {
+        SmolStr::new(format!("{ns}.{name}"))
     }
 }
 
