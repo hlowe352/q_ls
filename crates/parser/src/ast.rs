@@ -8,7 +8,7 @@
 //! error), an item of vector notation (`(1) 2` applies `1`), and a view
 //! ([`Assign::is_view`]).
 
-use crate::execution::{Runs, is_line_statement, runs, starts_line};
+use crate::execution::{Runs, in_k_line, is_line_statement, runs, starts_line};
 use crate::grammar::keywords;
 use crate::{COMMAND_BLANKS, SyntaxElement, SyntaxKind as K, SyntaxNode, SyntaxToken};
 use rowan::Language;
@@ -239,7 +239,7 @@ fn leaf_target(leaf: &SyntaxNode) -> Option<Target> {
     let (of, item) = indexed(leaf).map_or((leaf.clone(), false), |of| (unparen(&of), true));
     let name =
         crate::first_token(&of).filter(|_| matches!(of.kind(), K::IdentExpr | K::Namespace))?;
-    (!keywords::is_reserved(name.text())).then_some(Target { name, item })
+    (!is_reserved_word(&name)).then_some(Target { name, item })
 }
 
 /// Is `node` a constant: a literal, a verb (`(+)`, `(::)`) or a reserved
@@ -281,7 +281,19 @@ fn bracket(node: &SyntaxNode) -> Option<SyntaxNode> {
 /// Is `node` a name q reserves, so its own function: `count`?
 #[must_use]
 pub fn is_reserved(node: &SyntaxNode) -> bool {
-    name_of(node).is_some_and(|t| keywords::is_reserved(t.text()))
+    name_of(node).is_some_and(|t| is_reserved_word(&t))
+}
+
+/// Is `word` one q reserves where it stands?
+fn is_reserved_word(word: &SyntaxToken) -> bool {
+    keywords::is_reserved(word.text()) && !is_plain_in_k(word)
+}
+
+/// Is `word` on a `k)` line and not one of the few k reserves, so a plain
+/// name there even if q reserves it (`k)aj:1` assigns `aj`)?
+#[must_use]
+pub fn is_plain_in_k(word: &SyntaxToken) -> bool {
+    !keywords::is_reserved_in_k(word.text()) && word.parent().is_some_and(|n| in_k_line(&n))
 }
 
 /// The name `node` is, a word of q's included: `a`, `count`.

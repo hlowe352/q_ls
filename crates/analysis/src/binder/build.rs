@@ -11,7 +11,7 @@ use smol_str::SmolStr;
 use super::symbols::{self, Mark, OVER_SYM, namespace};
 use super::value::Value;
 use super::{Bindings, Function, Name, Role, Symbol};
-use crate::builtins::lookup_doc;
+use crate::builtins::is_own_word;
 use crate::syntax::{code_range, first_token, in_row_context, word};
 
 /// A lambda's local names, known once its whole body is walked.
@@ -440,7 +440,7 @@ fn functions(bindings: &Bindings) -> Vec<Function> {
     out
 }
 
-/// Is `token`, the first token of `node`, a name (not a reserved word, or
+/// Is `token`, the first token of `node`, a name (not a word of q's own, or
 /// a column a query or table constructor makes or deletes)? A built-in
 /// namespace's member is one: a script may assign it (`.z.pg:{f x}`).
 fn is_name(node: &SyntaxNode, token: &SyntaxToken) -> bool {
@@ -453,5 +453,5 @@ fn is_name(node: &SyntaxNode, token: &SyntaxToken) -> bool {
     let entry = outer
         .and_then(Assign::cast)
         .is_some_and(|a| a.is_entry() && a.target().as_ref() == Some(node));
-    ast::is_name(token) && lookup_doc(token.text()).is_none() && !deleted && !entry
+    ast::is_name(token) && !is_own_word(token) && !deleted && !entry
 }

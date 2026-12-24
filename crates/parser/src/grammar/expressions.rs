@@ -16,7 +16,7 @@
 //!
 //! The only prefix forms are `'x` (signal) and `:x` (return).
 
-use super::vectors;
+use super::{keywords, vectors};
 use crate::parser::{CompletedMarker, Parser, QsqlStop};
 // Glob import: grammar code names dozens of kinds; `SyntaxKind::` everywhere buries the logic.
 #[allow(clippy::enum_glob_use)]
@@ -438,11 +438,13 @@ fn at_primitive(p: &Parser) -> bool {
     (p.current().is_some_and(is_glyph) || at_infix_word(p)) && !modifies(p.nth(1))
 }
 
-/// At a builtin word that q treats as a verb (`x in y`, `x each`)?
+/// At a builtin word that q treats as a verb (`x in y`, `x each`), and on a
+/// `k)` line k does too?
 fn at_infix_word(p: &Parser) -> bool {
     p.at(Ident)
-        && p.current_text()
-            .is_some_and(super::keywords::is_builtin_infix)
+        && p.current_text().is_some_and(|word| {
+            keywords::is_builtin_infix(word) && (!p.in_k || keywords::is_reserved_in_k(word))
+        })
 }
 
 /// At the end of the current expression: a closer, the statement's end (a

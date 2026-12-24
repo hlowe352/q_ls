@@ -51,10 +51,11 @@ pub fn statement(p: &mut Parser) {
 
 /// A `k)` line: k code, whose assignments q makes as it does q's. Its
 /// statements parse as q, but q-ls checks no k, so they report no errors.
-/// q's keywords are plain names in k (`k)count:3` assigns), which q-ls
-/// doesn't model.
+/// Most of q's words are plain names there (`k)count:3` assigns, and
+/// `k)x and y` applies `x` to `and y`: [`keywords::is_reserved_in_k`]).
 fn k_line(p: &mut Parser) {
     let m = p.start();
+    p.in_k = true;
     p.without_errors(|p| {
         // A `k)` line may itself start with `k)` (`k)k)d:4` assigns `d`).
         while p.eat(SyntaxKind::KPrefix) {}
@@ -63,5 +64,6 @@ fn k_line(p: &mut Parser) {
             p.eat_trivia();
         }
     });
+    p.in_k = false;
     m.complete(p, SyntaxKind::KLine);
 }

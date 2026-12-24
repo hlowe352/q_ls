@@ -2,7 +2,7 @@
 //! qualified name, parameters and leading comment.
 
 use crate::binder::{Role, Symbol};
-use crate::builtins::{OPERATORS, lookup_doc};
+use crate::builtins::{OPERATORS, lookup_doc, word_in_q};
 use crate::document::Document;
 use crate::workspace_index::WorkspaceIndex;
 use q_parser::ast::Lambda;
@@ -11,6 +11,7 @@ use tower_lsp_server::ls_types::{Hover, HoverContents, MarkupContent, MarkupKind
 
 pub fn hover(doc: &Document, pos: Position, workspace: &WorkspaceIndex) -> Option<Hover> {
     let offset = doc.offset_of(pos);
+    let word_doc = |word: &str| Some(format!("**{word}** - {}", lookup_doc(word)?));
     let markdown = |value: String| {
         Some(Hover {
             contents: HoverContents::Markup(MarkupContent {
@@ -25,9 +26,7 @@ pub fn hover(doc: &Document, pos: Position, workspace: &WorkspaceIndex) -> Optio
         let token = doc.token_at(offset)?;
         let text = token.text();
         return match token.kind() {
-            SyntaxKind::Ident | SyntaxKind::DottedIdent => {
-                lookup_doc(text).and_then(|detail| markdown(format!("**{text}** - {detail}")))
-            }
+            SyntaxKind::Ident | SyntaxKind::DottedIdent => word_doc(text).and_then(markdown),
             _ => operator_doc(text).and_then(markdown),
         };
     };
@@ -51,7 +50,8 @@ pub fn hover(doc: &Document, pos: Position, workspace: &WorkspaceIndex) -> Optio
         (Symbol::Global(q), Some((None, ..))) if q == text => format!("**`{text}{sig}`**"),
         (Symbol::Global(q), Some((None, ..))) => format!("`{text}` → **`{q}{sig}`**"),
         (Symbol::Global(q), Some(_)) => format!("**`{q}{sig}`** *(workspace)*"),
-        (Symbol::Global(_), None) => return None,
+        // Undefined, unless it is q's own.
+        (Symbol::Global(q), None) => return word_in_q(q).and_then(word_doc).and_then(markdown),
     };
     let column = if name.role == Role::Column {
         " *(or the table's column)*"
@@ -141,6 +141,12 @@ mod tests {
     const CASES: &[(&str, Option<&str>)] = &[
         ("«count x", Some("**count** - Count elements")),             // builtin doc
         ("«setenv", Some("**setenv** - Set env variable")),           // every reserved name has one
+        ("k)«count x", None),                                         // a plain name in k
+        ("k)count:{x}\nk)«count", Some("**`count[x]`**")),
+        ("\\d .q\nk)f:{«count x}", Some("**count** - Count elements")), // ...which `.q` defines
+        (".q.co«unt x", Some("**count** - Count elements")),
+        ("«.q.max x", None),                                          // not in `.q`
+        ("k)«max x", Some("**max** - Maximum")),
         ("a «: 1", Some("**`:`** - Assign (dyadic) / Identity (monadic)")),
         ("read0 `«:f.txt", None),                                     // `:` of a symbol isn't an operator
         ("f:1; «f", Some("**`f`**")),

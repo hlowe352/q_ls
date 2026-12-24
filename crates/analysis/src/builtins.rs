@@ -5,7 +5,8 @@
 //! keeps the two in step. [`is_builtin`] also matches a built-in namespace
 //! (`.q`, `.Q`, `.h`, `.j`, `.z`, `.m`) and its members.
 
-use q_parser::{is_builtin_infix, is_reserved};
+use q_parser::ast::is_plain_in_k;
+use q_parser::{SyntaxToken, is_builtin_infix, is_reserved, is_reserved_in_k};
 
 /// Every reserved q name, and `from` and `by`, with its doc. Sorted by name
 /// (binary search).
@@ -462,6 +463,22 @@ pub fn in_builtin_namespace(name: &str) -> bool {
         name.strip_prefix(ns)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
     })
+}
+
+/// The word of q's that the global `name` is: `count` for `.q.count`, which
+/// a `k)` line under `\d .q` spells `count`. `.q` holds none of the words k
+/// reserves.
+#[must_use]
+pub fn word_in_q(name: &str) -> Option<&str> {
+    let word = name.strip_prefix(".q.")?;
+    (is_reserved(word) && !is_reserved_in_k(word)).then_some(word)
+}
+
+/// Is `token` a word that is q's own where it stands: `count`, but not on a
+/// `k)` line, where it is [a plain name](is_plain_in_k)?
+#[must_use]
+pub fn is_own_word(token: &SyntaxToken) -> bool {
+    lookup_doc(token.text()).is_some() && !is_plain_in_k(token)
 }
 
 /// Doc string for a built-in, if one is registered.
