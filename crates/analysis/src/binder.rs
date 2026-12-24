@@ -430,6 +430,21 @@ mod tests {
         );
     }
 
+    /// Each statement asks where its line starts, which took quadratic time
+    /// (#446): minutes, for a line this long.
+    #[test]
+    fn long_line() {
+        let line = "a:1;".repeat(100_000);
+        let sites = |src: &str, name: &str| {
+            let b = bindings(src);
+            let (_, sites) = b.globals().find(|(n, _)| *n == name).unwrap();
+            sites.len()
+        };
+        assert_eq!(sites(&format!("\\d .ns\n{line}"), ".ns.a"), 100_000);
+        // A view's line is all in the root.
+        assert_eq!(sites(&format!("\\d .ns\nv::1;{line}"), "a"), 100_000);
+    }
+
     #[test]
     fn columns_spelled() {
         // Whether each spells a column `b`.

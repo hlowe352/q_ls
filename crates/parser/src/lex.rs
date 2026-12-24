@@ -345,8 +345,16 @@ fn signed_word(rest: &str) -> Option<(SyntaxKind, usize)> {
     if rest.as_bytes().get(1) != Some(&b':') {
         return None;
     }
-    let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
-    let padded = format!("0{line}");
+    // As far as the word can reach: a sign only after an `e` that no `e`
+    // before it takes (the lexer's `step`).
+    let mut after_e = false;
+    let mut in_word = |b: &u8| {
+        let sign = after_e && matches!(b, b'+' | b'-');
+        after_e = *b == b'e' && !after_e;
+        sign || b.is_ascii_alphanumeric() || matches!(b, b'.' | b':')
+    };
+    let len = rest.bytes().take_while(|b| in_word(b)).count();
+    let padded = format!("0{}", &rest[..len]);
     let mut lexer = q_lexer::Token::lexer(&padded);
     let kind = SyntaxKind::from_token(lexer.next()?.ok()?);
     Some((kind, lexer.span().len() - 1))
@@ -514,5 +522,14 @@ mod tests {
             };
             assert_eq!(got, kind, "{word:?}: {:?}", parse.errors);
         }
+    }
+
+    #[test]
+    fn long_line_of_signed_clocks() {
+        // Each word copied the rest of its line, which took quadratic time
+        // (#454).
+        let minutes = super::lex(&"-1:23 ".repeat(200_000));
+        let minutes = minutes.iter().filter(|t| t.kind == K::Minute);
+        assert_eq!(minutes.count(), 200_000);
     }
 }

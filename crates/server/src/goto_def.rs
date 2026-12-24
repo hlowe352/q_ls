@@ -55,6 +55,9 @@ pub mod tests {
         "load »`:db/s; «s",
         "\\d .ns\nx:1;»a::2\n\\d .\n«.ns.a",                    // only a line-start `a::` is root
         "\\d .ns\n»a::2\n\\d .\n«a",
+        "\\d .ns\nc::3\n\r»b:2\n\\d .\n«.ns.b",               // a `\r` starts a line, out of the view's
+        "\\d .ns\nc::3\n\r »b:2\n\\d .\n«.ns.b",
+        "\\d .ns\nk)c::3\n\r»b:2\n\\d .\n«.ns.b",
         "»b:1\n\\d .ns\nb:10\na::«b+1",                      // a view's body reads the root
         "k)a:1;»b::2\nc:«b",                                // a `k)` line assigns as q does
         "\\d .ns\nk)»a:1\n\\d .\n«.ns.a",
