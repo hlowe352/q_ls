@@ -1,9 +1,10 @@
-//! q 4.1 as the oracle for which timestamp-, timespan- and datetime-like
-//! words are literals: each word of `DAYS`, a `D` or `T` and `TIMES`, bare
-//! or with an ending (`endings`: a type letter last types the word as its
-//! type, but not before a last `.` or `:`), must parse in q-ls iff it does
-//! in q. The readers' own oracles check values;
-//! this checks how the lexer and parser type and read whole words.
+//! q as the oracle for which timestamp-, timespan- and datetime-like words
+//! are literals, and which words join in a temporal vector: each word of
+//! `DAYS`, a `D` or `T` and `TIMES`, bare or with an ending (`endings`: a
+//! type letter last types the word as its type, but not before a last `.` or
+//! `:`), and each vector of `ITEMS`, must parse in q-ls iff it does in q.
+//! `temporal_oracle` checks the readers; this checks how the lexer and
+//! parser type and read whole words.
 //!
 //! Needs a q binary (see `q_test_support::q_bin`) and is skipped without
 //! one.
@@ -55,21 +56,42 @@ fn endings() -> impl Iterator<Item = String> {
     single.chain(pairs)
 }
 
-/// What a known difference is, and whether it covers a word.
-type Known = (&'static str, fn(&str) -> bool);
-
-/// Words that differ from q awaiting a fix, by issue. Each must cover a
-/// difference, so the list only shrinks.
-const KNOWN: &[Known] = &[("#397: a datetime word with a second `T`", |w| {
-    w.matches('T').count() > 1
-})];
-
-#[test]
-fn day_words_match_q() {
+/// Asserts that each of `sources` parses in q-ls iff it does in q.
+fn assert_matches_q(sources: &[String]) {
     let Some(q) = q_bin() else {
         eprintln!("skipping: no q (set Q_BIN)");
         return;
     };
+    let list = sources.iter().map(|s| qstr(s)).collect::<Vec<_>>();
+    // One char per source: `1` where q parses it.
+    let script = format!(
+        "-1 {{$[@[{{parse x;1b}};x;0b];\"1\";\"0\"]}} each ({});",
+        list.join(";")
+    );
+    let out = run_q(&q, &script).expect("q runs the script");
+    let verdicts = out.trim_end();
+    assert_eq!(verdicts.len(), sources.len(), "a verdict per source");
+    let wrong: Vec<String> = sources
+        .iter()
+        .zip(verdicts.chars())
+        .filter(|&(source, q)| q_parser::parse(source).errors.is_empty() != (q == '1'))
+        .map(|(source, q)| {
+            format!(
+                "{source}: q {}",
+                if q == '1' { "parses" } else { "rejects" }
+            )
+        })
+        .collect();
+    let (n, all) = (wrong.len(), sources.len());
+    assert!(
+        wrong.is_empty(),
+        "{n} of {all} differ from q:\n{}",
+        wrong.join("\n")
+    );
+}
+
+#[test]
+fn day_words_match_q() {
     let words: Vec<String> = DAYS
         .iter()
         .flat_map(|day| {
@@ -81,35 +103,33 @@ fn day_words_match_q() {
             std::iter::once(word.clone()).chain(endings().map(move |e| format!("{word}{e}")))
         })
         .collect();
-    let list = words.iter().map(|w| qstr(w)).collect::<Vec<_>>().join(";");
-    // One char per word: `1` where q parses it.
-    let script = format!("-1 {{$[@[{{parse x;1b}};x;0b];\"1\";\"0\"]}} each ({list});");
-    let out = run_q(&q, &script).expect("q runs the script");
-    let verdicts = out.trim_end();
-    assert_eq!(verdicts.len(), words.len(), "q gave a verdict per word");
-    let mut matched = vec![false; KNOWN.len()];
-    let wrong: Vec<String> = words
+    assert_matches_q(&words);
+}
+
+/// Items of a temporal vector: each type's words, digits, nulls and
+/// infinities.
+#[rustfmt::skip]
+const ITEMS: &[&str] = &[
+    "1", "12", "1230", "20200101", "123456789", "1577836800", "1.5", "1e5", "0N", "0n", "0W", "0w",
+    "2020.01m", "2020.01.01", "2020.01.12", "2300.01.01", "0Nd", "2020.01.01d",
+    "2020.01.01D", "2020.01.01D12", "2020.01.01D12:30", "2020.01.01T", "2020.01.01T12", "2020.01.01T12:30",
+    "1D", "1D12", "1D12:30", "1D12:30:45.123", "5n", "5p", "5u",
+    "12:30", "12:60", "12:30:45", "12:30:45.123", "12:30:45.123456", "12:30:45.123456789",
+    "12:30u", "12:30v", "12:30:45u", "12:30:45t", "12:30:45.123t", "12:30:45.123456789n",
+    "12:30p", "12:30:45p", "12:60p", "2020.01.01D12:30p",
+];
+
+/// Every vector of two items, and of three with a clock or a null last.
+#[test]
+fn vectors_match_q() {
+    let pairs = ITEMS
         .iter()
-        .zip(verdicts.chars())
-        .filter(|&(word, q)| q_parser::parse(word).errors.is_empty() != (q == '1'))
-        .filter(|&(word, _)| {
-            let known = KNOWN.iter().position(|(_, covers)| covers(word));
-            known.inspect(|&i| matched[i] = true).is_none()
+        .flat_map(|a| ITEMS.iter().map(move |b| format!("{a} {b}")));
+    let vectors: Vec<String> = pairs
+        .flat_map(|v| {
+            let longer = ["12:00", "12:00:00v", "0N"].map(|last| format!("{v} {last}"));
+            std::iter::once(v).chain(longer)
         })
-        .map(|(word, q)| format!("{word}: q {}", if q == '1' { "parses" } else { "rejects" }))
         .collect();
-    let stale: Vec<&str> = KNOWN
-        .iter()
-        .zip(&matched)
-        .filter(|&(_, &m)| !m)
-        .map(|((what, _), _)| *what)
-        .collect();
-    assert!(stale.is_empty(), "known differences now match q: {stale:?}");
-    assert!(
-        wrong.is_empty(),
-        "{} of {} words differ from q:\n{}",
-        wrong.len(),
-        words.len(),
-        wrong.join("\n")
-    );
+    assert_matches_q(&vectors);
 }

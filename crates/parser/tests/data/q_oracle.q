@@ -1,4 +1,4 @@
-/ One expression per line, each parsed on its own; compared with q 4.1 `parse` by tests/q_oracle.rs.
+/ One expression per line, each parsed on its own; compared with q's `parse` by tests/q_oracle.rs.
 1+2
 f x
 a:1
@@ -5192,3 +5192,11 @@ x-1:23
 2020.01.02 2020.01.1
 2020.01.13 0n 2020.01.01a
 2020.01.02 2020.01.1 0N
+0D093000123
+2024.01.15D0930001234n
+2020.11.3D
+09:30p
+12:00 09:30p
+09:30p 0N
+2024.01.15D09:30:00p 0N
+09:30z 0N

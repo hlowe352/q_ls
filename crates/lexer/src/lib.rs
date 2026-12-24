@@ -13,11 +13,7 @@
 //! let tokens: Vec<_> = Token::lexer("x:42+y").collect();
 //! ```
 
-pub mod clock;
-pub mod date;
-pub mod datetime;
-pub mod reading;
-pub mod timespan;
+pub mod temporal;
 pub mod token;
 
 pub use token::{Token, is_text_word};

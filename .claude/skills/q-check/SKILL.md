@@ -9,9 +9,9 @@ Hand cases miss regressions: sweeps found one rule broke 1,394 inputs that
 hand cases and fuzzing missed, and two fixes in a row each broke over a
 hundred words their own tests passed. Real q decides, never q-ls's output.
 
-q is at `$Q_BIN`, else `~/.kx/bin/q`. A local q may report 5.0
-(`.z.K`); treat it as 4.1 for syntax, since 5.0 changed no tokenizer,
-literal, comment or parse rules. q 5 stamps errors with the time
+q is at `$Q_BIN`, else `~/.kx/bin/q`. The reference is the latest KDB-X,
+5.0.20261216 (`.z.k` gives the date): builds before 5.0.20261023 read
+temporal literals differently. q 5 stamps errors with the time
 (`'2026.12.06T18:19:04.349 length`).
 
 ## Sweeping a rule

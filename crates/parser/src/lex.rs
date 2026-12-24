@@ -26,19 +26,18 @@ impl LexedToken {
 }
 
 /// The kind of a clock word, sign and all, as q types it: its clock reader's
-/// type ([`q_lexer::clock`]), or an error where no reader reads it
+/// type ([`q_lexer::temporal`]), or an error where no reader reads it
 /// (`12:30b`). Whether q reads its text depends on where it stands, so the
 /// parser checks that (`100:30:45t` alone is an error, but `100:30:45t 0N`
 /// a time vector).
 fn clock_kind(word: &str) -> SyntaxKind {
-    use q_lexer::clock::Reader;
-    match Reader::of_word(word) {
-        Some((reader, _)) => match reader {
-            Reader::Minute => SyntaxKind::Minute,
-            Reader::Second => SyntaxKind::Second,
-            Reader::Time => SyntaxKind::Time,
-            Reader::Timespan => SyntaxKind::Timespan,
-        },
+    use q_lexer::temporal::Reader;
+    match Reader::of_clock(word).map(|(reader, _)| reader) {
+        Some(Reader::Minute) => SyntaxKind::Minute,
+        Some(Reader::Second) => SyntaxKind::Second,
+        Some(Reader::Time) => SyntaxKind::Time,
+        Some(Reader::Timespan) => SyntaxKind::Timespan,
+        Some(Reader::Timestamp) => SyntaxKind::Timestamp,
         _ => SyntaxKind::Error,
     }
 }
@@ -86,31 +85,26 @@ fn word_kind(kind: SyntaxKind, text: &str, sign: bool, word: &str) -> SyntaxKind
     }
 }
 
-/// Whether q's reader for the type `kind` rejects `text`, a word without
-/// its sign: the text before its type letter, or the whole word without one.
-/// A date or month has its date reader ([`q_lexer::date`]), a timestamp or
-/// timespan its timespan reader ([`q_lexer::timespan`]), a datetime its
-/// datetime reader ([`q_lexer::datetime`]), and a time written as digits
-/// the time reader ([`q_lexer::clock::Reader::Time`]), whose digits past
-/// eight are not modelled and pass. A null or an infinity (`0Nd`, `0Wp`)
-/// needs no reader.
+/// Whether q's reader for the type `kind` ([`q_lexer::temporal`]) rejects
+/// `text`, a word without its sign: the text before its type letter, or the
+/// whole word without one. A null or an infinity (`0Nd`, `0Wp`) needs no
+/// reader.
 fn rejects(kind: SyntaxKind, text: &str) -> bool {
     use SyntaxKind as K;
-    use q_lexer::date::Reader;
-    use q_lexer::reading::Reading;
-    let lettered = |letter| text.strip_suffix(letter).unwrap_or(text);
-    let (read, reads): (&str, fn(&str) -> bool) = match kind {
-        K::Date => (lettered('d'), |t| Reader::Date.read(t).is_value()),
-        K::Month => (lettered('m'), |t| Reader::Month.read(t).is_value()),
-        K::Timestamp => (lettered('p'), |t| q_lexer::timespan::read(t).is_value()),
-        K::Timespan => (lettered('n'), |t| q_lexer::timespan::read(t).is_value()),
-        K::Datetime => (lettered('z'), |t| q_lexer::datetime::read(t).is_value()),
-        K::Time => (lettered('t'), |t| {
-            q_lexer::clock::Reader::Time.read(t) != Reading::Rejected
-        }),
+    use q_lexer::temporal::Reader;
+    let (letter, reader) = match kind {
+        K::Date => ('d', Reader::Date),
+        K::Month => ('m', Reader::Month),
+        K::Timestamp => ('p', Reader::Timestamp),
+        K::Timespan => ('n', Reader::Timespan),
+        K::Datetime => ('z', Reader::Datetime),
+        K::Minute => ('u', Reader::Minute),
+        K::Second => ('v', Reader::Second),
+        K::Time => ('t', Reader::Time),
         _ => return false,
     };
-    !matches!(read, "0N" | "0W" | "0n" | "0w") && !reads(read)
+    let text = text.strip_suffix(letter).unwrap_or(text);
+    !matches!(text, "0N" | "0W" | "0n" | "0w") && !reader.reads(text)
 }
 
 /// Whether `word` starts like a number: a digit, or `.` and a digit.
@@ -484,7 +478,11 @@ mod tests {
         ("-12:30:45.678", K::Time),      // 13 characters, sign and all
         ("-12:30:45.6789", K::Timespan), // 14
         ("-999:45v", K::Error),          // 9:99:45
-        ("12:30p", K::Error),            // a timestamp clock: not yet read
+        ("12:30p", K::Timestamp),        // ...and `p` the timestamp one
+        ("12:30:45.123p", K::Timestamp),
+        ("-12:30p", K::Timestamp),
+        ("12:60p", K::Error),
+        ("12:30z", K::Error),
         ("-1:23", K::Minute),            // after a sign, one hour digit
         ("-0:12u", K::Minute),
         ("-1:2", K::Error),
@@ -497,10 +495,6 @@ mod tests {
         ("-1:30n", K::Timespan),
         ("-1:30:00.5", K::Time),
         ("00227:43:42", K::Time),        // 002:27, :43, then .42
-        ("00260:43:42", K::Error),       // ...its minutes past 59
-        ("12:305v", K::Second),          // no minutes: 12:00:05 (#394)
-        ("12:a05t", K::Time),
-        ("12:305.5n", K::Timespan),
         ("12:305", K::Minute),           // the minute reader's 12:30
         ("12:060v", K::Error),           // ...seconds below 60
         ("12:305.5v", K::Error),         // ...no fraction for a second
