@@ -277,7 +277,8 @@ fn bracket(node: &SyntaxNode) -> Option<SyntaxNode> {
 }
 
 /// Is `node` a name q reserves, so its own function: `count`?
-fn is_reserved(node: &SyntaxNode) -> bool {
+#[must_use]
+pub fn is_reserved(node: &SyntaxNode) -> bool {
     name_of(node).is_some_and(|t| keywords::is_reserved(t.text()))
 }
 
@@ -342,7 +343,7 @@ views! {
 
 /// `node`'s children, nodes and tokens, without trivia: an operator node's
 /// parts, as q's parse list has them (`a+b` is `a`, `+`, `b`).
-pub(crate) fn parts(node: &SyntaxNode) -> impl Iterator<Item = SyntaxElement> + use<> {
+pub fn parts(node: &SyntaxNode) -> impl Iterator<Item = SyntaxElement> + use<> {
     node.children_with_tokens()
         .filter(|e| !e.kind().is_trivia())
 }

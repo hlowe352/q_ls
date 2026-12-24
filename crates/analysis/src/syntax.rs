@@ -1,6 +1,6 @@
 //! CST query helpers shared by the LSP features.
 
-use q_parser::ast::Lambda;
+use q_parser::ast::{Lambda, word_of};
 use q_parser::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
 
 /// All tokens under `node`, in source order (trivia included).
@@ -14,8 +14,7 @@ pub use q_parser::first_token;
 /// Is `node` one of `words` alone: a name or a verb, not `value[d]`?
 #[must_use]
 pub fn word(node: &SyntaxNode, words: &[&str]) -> bool {
-    matches!(node.kind(), SyntaxKind::IdentExpr | SyntaxKind::VerbExpr)
-        && first_token(node).is_some_and(|t| words.contains(&t.text()))
+    word_of(node).is_some_and(|t| words.contains(&t.text()))
 }
 
 /// The text `node` covers, less the blanks and comments before it, which
