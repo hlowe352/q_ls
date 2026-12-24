@@ -129,27 +129,53 @@ pub fn in_view_line(stmt: &SyntaxNode) -> bool {
         .is_some_and(|a| a.is_view())
 }
 
+/// Is the top-level statement `stmt` the first on its q line, with at most
+/// a `;` before it (`;a:1`)? It looks back only to the statement before, so
+/// asking it of every statement of a long line stays linear.
+#[must_use]
+pub fn is_first_on_line(stmt: &SyntaxNode) -> bool {
+    back_from(stmt)
+        .enumerate()
+        .take_while(|(i, e)| *i == 0 || e.as_node().is_none())
+        .any(|(_, e)| opens_line(&e))
+}
+
 /// The first thing on the q line of the top-level statement `stmt`: the
 /// nearest one at column 0, as indented lines continue the q line
 /// (`a::(:1)` then ` ;:2`). It may be a `;`.
-#[must_use]
-pub fn line_head(stmt: &SyntaxNode) -> Option<SyntaxElement> {
-    let first = |e: &SyntaxElement| match e {
-        SyntaxElement::Node(n) => crate::first_token(n),
-        SyntaxElement::Token(t) => Some(t.clone()),
-    };
+fn line_head(stmt: &SyntaxNode) -> Option<SyntaxElement> {
     let mut head = None;
-    let before = std::iter::successors(Some(SyntaxElement::Node(stmt.clone())), |e| {
-        e.prev_sibling_or_token()
-    });
-    for e in before.filter(|e| !e.kind().is_trivia() && e.kind() != K::Newline) {
-        let start = first(&e).is_some_and(|t| starts_line(&t));
+    for e in back_from(stmt) {
+        let opens = opens_line(&e);
         head = Some(e);
-        if start {
+        if opens {
             break;
         }
     }
     head
+}
+
+/// `stmt` and the code before it among its siblings, nearest first.
+fn back_from(stmt: &SyntaxNode) -> impl Iterator<Item = SyntaxElement> + use<> {
+    std::iter::successors(Some(SyntaxElement::Node(stmt.clone())), |e| {
+        e.prev_sibling_or_token()
+    })
+    .filter(|e| !e.kind().is_trivia() && e.kind() != K::Newline)
+}
+
+/// Does `e` start a q line: at column 0, or after blanks that a bare `\r`
+/// starts, which don't indent it (`crate::lex::indents`)?
+fn opens_line(e: &SyntaxElement) -> bool {
+    let first = match e {
+        SyntaxElement::Node(n) => crate::first_token(n),
+        SyntaxElement::Token(t) => Some(t.clone()),
+    };
+    first.is_some_and(|t| {
+        let blanks = std::iter::successors(t.prev_token(), SyntaxToken::prev_token)
+            .take_while(|b| b.kind() == K::Whitespace);
+        starts_line(&t)
+            || (blanks.last()).is_some_and(|b| b.text().starts_with('\r') && starts_line(&b))
+    })
 }
 
 /// Does `token` start a q line: at column 0, or first after a `k)`?

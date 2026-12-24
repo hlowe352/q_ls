@@ -83,9 +83,9 @@ impl Builder {
         let mut work = vec![Step::Visit(root.clone())];
         let mut stack: Vec<usize> = Vec::new();
         let mut ns = SmolStr::default();
-        // The q line the walk is in, by its first thing, whether it is a
-        // view's, and the namespace q compiles its lambdas in.
-        let (mut line, mut view, mut line_ns) = (None, false, SmolStr::default());
+        // Whether the q line the walk is in is a view's, and the namespace q
+        // compiles its lambdas in.
+        let (mut view, mut line_ns) = (false, SmolStr::default());
         while let Some(step) = work.pop() {
             let node = match step {
                 Step::Leave(outside) => {
@@ -95,15 +95,11 @@ impl Builder {
                 }
                 Step::Visit(node) => node,
             };
-            if execution::is_line_statement(&node) {
-                let head = execution::line_head(&node);
-                if head != line {
-                    line = head;
-                    // A view's line binds in the root whatever `\d` says: its
-                    // name, and its body, which runs when the view is read.
-                    view = execution::in_view_line(&node);
-                    line_ns = if view { SmolStr::default() } else { ns.clone() };
-                }
+            if execution::is_line_statement(&node) && execution::is_first_on_line(&node) {
+                // A view's line binds in the root whatever `\d` says: its
+                // name, and its body, which runs when the view is read.
+                view = execution::in_view_line(&node);
+                line_ns = if view { SmolStr::default() } else { ns.clone() };
             }
             symbols::marks(&node, &mut |marked, mark| {
                 self.marks.entry(marked.clone()).or_insert(mark);
