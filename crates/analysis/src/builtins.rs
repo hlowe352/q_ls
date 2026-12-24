@@ -5,6 +5,8 @@
 //! keeps the two in step. [`is_builtin`] also matches a built-in namespace
 //! (`.q`, `.Q`, `.h`, `.j`, `.z`, `.m`) and its members.
 
+use q_parser::{is_builtin_infix, is_reserved};
+
 /// Every reserved q name, and `from` and `by`, with its doc. Sorted by name
 /// (binary search).
 pub const BUILTINS: &[(&str, &str)] = &[
@@ -220,6 +222,38 @@ pub const OPERATORS: &[(&str, &str)] = &[
     (">", "Greater than (dyadic) / Idesc (monadic)"),
     (":", "Assign (dyadic) / Identity (monadic)"),
 ];
+
+/// The fewest and the most arguments that `word` runs with, if it is a
+/// function of q's own: a word q reserves, unless code replaces that in `.q`,
+/// an operator, or a function of `.Q` that traps or takes a table by name.
+/// Fewer project it, and more are an error, but with a slot empty only once
+/// the projection that makes is called, unless the function is written in q.
+/// `None` for a word that is no function: a control word, `select` and the
+/// like, or `csv`.
+#[must_use]
+pub fn rank(word: &str) -> Option<(usize, usize)> {
+    const ANY: usize = usize::MAX;
+    Some(match word {
+        "do" | "if" | "while" | "select" | "exec" | "update" | "delete" | "csv" => return None,
+        // q takes more of `lsq` and `mmu`, whatever they mean.
+        ":" | "$" | "lsq" | "mmu" => (2, ANY),
+        "?" => (2, 6),
+        "!" | "@" | "." => (2, 4),
+        // The rest of these iterate, so given an empty list call nothing.
+        "enlist" | "fills" | "load" | "maxs" | "mins" | "prds" | "raze" | "rload" | "rsave"
+        | "save" | "sums" => (1, ANY),
+        // Given two, they start from the first.
+        "deltas" | "differ" | "prev" | "ratios" => (1, 2),
+        "aj" | "aj0" | "ajf" | "ajf0" | "ej" | "ssr" | ".Q.trp" | ".Q.trpd" | ".Q.dpt"
+        | ".Q.ens" => (3, 3),
+        "wj" | "wj1" | ".Q.dpft" | ".Q.dpts" => (4, 4),
+        "ww" | ".Q.dpfts" => (5, 5),
+        "<=" | ">=" | "<>" => (2, 2),
+        _ if is_builtin_infix(word) || OPERATORS.iter().any(|(op, _)| *op == word) => (2, 2),
+        _ if is_reserved(word) => (1, 1),
+        _ => return None,
+    })
+}
 
 /// The documented members of q's built-in namespaces `.Q`, `.h`, `.j` and
 /// `.z`, which completion offers. `.Q`'s HDB members (`.Q.pf`, `.Q.pv`)
@@ -440,6 +474,7 @@ pub fn lookup_doc(name: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write;
 
     #[test]
     fn builtins_are_the_reserved_names_and_from_by() {
@@ -513,6 +548,38 @@ mod tests {
         let script = format!("-1 each string m where not @[{{get x;1b}};;0b] each m:{members};");
         let undefined = q_test_support::run_q(&q, &script).unwrap();
         assert!(undefined.is_empty(), "{undefined}");
+    }
+
+    /// q oracle: more arguments than [`rank`] says are an error, fewer a
+    /// projection, and a function written in q has as many parameters. With a
+    /// slot empty, more are an error by the time it is filled.
+    #[test]
+    fn ranks_match_q() {
+        let Some(q) = q_test_support::q_bin() else {
+            return;
+        };
+        let operators = OPERATORS.iter().map(|(op, _)| *op);
+        let words = (q_parser::RESERVED.iter().copied()).chain(operators);
+        let words = words.chain(["<=", ">=", "<>", ".Q.trp", ".Q.trpd", ".Q.dpt"]);
+        let words = words.chain([".Q.ens", ".Q.dpft", ".Q.dpts", ".Q.dpfts"]);
+        let mut script = String::from(
+            "error:{[f;args]any(\"rank\";\"nyi\")~\\:@[{value x;\"\"};f,\"[\",(\";\"sv args),\"]\";{x}]}\n\
+             rejects:{[f;n]error[f;n#enlist enlist\"1\"]and error[f;enlist[enlist\"1\"],(n-1)#enlist\"()\"]}\n\
+             t:{[f;least;most]\n\
+             \x20 g:value\"(\",f,\")\";\n\
+             \x20 if[most<8;if[not all rejects[f]each most _1+til 8;-1 f,\" takes more than \",string most]];\n\
+             \x20 if[most<8;if[not error[f,\"[\",(\";\"sv most#enlist enlist\"1\"),\";]\";enlist enlist\"1\"];-1 f,\" runs once filled\"]];\n\
+             \x20 if[least>1;if[not 104h=type value f,\"[\",((least-2)#\";\"),\"1]\";-1 f,\" takes fewer than \",string least]];\n\
+             \x20 if[100h=type g;if[not most=count value[g]1;-1 f,\" has other than \",string most]];}\n",
+        );
+        for word in words {
+            if let Some((least, most)) = rank(word) {
+                let word = q_test_support::qstr(word);
+                writeln!(script, "t[{word};{least};{}];", most.min(9)).unwrap();
+            }
+        }
+        let wrong = q_test_support::run_q(&q, &script).unwrap();
+        assert!(wrong.is_empty(), "{wrong}");
     }
 
     #[test]

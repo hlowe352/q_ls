@@ -110,7 +110,7 @@ mod tests {
         "«»t:x; cols`»t; meta[`»t]; keys`»t; key`»t; fkeys`»t; cols@`»t; @[cols;`»t;0]; cols each`u`»t; save`»t; rsave`»t; `:d dsave`»t; save`u`»t; save(`u;`»t); save enlist`»t; `:d dsave`»t`u; .Q.v`»t; .Q.V`»t",
         "«»t:x; ?[`»t;();0b;()]; ?[`»t;c;b;a;1]; ?[`»t;c;b;a;1;o]; ![`»t;c;0b;`a]; ?[;();0b;()]each`u`»t",
         "\\d .n\n«»t:x; f:{cols`»t}; ?[`»t;();0b;()]; cols`..t\n\\d .\nt:1; meta`».n.t; .Q.dpft[`:d;p;`s;`t]",
-        "«»t:x; .Q.dpft[`:d;p;`s;`»t]; .Q.dpt[`:d;p;`»t]; .Q.dpfts[`:d;p;`t;`»t;`s]; .Q.dpts[`:d;p;`»t;`s]",
+        "«»t:x; .Q.dpft[`:d;p;`s;`»t]; .Q.dpt[`:d;p;`»t]; .Q.dpfts[`:d;p;`t;`»t;`s]; .Q.dpts[`:d;p;`»t;`s]; .Q.dpft[`:d;p;`s]`»t; .Q.dpt[`:d;p]`»t",
         // ...not one that takes the symbol as data
         "«»t:x; count`t; type`t; `t xasc u; `t xkey u; cols`t`t; xasc[`t;u]; `a`b!`t; n!`t; `t xcol u; first`t; -8!`t; -3!`t; 0N!`t",
         // An enumeration reads its list, one in the root whatever `\d` says
